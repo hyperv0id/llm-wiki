@@ -1,0 +1,881 @@
+               Low-Rank Prior-Induced Consistency Flow Matching
+                        for Efficient Traffic Imputation
+                   Xiaowei Mao                                             Shengnan Guo∗                                           Yan Lin
+                   Tingrui Wu                                   School of Computer Science and                     Department of Computer Science
+                   Yawen Yang                                              Technology                                    Aalborg University
+        School of Computer Science and                             Beijing Jiaotong University                           Aalborg, Denmark
+                  Technology                                             Beijing, China                                   s@yanlincs.com
+          Beijing Jiaotong University                            Key Laboratory of Big Data &
+                 Beijing, China                                     Artificial Intelligence in
+           maoxiaowei@bjtu.edu.cn                             Transportation, Ministry of Education
+                                                                         Beijing, China
+                                                                      guoshn@bjtu.edu.cn
+
+                   Shilong Zhao                                               Youfang Lin                                      Huaiyu Wan
+                    Haochen Lv                                  School of Computer Science and                    School of Computer Science and
+       School of Computer Science and                                       Technology                                        Technology
+                 Technology                                         Beijing Jiaotong University                       Beijing Jiaotong University
+         Beijing Jiaotong University                                      Beijing, China                                    Beijing, China
+                Beijing, China                                Beijing Key Laboratory of Traffic Data            Beijing Key Laboratory of Traffic Data
+                                                               Mining and Embodied Intelligence                  Mining and Embodied Intelligence
+                                                                          Beijing, China                                    Beijing, China
+
+Abstract                                                                                CCS Concepts
+Generative models like diffusion and flow matching excel in traffic                     • Information systems → Spatial-temporal systems; • Applied
+imputation but suffer from high inference latency, as the learned                       computing → Transportation.
+vector fields typically induce curved generative trajectories requir-
+ing multi-step numerical integration. Furthermore, learning the                         Keywords
+transformation from non-informative priors introduces redundant                         Traffic Imputation, Flow Matching, Generative Models
+computational overhead. To address these issues, we propose Low-
+Rank Prior-Induced Consistency Flow Matching (LOFT) for efficient                       ACM Reference Format:
+and effective distribution modeling under highly sparse data. First,                    Xiaowei Mao, Tingrui Wu, Yawen Yang, Shengnan Guo, Yan Lin, Shilong
+we construct a low-rank prior from sparse observations to recover                       Zhao, Haochen Lv, Youfang Lin, and Huaiyu Wan. 2026. Low-Rank Prior-
+inherent spatiotemporal correlations. Initializing the flow with this                   Induced Consistency Flow Matching for Efficient Traffic Imputation. In
+                                                                                        Proceedings of the 32nd ACM SIGKDD Conference on Knowledge Discovery and
+informative prior reduces the mapping complexity, allowing the
+                                                                                        Data Mining V.2 (KDD 2026), August 9–13, 2026, Jeju Island, Republic of Korea.
+model to focus on fine-grained variations. Second, to enable effi-
+                                                                                        ACM, New York, NY, USA, 12 pages. https://doi.org/10.1145/3770855.3818063
+cient inference by linearizing generative trajectories, we introduce
+an uncertainty-aware rectification mechanism. This mechanism
+resolves the gradient conflict between improving accuracy and                           1    Introduction
+trajectory linearization by dynamically arbitrating the optimiza-                       Traffic data, typically represented as a spatial-temporal graph of
+tion trade-off based on the training progress and data uncertainty.                     time series, is intrinsically complex [11]. Real-world applications fre-
+Experimental results demonstrate that LOFT surpasses state-of-                          quently suffer from data incompleteness due to sensor malfunctions
+the-art baselines using an NFE (Number of Function Evaluations)                         or transmission failures. Such missing values severely undermine
+of 2, whereas competing methods typically require 20 to 50 NFE,                         data quality, making accurate imputation imperative for reliable
+achieving over a 10× improvement in inference efficiency. The code                      downstream applications [21, 34].
+is available at https://github.com/maoxiaowei97/LOFT.                                      Among recent advances for data imputation, deep learning meth-
+∗ Corresponding author.
+                                                                                        ods [17, 18, 35, 40, 41] have been developed even for high missing
+                                                                                        scenarios with very limited observations. These methods are gener-
+                                                                                        ally classified into discriminative and generative models. Discrim-
+                                                                                        inative approaches, such as Graph Neural Networks [14, 29, 45]
+This work is licensed under a Creative Commons Attribution 4.0 International License.   and Transformers [22, 24], learn a direct mapping function from
+KDD 2026, Jeju Island, Republic of Korea                                                observed to missing values. While straightforward to train, these
+© 2026 Copyright held by the owner/author(s).
+ACM ISBN 979-8-4007-2259-2/2026/08                                                      methods struggle to capture the probabilistic distribution of the
+https://doi.org/10.1145/3770855.3818063                                                 data, limiting the reliability of imputed results.
+KDD 2026, August 9–13, 2026, Jeju Island, Republic of Korea                                                                                  Xiaowei Mao et al.
+
+
+                                                                                        This approach is computationally redundant and increases the diffi-
+                                                                                        culty of distribution fitting, particularly when dealing with highly
+                                                                                        sparse spatial-temporal observations.
+                                                                                           To address the above issues, we propose Low-Rank Prior Induced
+                       Curved                                      Linearized           Consistency Flow Matching (LOFT), a novel model designed to en-
+                     Trajectories                                  Trajectories         hance both the accurate data distribution modeling and efficiency
+                                                                                        of traffic data imputation. We first introduce an efficient low-rank
+           Flow Matching                                 LOFT                           prior estimation method. By formulating the prior construction as
+  Low-Rank Prior         Improve Accuracy              Improve Consistency              a masked low-rank factorization problem, this method recovers in-
+                                                                                        herent spatiotemporal correlations from limited observations with
+                                                                       𝒗𝜃 𝒛𝑠 , 𝑠        linear complexity. This allows the model to focus its capacity on
+                              𝒗𝜃 𝒛𝑡 , 𝑡                    𝒗𝜃 𝒛𝑡 , 𝑡                    learning fine-grained variations rather than fitting the entire data
+                                  𝒗𝐹𝑀                                   𝒛𝑠         𝒛1
+                             𝒛𝑡                 𝒛1          𝒛𝑡                          from scratch. Moreover, to resolve the aforementioned gradient
+         Low Rank      𝒛0                             𝒛0                                conflict, we propose an uncertainty-aware rectification mechanism.
+           Basis                                                                        As shown in the upper panel of Figure 1, standard flow matching
+       Training Process              ∇ℒ𝐶𝐹𝑀                         ∇ℒ𝑅                  often results in curved trajectories that require multiple integra-
+                                                                                        tion steps. In contrast, LOFT achieves linearized trajectories that
+                      Flow Matching                  Rectified Consistency
+ 𝒩(𝝁𝑝𝑟𝑖𝑜𝑟 , 𝐈)           Objective
+                                                                                        enable accurate inference in significantly fewer steps. This is re-
+                                                           Objective                    alized by the rectification mechanism dynamically arbitrating the
+                                                                                        trade-off between these objectives based on training progress and
+Figure 1: Comparison of generative trajectories and the opti-                           data uncertainty. Specifically, it prioritizes flow matching accuracy
+mization transition. Upper Panel: FM yields curved trajecto-                            during early training stages and for samples with high uncertainty,
+ries (Left) that require numerous integration steps, whereas                            while gradually enhancing trajectory consistency to linearize the
+LOFT generates linearized trajectories (Right) enabling ef-                             generative trajectory as training proceeds.
+ficient inference. Lower Panel: LOFT initializes with an in-                               Our contributions are summarized as follows:
+formative low-rank prior and resolves the gradient conflict
+between accuracy and efficiency by dynamically transition-                                  • We propose LOFT, a low-rank prior-induced traffic impu-
+ing from minimizing the flow matching error (∇L𝐶𝐹 𝑀 ) to the                                  tation model that linearizes flow matching trajectories to
+rectified consistency objective (∇L𝑅 ).                                                       enable fast distribution estimation without compromising
+                                                                                              accuracy under highly sparse data.
+   In contrast, generative models learn the probability distribution                        • We introduce an uncertainty-aware rectification mechanism
+of the data, enabling high-fidelity imputations [12, 18, 28, 30]. Impu-                       that mitigates the gradient conflict between flow matching
+tation is formulated as a conditional generation task, where missing                          accuracy and trajectory consistency, enabling high fidelity
+values are sampled from this learned distribution based on the ob-                            imputation with few inference steps.
+served data [44]. Among these, Diffusion and Flow Matching (FM)                             • Extensive experiments on real world traffic datasets demon-
+models have demonstrated superior capability. However, diffusion                              strate that LOFT outperforms existing competitive methods
+models rely on solving Stochastic Differential Equations (SDEs) via                           in both imputation accuracy and computational efficiency.
+dozens of iterative steps during inference, creating a computational
+bottleneck for real-time applications. Although FM constructs de-
+terministic trajectory to transform the prior distribution into the                     2   Related Work
+data distribution, high-fidelity generation still necessitates solving                  Spatial-Temporal Imputation. Imputation methods generally fall
+Ordinary Differential Equations (ODEs) through dozens of numeri-                        into discriminative and generative paradigms. Discriminative mod-
+cal integration steps [33]. While acceleration techniques such as                       els [1, 5, 22] typically employ recurrent or attention mechanisms
+straight-line rectification or fast sampling methods [39, 42] attempt                   to learn deterministic mappings. While efficient, they often fail to
+to accelerate this process, they often necessitate a trade-off that                     capture the stochastic nature of missing data. In contrast, genera-
+compromises accuracy for speed.                                                         tive approaches, particularly score-based diffusion models [30, 36],
+   Through our analysis in Sec. 4.3, we observe that this limitation                    achieve state-of-the-art performance by modeling the data log-
+stems from a gradient conflict when simultaneously optimizing for                       likelihood gradient. Recent advancements have further improved
+flow matching accuracy and inference efficiency. Direct optimiza-                       these models by incorporating domain knowledge or refining the
+tion typically leads to suboptimal convergence, as the objective                        generative formulations. For instance, PriSTI [17] and LSCD [6]
+of linearizing the generative trajectory to allow fewer integration                     integrate geographic and spectral constraints, respectively. Mean-
+steps conflicts with the objective of accurately learning the data dis-                 while, CSBI [4], MTSCI [44], DSDI [38], and CoSTI [25] introduce
+tribution. Consequently, achieving a balance between high-fidelity                      advanced mechanisms, such as Schrödinger bridge formulations,
+imputation and efficient inference remains a challenge. Further-                        aggregated conditioning to enhance imputation fidelity. However,
+more, existing generative models typically initialize from a non-                       diffusion-based methods rely on solving SDEs via dozens of it-
+informative Gaussian distribution. This measure compels the model                       erative steps, creating a computational bottleneck for real-time
+to learn the entire transformation from pure noise to complex data.                     applications.
+Low-Rank Prior-Induced Consistency Flow Matching
+for Efficient Traffic Imputation                                                                  KDD 2026, August 9–13, 2026, Jeju Island, Republic of Korea
+
+
+    To mitigate this, Flow Matching (FM) provides an efficient alter-        the conditional flow trajectory. This corresponds to a linear inter-
+native by constructing noise-free probability paths. Recent adap-            polation between a prior sample 𝒛 0 ∼ 𝑝 0 (𝒛) and the data sample 𝒛 1 :
+tations for time series imputation design time-gated multi-scale             𝒛𝑡 = (1−𝑡)𝒛 0 +𝑡𝒛 1 . This formulation dictates that the sample moves
+velocity fields [33] or replace standard Gaussian distributions with         along a straight trajectory with constant velocity. Consequently,
+graph-informed priors [43]. Despite these improvements, these                the target conditional vector field is defined as 𝒖𝑡 (𝒛|𝒛 1 ) = 𝒛 1 − 𝒛 0 .
+methods primarily formulate imputation as a point estimation task            A neural network 𝒗𝜃 is trained to approximate this vector field by
+and still require dozens of numerical integration steps to maintain          minimizing the regression loss:
+generative stability. Nevertheless, it remains underexplored how                                                
+                                                                                        L𝐶𝐹 𝑀 (𝜃 ) = E𝑡,𝒛 1 ,𝒛 0 ∥𝒗𝜃 (𝒛𝑡 , 𝑡) − (𝒛 1 − 𝒛 0 )∥ 2
+                                                                                                                                                
+                                                                                                                                                   (1)
+to achieve accurate probabilistic imputation with fewer inference
+steps under data sparsity.                                                   Standard CFM implementations typically assume the prior 𝑝 0 (𝒛) is
+Flow Matching and Consistency Models. Flow Matching (FM)                     a standard Gaussian distribution N (0, I) [15].
+addresses the simulation bottleneck of diffusion models by re-               Consistency Models. To accelerate inference, consistency mod-
+gressing a velocity field along a prescribed path, which enables             els [27, 39] aim to map any intermediate state 𝒛𝑡 along the trajectory
+simulation-free training. While recent studies have adapted FM for           directly to the target 𝒛 1 . Leveraging the geometric property of linear
+temporal data [33] and spatial-temporal graphs [43], these methods           flow trajectories [39, 42], the consistency mapping 𝐷𝜃 (𝒛𝑡 , 𝑡) can
+still rely on numerical ODE solvers that require dozens of integra-          be parameterized as: 𝐷𝜃 (𝒛𝑡 , 𝑡) = 𝒛𝑡 + (1 − 𝑡)𝒗𝜃 (𝒛𝑡 , 𝑡). Ideally, for
+tion steps, leaving the challenge of rapid inference unresolved. To          a straight trajectory where the velocity is constant, 𝐷𝜃 (𝒛𝑡 , 𝑡) ≡ 𝒛 1
+achieve one-step or few-step generation, recent advances in com-             holds for all 𝑡 ∈ [0, 1]. By enforcing consistency on this mapping
+puter vision, including Consistency-FM [39], Shortcut Models [7],            or directly on the velocity field [39], the model learns to generate
+and MeanFlow [8, 9], enforce consistency constraints across the              high-fidelity samples with few-step integration.
+flow trajectory. Despite their success in image generation, the ap-
+plication to spatial-temporal imputation remains underexplored               4 Methods
+and serves as the primary focus of this work.                                4.1 Efficient Low-Rank Prior Estimation
+                                                                             To initialize the flow matching process, we construct a prior distri-
+3    Preliminaries                                                           bution that captures spatial and temporal correlations. To avoid the
+                                                                             high latency of iterative matrix completion under extreme sparsity,
+Definition 1. Traffic Network. We represent the traffic network              we formulate the prior construction as a masked low-rank factoriza-
+as a graph 𝐺 = (𝑉 , 𝐸, A), where 𝑉 is the set of |𝑉 | = 𝑁 nodes (e.g.,       tion problem and solve it efficiently via a neural parameterization.
+sensors), 𝐸 is the set of edges, and A ∈ R𝑁 ×𝑁 denotes the adjacency         Low-Rank Reconstruction Objective. Let X𝑜𝑏𝑠 ∈ R𝑁 ×𝐾 denote
+matrix encoding spatial connectivity.                                        the sparse observation matrix with 𝑁 nodes and 𝐾 time steps, and
+Definition 2. Traffic Data. Let 𝑥𝑛,𝑘 ∈ R denote the traffic reading          M ∈ {0, 1}𝑁 ×𝐾 be the binary mask indicating valid observations.
+at node 𝑛 ∈ 𝑉 at physical time step 𝑘. A traffic data sample over            Under extreme sparsity, directly estimating missing values from
+a time window of length 𝐾 is represented as a matrix X ∈ R𝑁 ×𝐾 ,             limited observations is unreliable due to the lack of sufficient con-
+where the column x𝑘 = (𝑥 1,𝑘 , . . . , 𝑥 𝑁 ,𝑘 ) ⊤ represents the network-    text. However, traffic data exhibits spatial and temporal correlations.
+wide traffic state at time 𝑘.                                                Approximating X𝑜𝑏𝑠 via a low-rank matrix factorization models
+Definition 3. Masking and Imputation. We introduce a binary                  these global correlations to reconstruct the unobserved entries. This
+mask matrix M ∈ {0, 1}𝑁 ×𝐾 , where 𝑚𝑛,𝑘 = 1 indicates an observed            approach mitigates the impact of data fluctuations while reducing
+value and 𝑚𝑛,𝑘 = 0 indicates a missing value. The observed part is           the parameter space for computation [3, 22]. The reconstruction
+denoted as X𝑜𝑏𝑠 = X ⊙ M. The objective of traffic imputation is to           objective is formulated as:
+estimate the missing values X𝑚𝑖𝑠𝑠 = X ⊙ (1 − M) to recover the
+                                                                                                          1
+                                                                                            min J𝐿𝑅 = (X𝑜𝑏𝑠 − U𝑆 WV𝑇⊤ ) ⊙ M 𝐹 ,
+                                                                                                                                     2
+complete data X.                                                                                                                                 (2)
+                                                                                          U𝑆 ,V𝑇 ,W       2
+Conditional Flow Matching. Flow matching [15, 32] is designed
+to train Continuous Normalizing Flows (CNFs) [20, 23] efficiently.           where U𝑆 ∈ R𝑁 ×𝑑𝑚 and V𝑇 ∈ R𝐾 ×𝑑𝑚 are dense spatial and temporal
+Let 𝒛𝑡 ∈ R𝑁 ×𝐾 denote the state of the flow at a continuous integra-         basis matrices, 𝑑𝑚 ≪ min(𝑁 , 𝐾) is the rank, and W ∈ R𝑑𝑚 ×𝑑𝑚 is
+tion time 𝑡 ∈ [0, 1]. A CNF defines a time-dependent probability             a weight matrix modeling the interactions between the spatial
+density path 𝑝𝑡 (𝒛) that transforms a prior distribution 𝑝 0 (𝒛) at 𝑡 = 0    and temporal bases. The Hadamard product ⊙M restricts the error
+to a target data distribution 𝑝 1 (𝒛) ≈ 𝑝𝑑𝑎𝑡𝑎 (X) at 𝑡 = 1. This transfor-   evaluation to valid observations. By fitting the dense low-rank
+mation is governed by an ODE of the form 𝑑𝒛𝑡 /𝑑𝑡 = 𝒗 (𝒛𝑡 , 𝑡), where         product to the sparse observed entries, the optimization infers
+𝒗 is a velocity vector field. The solution to this ODE, 𝒛𝑡 , describes       values for unobserved entries.
+the flow trajectory (or path) of an individual sample as it evolves          Efficient Inference. Solving Eq. 2 via matrix completion methods
+from the prior to the data.                                                  requires iterative steps that scale poorly. Instead, we design a neu-
+   Directly learning the marginal vector field to generate 𝑝𝑡 (𝒛) is in-     ral network to approximate the closed-form solution directly in a
+tractable. To address this, Conditional Flow Matching (CFM) [16, 31]         single forward pass. Given the hidden representation Z ∈ R𝑁 ×𝐾
+simplifies the problem by learning a conditional vector field 𝒖𝑡 (𝒛|𝒛 1 )    derived from the sparse observations X𝑜𝑏𝑠 , we apply linear trans-
+that generates a conditional probability path 𝑝𝑡 (𝒛|𝒛 1 ) guided by a        formations and an activation 𝜙 (·) = ELU(·) + 1 to generate the
+specific data sample 𝒛 1 . Following established formulations [15, 31],      basis matrices U𝑆 , V𝑇 and their corresponding projection opera-
+we adopt the Optimal Transport (OT) displacement map to define               tors Ũ𝑆 ∈ R𝑁 ×𝑑𝑚 , Ṽ𝑇 ∈ R𝐾 ×𝑑𝑚 . Applying the spatial projection
+KDD 2026, August 9–13, 2026, Jeju Island, Republic of Korea                                                                                                        Xiaowei Mao et al.
+
+
+                 Low-Rank Prior Estimation                                            Low-Rank Prior-Induced Consistency Flow Matching
+               Low-Rank Reconstruction Objective                                          Improve Accuracy                                   Improve Consistency
+                                                                              ℒ𝐶𝐹𝑀 = 𝔼𝑡,𝒛0,𝒛1 [||𝒗𝜃 𝒛𝑡 , 𝑡 − 𝒗𝐹𝑀||2             ℒ𝑅 = 𝔼𝑡,𝒛0,𝒛1 [||𝒗𝜃 𝒛𝑡 , 𝑡 − 𝒗𝑅 ||2⨀𝐌]
+           ×           ×                    ⨀                ≈ 𝐗 𝑜𝑏𝑠
+                                                                       𝒗 𝜃 𝒛𝑡 , 𝑡                      𝒗 𝜃 𝒛𝑡 , 𝑡               𝒗 𝜃 𝒛𝑡 , 𝑡     𝒗𝜃 𝒛𝑠 , 𝑠   𝒗 𝜃 𝒛𝑡 , 𝑡   𝒗𝜃 𝒛𝑠 , 𝑠
+                                                               ℝ𝑁×𝐾
+     𝐔𝑆           𝐖              𝐕𝑇⊤                𝐌
+                                                                                𝒗𝐹𝑀                             𝒗𝐹𝑀                  𝒗𝐹𝑀                  𝒗𝐹𝑀
+    ℝ𝑁×𝑑𝑚        ℝ𝑑𝑚 ×𝑑𝑚         ℝ𝑑𝑚 ×𝐾            {0, 1}𝑁×𝐾
+                                                                                           𝒗𝐹𝑀 = 𝒛1 − 𝒛0                            𝒗𝑅 = 𝛼𝒗𝐹𝑀 + (1 − 𝛼)𝑠𝑔(𝒗𝜃 𝒛𝑠 , 𝑠 )
+                         Efficient Inference
+                                                                       1                                                    1
+     𝐗   𝑜𝑏𝑠                                                                                        Samples with High 𝜎෤                         𝛼                          1−𝛼
+                                        Spatial & Temporal
+               Spatial & Temporal                                          Warm-up                                              Warm-up
+                                          Reconstruction
+                    Projection
+                                                                       𝜂                  Samples with Low 𝜎෤               𝜂
+                   ෩𝑆⊤𝐙𝐕
+                 𝐖=𝐔   ෩𝑇                  𝐙෠ = 𝐔𝑆 𝐖𝐕𝑇⊤                        𝛼 for samples with different 𝜎෤                               𝛼 and 1 − 𝛼 during training
+                                    𝐖
+      𝐙            𝒪(𝑁𝐾𝑑𝑚 )                 𝒪(𝑁𝐾𝑑𝑚 )           𝐙෠
+
+                     Linear                            Prior Mean                                                                               ෝ0 ∙ ∆𝑡
+                                                                                                                                     𝒛ො1 = 𝒛0 + 𝒗
+                                                          𝝁𝑝𝑟𝑖𝑜𝑟
+
+                                Softplus               Uncertainty                                       ෝ0
+                                                                                                         𝒗        ෝ1
+                                                                                                                  𝒗                              ෝ1 ∙ ∆𝑡
+                                                                                                                                    𝒛ො 2 = 𝒛ො1 + 𝒗
+                     Linear                            Estimates ∑     𝒛0 ~𝒩(𝝁𝑝𝑟𝑖𝑜𝑟 , 𝐈)              Velocity Estimates           Few-step Integration           Imputed Data
+      𝐙෠
+
+
+Figure 2: The architecture of LOFT. Left: An informative prior, comprising the prior mean and uncertainty estimates, is
+constructed via low-rank approximation. Right: This prior initializes the consistency flow matching process. An uncertainty-
+aware rectification mechanism dynamically arbitrates the velocity target based on data uncertainty and training progress,
+establishing linearized generative trajectories for efficient few-step integration.
+
+U𝑆 Ũ𝑆⊤ and temporal projection Ṽ𝑇 V𝑇⊤ sequentially to Z yields the                            actual observation falls outside the predicted range:
+reconstructed feature Ẑ:                                                                                         1      ∑︁ h          2
+                                                                                                        L𝑀𝐼𝑆 =                 2𝜎𝑛,𝑘 + max(0, 𝑙𝑛,𝑘 − 𝑥𝑛,𝑘 )
+                                                                                                                 ∥M∥ 1 𝑚 =1            𝛾
+                              Ẑ = (U𝑆 Ũ𝑆⊤ )Z( Ṽ𝑇 V𝑇⊤ ).
+                                                                                                                         𝑛,𝑘
+                                                                                    (3)                                                               i                             (7)
+                                                                                                                                  2
+                                                                                                                                + max(0, 𝑥𝑛,𝑘 − 𝑢𝑛,𝑘 ) ,
+                                                                                                                                  𝛾
+Using the associativity of matrix multiplication, we rewrite this
+                                                                                                                    𝑝𝑟𝑖𝑜𝑟                       𝑝𝑟𝑖𝑜𝑟
+formulation as:                                                                                 where 𝑢𝑛,𝑘 = 𝜇𝑛,𝑘 +𝜎𝑛,𝑘 and 𝑙𝑛,𝑘 = 𝜇𝑛,𝑘 −𝜎𝑛,𝑘 represent the upper
+                                                                                                and lower bounds of the interval, respectively. The hyperparameter
+                               Ẑ = U𝑆 ( Ũ𝑆⊤ ZṼ𝑇 )V𝑇⊤                             (4)         𝛾 ∈ (0, 1) denotes the significance level, which dictates the strength
+                                                                                                of the penalty applied to observations that exceed the predicted
+The matrix Ũ𝑆⊤ ZṼ𝑇 ∈ R𝑑𝑚 ×𝑑𝑚 corresponds to the weight matrix                                 bounds. Under this objective, the estimated uncertainty 𝜎𝑛,𝑘 ex-
+W defined in Eq. 2. This algebraic rearrangement is equivalent                                  pands for data entries characterized by high fluctuation, providing
+to linear attention mechanisms [13]. Standard attention computes                                a reliable metric of predictive confidence.
+dense similarity matrices of size 𝑁 × 𝑁 or 𝐾 × 𝐾, leading to a
+complexity of O (𝑁 2 𝐾 +𝑁 𝐾 2 ). By computing W first, the maximum                              4.2     Low-Rank Prior-Induced Flow Matching
+matrix dimension is restricted to 𝑑𝑚 × 𝐾 or 𝑁 × 𝑑𝑚 . Thus, the                                  Standard flow matching methods typically initialize the generative
+overall computational complexity scales linearly in both spatial and                            process from a non-informative standard Gaussian distribution
+temporal dimensions (i.e., O (𝑁 𝐾𝑑𝑚 )), ensuring efficient inference.                           N (0, I), forcing the model to learn the complex transformation
+   While the low-rank approximation effectively recovers spatiotem-                             from pure noise to the target data. To mitigate this computational
+poral correlations, deterministic reconstruction via Eq. 2 remains                              redundancy, we initialize the flow with an informative prior derived
+insufficient due to the noise and sparsity of the data. Therefore,                              from our low-rank approximation.
+we decode both a prior mean 𝝁 𝑝𝑟𝑖𝑜𝑟 ∈ R𝑁 ×𝐾 and a non-negative                                     We define the prior distribution as 𝑝 0 (𝒛) = N (𝒛|𝝁 𝑝𝑟𝑖𝑜𝑟 , I), where
+uncertainty estimate 𝚺 ∈ R𝑁 ×𝐾 from the reconstructed feature Ẑ:                               𝝁 𝑝𝑟𝑖𝑜𝑟 is the prior mean constructed via the efficient inference
+                                                                                                mechanism. Notably, we set the covariance to the identity matrix
+                    𝝁 𝑝𝑟𝑖𝑜𝑟 = Linear𝜇 ( Ẑ),                                        (5)         I rather than utilizing the estimated element-wise uncertainty 𝚺.
+                                                                                                Retaining this unit variance prevents the generative process from
+                         𝚺 = Softplus(Linear𝜎 ( Ẑ)) + 𝜎min                         (6)         collapsing into the deterministic prior mean, preserving sufficient
+                                                                                                stochasticity to model complex traffic distributions. This strategy
+To supervise the uncertainty estimate 𝚺 without requiring ground-                               effectively narrows the transport distance between the source and
+truth labels, we optimize the Mean Interval Score (MIS) [10] on the                             target distributions while maintaining generative capacity.
+valid observations. This objective encourages the model to generate                                Leveraging the CFM framework, we learn the transformation
+narrow predictive intervals while imposing penalties whenever the                               from this informative prior 𝑝 0 (𝒛) to the data distribution 𝑝 1 (𝒛) ≈
+Low-Rank Prior-Induced Consistency Flow Matching
+for Efficient Traffic Imputation                                                                   KDD 2026, August 9–13, 2026, Jeju Island, Republic of Korea
+
+
+𝑝𝑑𝑎𝑡𝑎 (X). We define the conditional probability path as the linear           from the optimal transport direction over the entire time horizon:
+interpolation between the prior sample 𝒛 0 ∼ 𝑝 0 (𝒛) and the ground           sup𝑡 ∈ [0,1] ∥𝒗𝜃 (𝒛𝑡 , 𝑡) − (𝒛 1 − 𝒛 0 )∥ ≤ 𝜖𝐹 𝑀 . Second, we quantify the
+truth data 𝒛 1 = X: 𝒛𝑡 = (1 − 𝑡)𝒛 0 + 𝑡𝒛 1 . The neural network 𝒗𝜃 (𝒛𝑡 , 𝑡)   temporal variation of the velocity along the flow trajectory using
+is trained to approximate the target velocity field, which points             the Consistency Error 𝜖𝐶𝑇 , such that the total time derivative of
+                                                                                                                            𝑑
+directly from the prior to the data:                                          the vector field satisfies sup𝒛,𝑡 ∈ [0,1] ∥ 𝑑𝑡  𝒗𝜃 (𝒛, 𝑡)∥ ≤ 𝜖𝐶𝑇 . We derive
+                                    
+            L𝐶𝐹 𝑀 (𝜃 ) = E𝑡,𝒛 0 ,𝒛 1 ∥𝒗𝜃 (𝒛𝑡 , 𝑡) − (𝒛 1 − 𝒛 0 )∥ 2
+                                                                    
+                                                                        (8)   the integration error bound in the following theorem (Proof in
+                                                                              Appendix B).
+By minimizing this objective, the model learns the instantaneous
+velocity required to transport the informative prior towards the                 Theorem 4.2 (Multi-Step Integration Error Bound). Assum-
+traffic data.                                                                 ing the learned vector field 𝒗𝜃 is Lipschitz continuous with constant
+                                                                              𝐿, the imputation error of the Euler estimate 𝒛ˆ 𝑁 satisfies:
+4.3    Consistency Trajectory Flow Matching
+                                                                                                                               
+                                                                                                                          1
+                                                                                                ∥ 𝒛ˆ 𝑁 − 𝒛 1 ∥ ≤ 𝐶 𝜖𝐹 𝑀 + 𝜖𝐶𝑇 ,                 (10)
+Although L𝐶𝐹 𝑀 utilizes linear conditional paths as training tar-                                                         𝑁
+gets, it only supervises the vector field at individual time steps and        where 𝐶 is a constant dependent on 𝐿.
+lacks constraints on the global consistency of the generated flow.
+Consequently, the learned marginal vector field typically yields                  Theorem 4.2 elucidates the mechanisms of the two training objec-
+curved flow trajectories during inference. This curvature necessi-            tives and their relationships with the number of integration steps 𝑁 .
+tates numerical solvers with numerous integration steps to achieve            We summarize the key observations: (1) The term 𝜖𝐹 𝑀 represents
+high-fidelity generation, leading to high inference latency.                  the approximation error of the learned vector field and remains
+   To accelerate inference, we introduce a trajectory consistency             invariant with respect to 𝑁 , indicating that increasing the compu-
+regularization method inspired by AlphaFlow [42] and Consistency-             tational budget cannot mitigate the error in velocity estimation. (2)
+FM [39]. Our objective is to rectify the generative trajectories into         The term 𝑁1 𝜖𝐶𝑇 corresponds to the discretization error arising from
+near-straight paths, enabling accurate integration with a few steps.          the temporal variability of the velocity, which scales inversely with
+We first formalize the theoretical basis for this rectification in the        𝑁 , necessitating a trade-off between inference speed and precision.
+following lemma (Proof in Appendix A).                                        (3) Effectively minimizing the consistency objective drives 𝜖𝐶𝑇 → 0.
+                                                                              Consequently, the error bound for single-step generation is domi-
+   Lemma 4.1 (Eqivalence of Linear Trajectories and Ve-                       nated by the intrinsic model bias 𝜖𝐹 𝑀 , validating the feasibility of
+locity Consistency). Let 𝒛𝑡 be the solution to the ODE 𝑑𝒛𝑡 /𝑑𝑡 =              efficient few-step imputation.
+𝒗 (𝒛𝑡 , 𝑡) for 𝑡 ∈ [0, 1]. The velocity field is constant along the trajec-       While the joint optimization of L𝐶𝐹 𝑀 and L𝐶𝑇 theoretically
+tory, i.e., 𝒗 (𝒛𝑡 , 𝑡) = 𝒄 for some constant vector 𝒄 ∈ R𝑁 ×𝐾 , if and        guarantees accuracy and efficiency, simultaneously optimizing
+only if 𝒛𝑡 follows the linear interpolation between the endpoints:            L𝐶𝐹 𝑀 for data fitting and L𝐶𝑇 for local linearity introduces a
+𝒛𝑡 = (1 − 𝑡)𝒛 0 + 𝑡𝒛 1 .                                                      non-trivial challenge. These objectives often impose competing
+   Lemma 4.1 establishes that enforcing the velocity to be constant           constraints, resulting in a gradient conflict during training where
+along the flow path is mathematically equivalent to ensuring the              the update directions diverge. To investigate this issue, we analyze
+trajectory is a straight line. Guided by this, we propose a velocity          the interference between the gradients ∇L𝐶𝐹 𝑀 and ∇L𝐶𝑇 .
+consistency objective L𝐶𝑇 to complement L𝐶𝐹 𝑀 . We constrain the              Gradient Conflict Analysis. As shown in Fig. 3, a significant
+velocity estimate at the current state 𝒛𝑡 to align with the velocity          gradient conflict exists when naively combining these objectives
+at a future state 𝒛𝑠 along the same linear conditional path:                  (i.e., minimizing L𝐶𝐹 𝑀 + L𝐶𝑇 ). First, we observe that the cosine
+                                                                            similarity between the gradients ∇L𝐶𝐹 𝑀 and ∇L𝐶𝑇 (represented
+         L𝐶𝑇 (𝜃 ) = E𝑡,𝑠,𝒛 0 ,𝒛 1 ∥𝒗𝜃 (𝒛𝑡 , 𝑡) − sg(𝒗𝜃 (𝒛𝑠 , 𝑠))∥ 2 , (9)     by the blue curve) is consistently negative throughout the training
+where 𝑡 < 𝑠, and 𝒛𝑠 = (1 − 𝑠)𝒛 0 + 𝑠𝒛 1 . Here, sg(·) denotes the stop-       process. This indicates that the optimization direction required to
+gradient operator, treating the future velocity as a stable bootstrap         accurately match the complex local vector field often opposes the
+target [42].                                                                  direction required to enforce global trajectory linearization.
+     By jointly optimizing L𝐶𝐹 𝑀 and L𝐶𝑇 , the model simultaneously               Second, this conflict is correlated with data uncertainty (detailed
+learns the correct transport direction and linearizes the transport           in Appendix C). Where uncertainty is high, the true vector field
+path. We now proceed to theoretically quantify how this joint opti-           is intrinsically complex and exhibits high variance. Imposing a
+mization influences imputation accuracy and inference efficiency.             linearity constraint under such conditions contradicts the data
+Analysis of Integration Error Bound. To establish a relationship              fidelity objective, leading to the observed optimization divergence.
+between the training objectives and the inference quality, we ana-
+lyze the global discretization error of the Euler solver when applied         4.4    Uncertainty-Aware Rectification Mechanism
+to the learned vector field. Let 𝒛ˆ 𝑁 denote the estimated value at           To resolve the gradient conflict analyzed previously, we propose an
+𝑡 = 1 obtained by solving the ODE with 𝑁 Euler steps starting from            Uncertainty-Aware Rectification Mechanism. Imposing a uniform
+𝒛 0 , and let 𝒛 1 be the ground truth target.                                 trajectory consistency constraint across all samples is intrinsically
+     To facilitate the derivation, we define the approximation quality        suboptimal. Specifically, for samples characterized by excessively
+of the learned vector field 𝒗𝜃 using two error bounds. First, we              high data variance or uncertainty, the underlying velocity field is
+define the Flow Matching Error, denoted as 𝜖𝐹 𝑀 . We define this              highly complex and difficult to estimate accurately. Under such
+term as the uniform bound on the deviation of the learned field               conditions, enforcing trajectory linearization conflicts with with
+KDD 2026, August 9–13, 2026, Jeju Island, Republic of Korea                                                                               Xiaowei Mao et al.
+
+
+                1.00
+                0.75     Optimizing via CFM + CT
+
+
+
+ cos( LCT, LCFM)
+                                                                                 where 𝜂 is the minimum stability floor and 𝜆 is a scaling factor.
+                0.50     LOFT                                                        To incorporate the training progress, we introduce a curriculum
+                0.25                                                             learning schedule based on the current epoch 𝑒 and total epochs
+                0.00                                                             𝐸 total . After an initial warm-up period 𝑒 warm , the time-decay factor
+               -0.25                                                             𝑐 (𝑒) follows a cosine annealing schedule from 1 to 0:
+               -0.50
+               -0.75                                                                                      1
+                                                                                                                    
+                                                                                                                        max(0, 𝑒 − 𝑒 warm )
+                                                                                                                                            
+               -1.00                                                                              𝑐 (𝑒) =     1 + cos 𝜋                              (15)
+                    0       200           400         600           800                                   2              𝐸 total − 𝑒 warm
+                                         Training Steps                          The final dynamic rectification coefficient 𝛼 for the sample is defined
+                                                                                 as:
+Figure 3: Gradient Conflict Analysis. Directly minimizing
+L𝐶𝐹 𝑀 + L𝐶𝑇 (blue curve) results in a strong negative cosine                                       𝛼 = 𝑐 (𝑒) · 1.0 + (1 − 𝑐 (𝑒)) · 𝑓𝜎                (16)
+similarity between the gradients. In contrast, the proposed                         This sample-level scheduling disentangles the conflicting objec-
+LOFT (orange curve) effectively mitigates this conflict.                         tives. For highly uncertain samples (where 𝜎˜ is large) or during
+                                                                                 early training (𝑐 (𝑒) ≈ 1), the coefficient 𝛼 remains close to 1.0.
+                                                                                 Consequently, the target 𝒗 𝑅 adheres to 𝒗 𝐹 𝑀 and the timestep 𝑠
+the data fitting objective, introducing competing gradients. Thus,               approaches 1.0. Under this condition, the model bypasses the tra-
+rather than applying a static rectification scale, we introduce a                jectory linearization constraint and prioritizes data fidelity, thereby
+sample-level adaptive strategy.                                                  avoiding gradient divergence. Conversely, as training progresses
+Rectified Velocity Target. To mitigate this interference, we for-                and the model processes stable samples with low uncertainty, 𝛼
+mulate a rectified velocity target 𝒗 𝑅 that interpolates between the             smoothly decays towards 𝜂. This progressively enforces the consis-
+exact flow matching target 𝒗 𝐹 𝑀 = 𝒛 1 − 𝒛 0 and the self-consistency            tency objective to straighten the generative trajectories, enabling
+target. We control this interpolation using a sample-level rectifi-              efficient few-step inference.
+cation coefficient 𝛼 ∈ [𝜂, 1], where 𝜂 > 0 is a hyperparameter                      As empirically validated in Fig. 3, compared to the direct joint
+controlling the minimum value of 𝛼:                                              optimization of L𝐶𝐹 𝑀 and L𝐶𝑇 , the proposed LOFT effectively
+                         𝒗 𝑅 = 𝛼𝒗 𝐹 𝑀 + (1 − 𝛼)sg(𝒗𝜃 (𝒛𝑠 , 𝑠)),           (11)   mitigates the negative correlation between gradients. The final loss
+                                                                                 function minimizes the squared error against this rectified target
+where sg(·) denotes the stop-gradient operator, and 𝒗𝜃 (𝒛𝑠 , 𝑠) serves
+                                                                                 exclusively on the accessible observation mask:
+as the bootstrap teacher guiding the straight path. The evaluation                                                 "                               #
+timestep 𝑠 for the teacher model is concurrently modulated by 𝛼:                                                     ∥(𝒗𝜃 (𝒛𝑡 , 𝑡) − 𝒗 𝑅 ) ⊙ M∥ 2𝐹
+                                                                                             L𝑅 (𝜃 ) = E𝑡,𝒛 0 ,𝒛 1                                   , (17)
+                               𝑠 = 𝛼 · 1.0 + (1 − 𝛼) · 𝑡                  (12)                                                   ∥M∥ 1
+This design ensures a smooth transition between objectives: as 𝛼                 where M is the binary mask denoting the valid observations. By
+approaches 1, the evaluation step 𝑠 is pushed toward the ultimate                evaluating the error over these valid elements and normalizing by
+data endpoint (𝑠 = 1.0). This effectively mitigates the interference             their total count ∥M∥ 1 , this objective ensures that the velocity field
+of high-frequency intermediate noise and aligns the teacher’s pre-               is optimized solely on available data, preventing data leakage while
+diction with the flow matching target. As 𝛼 decreases, 𝑠 smoothly                accurately assessing the vector field estimation error.
+approaches 𝑡, incorporating the local consistency constraint to lin-
+earize the trajectory.                                                           5     Experiments
+Uncertainty-Aware Scheduling. The coefficient 𝛼 is designed                      We evaluate the proposed LOFT on real-world traffic datasets to
+to evolve according to both the data uncertainty and the training                address the following research questions: Q1 investigates the per-
+progress. First, to obtain a sample-level uncertainty metric 𝜎˜ from             formance of LOFT compared to baselines in terms of imputation ac-
+the element-wise prior estimates 𝚺, we apply a temperature-scaled                curacy and computational efficiency; Q2 examines the effectiveness
+softmax aggregation over the observation mask M:                                 in linearizing flow trajectories and ensuring velocity consistency;
+                         ∑︁
+                   𝜎˜ =       𝑤𝑛,𝑘 𝜎𝑛,𝑘 ,                                        Q3 analyzes the contributions of the low-rank prior estimation and
+                               𝑚𝑛,𝑘 =1                                           the uncertainty-aware rectification mechanism to the model’s per-
+                                   exp((𝜎𝑛,𝑘 − 𝜎max )/𝜏)
+                                                                          (13)   formance; and Q4 explores the impact of the number of integration
+                        𝑤𝑛,𝑘 = Í                                ,                steps on the trade-off between accuracy and efficiency.
+                                  𝑚𝑖,𝑗 =1 exp((𝜎𝑖,𝑗 − 𝜎max )/𝜏)
+
+where 𝜎max is the maximum uncertainty value within M, and 𝜏 is                   5.1    Experimental Settings
+a temperature hyperparameter. This aggregation assigns higher                    Dataset. We conduct experiments on the PEMS03, PEMS04, and
+weights to entries with greater uncertainty, preventing severe local             PEMS08 datasets [26]. The datasets are split chronologically into
+estimation errors from being averaged out by numerous confident                  training, validation, and test sets (60%/20%/20%).
+observations. To translate this uncertainty metric into a valid coef-            Baselines and Metrics. We evaluate the performance of LOFT
+ficient range, we establish a sample-specific baseline. By employing             against eleven methods: 1) IGNNK [37], an inductive GNN de-
+a hyperbolic tangent mapping, we ensure a smooth transition that                 signed for spatial-temporal kriging under unobserved scenarios;
+bounds this value within [𝜂, 1):                                                 2) GCASTN [24], a contrastive self-supervised learning frame-
+                             𝑓𝜎 = 𝜂 + (1 − 𝜂) tanh(𝜆 ˜𝜎),                 (14)   work that captures dynamic correlations; 3) ImputeFormer [22],
+Low-Rank Prior-Induced Consistency Flow Matching
+for Efficient Traffic Imputation                                                                     KDD 2026, August 9–13, 2026, Jeju Island, Republic of Korea
+
+
+which integrates linear-complexity Transformers with low-rank             budgets (2 NFE and 20 NFE) on the PeMS04 dataset (SC-TC 80%).
+inductive biases; and 4) LCR [2], which leverages Laplacian convo-        The results, presented as 2 NFE / 20 NFE, are shown in Table 1.
+lutional representations to extract localized structural patterns. The       Reducing integration steps degrades the accuracy of diffusion
+generative models include: 5) CSDI [30], a conditional score-based        and flow matching baselines (FENCE, CoFill, MSFM). Even when
+diffusion model tailored for probabilistic imputation; 6) PriSTI [17],    initialized with the low-rank prior, trajectory linearization base-
+a conditional diffusion framework integrating geographic context          lines, including Consistency-FM (CFM) [39] and AlphaFlow [42],
+to handle spatial heterogeneity; 7) FGTI [40], which incorporates         suffer from gradient conflicts between distribution matching and
+frequency-domain modeling into the diffusion process to capture           trajectory linearization under highly sparse training targets. LOFT
+periodic trends; 8) MTSCI [44], a diffusion model enforcing mea-          resolves this using an uncertainty-aware rectification mechanism,
+surement consistency during generation; 9) CoFill [12], which             which arbitrates these gradient conflicts based on training stages
+utilizes coarse-grained representations to guide the conditional          and data uncertainty to maintain accuracy at low NFE. Notably,
+diffusion; 10) MSFM [33], a flow matching approach employing              LOFT outperforms all baselines at both the 2 NFE and 20 NFE
+time-gated multi-scale velocity fields; and 11) FENCE [19], which         settings. Furthermore, rather than degrading when the inference
+utilizes a spatial-temporal feedback mechanism to dynamically             budget is reduced, LOFT maintains accuracy at just 2 NFE. This
+adjust diffusion guidance scales.                                         indicates that LOFT linearizes the generative flow, making it suited
+   We align the Number of Function Evaluations (NFE) for genera-          for few-step integration. Therefore, the efficiency gains of LOFT are
+tive models to ensure competitive imputation performance. Specif-         enabled by the linearized vector field, rather than being attributable
+ically, for diffusion-based methods (CSDI, PriSTI, FGTI, MTSCI,           to mismatched evaluation budgets.
+CoFill, and FENCE), the NFE is set to 50 for both training and in-        Performance under High Sparsity (Q1). We increase the missing
+ference. For the flow matching baseline, MSFM, both the training          rate of the SC-TC pattern to 90%. The results on the PeMS04 dataset
+and inference NFE are set to 20. For our proposed LOFT, the NFE is        are presented in Table 3.
+configured to 10 for training and 2 for inference.                           Relative to the 80% missing rate scenario, all baseline models
+                                                                          exhibit a decline in performance. LOFT, however, mitigates this
+Table 1: Performance comparison under matched inference                   degradation more effectively than the competing methods. It consis-
+budgets (2 NFE / 20 NFE) on PeMS04 (SC-TC 80%). Bold and                  tently achieves the lowest errors across both deterministic metrics
+underlined fonts indicate the best and second-best results.               (RMSE, MAE, MAPE) and uncertainty quantification (CRPS). This
+                                                                          demonstrates that the informative initialization of the low-rank
+   Models              RMSE               MAE            MAPE             prior and the uncertainty-aware rectification mechanism enable
+                                                                          accurate distribution modeling even under extreme sparsity.
+   FENCE           49.60 / 45.75      32.82 / 29.06   0.229 / 0.185
+   CoFill          49.96 / 44.76      33.59 / 27.43   0.235 / 0.183            0.4
+                                                                                                                                                               FM
+   MSFM            48.30 / 45.59      30.97 / 27.72   0.208 / 0.176            0.3                                                                             LOFT
+                                                                                                                              1.0
+   CFM             43.57 / 44.16      27.22 / 27.68   0.177 / 0.180
+                                                                         EPE   0.2                                      VMR
+   AlphaFlow       42.02 / 42.50      25.83 / 26.22   0.167 / 0.171                                                           0.5
+   LOFT            41.67 / 41.83      25.53 / 26.09   0.164 / 0.166            0.1
+                                                                               0.0   Q0.33 Q0.33 <    Q0.66   > Q0.66         0.0   Q0.33 Q0.33 <   Q0.66   > Q0.66
+
+5.2    Performance Comparison (Q1, Q2)                                    Figure 4: Comparison of trajectory linearity between FM and
+Overall Performance (Q1). The overall imputation performance              LOFT across varying prior uncertainty ( ˜𝜎). Left: Endpoint
+on SR-TC and SC-TC with a missing rate of 80% is presented in             Projection Error (EPE), where lower values indicate straighter
+Table 2. The key observations are as follows: (1) LOFT achieves           trajectories. Right: Velocity Magnitude Ratio (VMR), where
+the best performance across all three datasets for both SR-TC and         values closer to 1.0 indicate better velocity consistency.
+SC-TC missing patterns. (2) Among discriminative models, Impute-
+Former demonstrates superior performance, benefiting from its             Velocity Consistency Analysis (Q2). To validate the linearity
+integration of low-rank inductive bias combined with the Trans-           of generative trajectories during inference, we introduce two met-
+former. (3) Score-based diffusion models, such as CSDI, PriSTI,           rics: Endpoint Projection Error (EPE) and Velocity Magnitude Ra-
+MTSCI, CoFill, and FENCE, perform competitively compared to               tio (VMR). EPE measures the deviation between the true target
+discriminative baselines, validating the effectiveness of generative      𝑥𝑡𝑎𝑟𝑔𝑒𝑡 and the linear endpoint projection. Formulated as EPE =
+modeling. (4) LOFT, utilizing only 2 integration steps, consistently      MAE(𝒛𝑡 + (1 − 𝑡)𝒗𝜃 (𝒛𝑡 , 𝑡), 𝒛 1 ), this projection represents the es-
+outperforms existing diffusion and flow matching models. Specifi-         timated destination if the sample travels in a straight line at the
+cally, competing diffusion models (e.g., FENCE) typically require         current velocity 𝑣𝜃 (𝑧𝑡 , 𝑡) for the remaining time 1 − 𝑡. If a tra-
+50 integration steps, and flow matching models (e.g., MSFM) re-           jectory is linear, its velocity continuously points at the target,
+quire 20 steps to map the prior distribution to the data distribution.    making this straight-line projection accurate and yielding an EPE
+This result demonstrates the effectiveness of the proposed low-rank       near zero. VMR evaluates velocity magnitude stability, defined as
+prior-induced consistency flow matching method.                           VMR = ∥𝒗𝜃 (𝒛𝑡 , 𝑡)∥/∥𝒛 1 − 𝒛 0 ∥. A straight trajectory maintains a con-
+Performance Comparison under Matched Inference Budgets.                   stant velocity magnitude with a VMR of 1.0. A lower VMR indicates
+(Q1, Q2) We further evaluate the baselines under matched inference        a decay in velocity; this deceleration implies that the sample will
+KDD 2026, August 9–13, 2026, Jeju Island, Republic of Korea                                                                                                                                                               Xiaowei Mao et al.
+
+
+
+     Datasets    Miss Type     Metrics    IGNNK GCASTN             LCR     ImputeFormer          CSDI PriSTI FENCE FGTI MTSCI CoFill MSFM                                                                                              LOFT
+
+                                 MAE        32.69       30.54      28.75      27.30              27.63            27.51                 26.57            27.49                 26.83            26.68              26.71               24.21
+                   SR-TC        RMSE        47.27       44.93      44.10      43.81              43.37            43.46                 42.45            44.20                 43.10            42.73              42.85               39.81
+                                MAPE        0.201       0.191      0.189      0.178              0.187            0.184                 0.172            0.183                 0.185            0.175              0.177               0.163
+     PEMS04
+                                 MAE        33.32       30.07      28.98      29.35              28.26            28.47                 27.31            28.93                 27.50            27.43              27.72               25.53
+                   SC-TC        RMSE        49.12       47.97      46.96      46.71              45.39            45.31                 44.28            45.62                 44.80            44.71              45.59               41.67
+                                MAPE        0.214       0.205      0.197      0.206              0.189            0.190                 0.180            0.192                 0.196            0.181              0.176               0.165
+
+                                 MAE        25.06       25.29      23.60      22.94              23.16            22.80                 21.75            24.35                 23.04            22.30              22.85               19.83
+                   SR-TC        RMSE        41.79       40.10      37.49      37.60              38.13            37.79                 36.21            38.07                 36.92            36.49              36.52               34.77
+                                MAPE        0.228       0.225      0.216      0.209              0.214            0.207                 0.196            0.200                 0.202            0.199              0.204               0.185
+     PEMS03
+                                 MAE        26.70       25.41      23.65      23.15              23.36            23.02                 22.30            23.09                 22.95            22.52              22.89               21.43
+                   SC-TC        RMSE        42.56       40.50      37.41      37.95              38.72            38.20                 37.08            38.19                 37.84            37.32              37.67               36.15
+                                MAPE        0.271       0.265      0.244      0.249              0.250            0.245                 0.235            0.248                 0.240            0.238              0.242               0.225
+
+                                 MAE        27.17       26.82      25.52      25.27              24.32            24.06                 22.77            24.10                 23.88            23.25              23.12               22.60
+                   SR-TC        RMSE        42.76       41.87      40.90      40.64              41.09            42.01                 40.26            41.43                 40.92            40.60              40.51               40.20
+                                MAPE        0.194       0.186      0.166      0.160              0.167            0.164                 0.147            0.158                 0.155            0.152              0.149               0.141
+     PEMS08
+                                 MAE        32.25       30.78      30.51      29.64              28.23            35.90                 27.29            28.68                 28.02            27.66              27.40               25.03
+                   SC-TC        RMSE        51.35       49.39      50.03      48.37              48.54            48.80                 47.78            49.02                 48.11            48.03              47.83               43.90
+                                MAPE        0.231       0.213      0.218      0.216              0.190            0.193                 0.175            0.187                 0.176            0.179              0.173               0.162
+
+ Table 2: Overall imputation performance comparison. Bold and underlined fonts indicate the best and second-best results.
+
+
+
+Table 3: Performance comparison on the PeMS04 dataset                                   constraint on highly uncertain samples is suboptimal, necessitating
+under the SC-TC 90% missing pattern. The best results are                               a dynamic prioritization of data fidelity over trajectory consistency.
+highlighted in bold, and the second best are underlined.
+                                                                                        5.3               Ablation Study (Q3)
+  Metric PriSTI        FGTI    MTSCI CoFill MSFM FENCE LOFT
+  RMSE 54.03 55.69 55.17 53.76 53.90                             53.61 47.01
+                                                                                                                 RMSE                                    MAE                                    MAPE                                    CRPS
+  MAE 33.86 35.29 34.50 33.28 32.95                              33.12 29.76                                                            28.0                                                                       0.1075
+                                                                                                 45.0 44.37                                    27.29                           0.180 0.178                                     0.105
+  MAPE 0.245 0.268 0.248 0.239 0.237                             0.232 0.200                                                            27.2                                                                       0.1050
+
+                                                                                      SC-TC 04
+                                                                                                                                                                                               0.175
+  CRPS 0.1232 0.1250 0.1243 0.1227 0.1221                       0.1189 0.1133                    43.5                                                                          0.174
+                                                                                                                                        26.4           26.20                                                       0.1025
+                                                                                                                42.41                                                                                                                  0.101
+                                                                                                                        42.02                                  25.83                                   0.167
+                                                                                                 42.0                           41.67 25.6                             25.53 0.168                             0.1650.1000                     0.099 0.099
+
+
+                                                                                                 43.5
+                                                                                                        42.55                                  27.10                            0.19 0.186                             0.105 0.103
+                                                                                                                                        27.0                                                   0.182
+
+                                                                                      SR-TC 04
+fall short of the target along a linearized path, forcing the genera-                            42.0                                                                                                                                  0.100
+                                                                                                                                                                                0.18                   0.175           0.100
+                                                                                                                40.66                   25.5           25.36
+tive flow to compensate with curved trajectories to reach the data                                                      40.20
+                                                                                                                                                               24.95            0.17                                   0.095
+                                                                                                                                                                                                                                               0.095
+                                                                                                 40.5
+                                                                                                                                39.81                                  24.21                                   0.163                                   0.092
+distribution.                                                                                                                           24.0                                    0.16                                   0.090
+   As shown in Fig. 4, the Flow Matching (FM) baseline exhibits
+                                                                                                 48.0                                    28                                                                            0.100 0.098
+high EPE and a VMR below 1.0. This indicates that standard FM gen-                                      47.14                                  27.36                           0.172 0.171
+
+
+                                                                                      SC-TC 08
+                                                                                                 46.5                                    27                                                                            0.096
+erates curved trajectories with decaying velocity fields. In contrast,                                                                                                         0.168                                                   0.094
+                                                                                                                                         26                                                                                                    0.092
+                                                                                                 45.0           44.53                                  25.47                                   0.164                   0.092
+LOFT maintains a consistently lower EPE and a VMR concentrated                                                          44.18 43.90                            25.23 25.03 0.164                       0.163
+                                                                                                                                                                                                               0.162                                   0.089
+                                                                                                                                         25                                                                            0.088
+around 1.0, demonstrating that the proposed consistency objective                                43.5
+
+effectively linearizes the generative flow.                                                                                                                                    0.155
+                                                                                                 43.5 43.02                             25.5 25.07                                                                     0.092
+                                                                                                                                                                                       0.151                                   0.090
+   Furthermore, we partition the test samples based on their prior
+                                                                                      SR-TC 08
+                                                                                                                                                                               0.150
+                                                                                                                                                                                                                       0.088
+                                                                                                 42.0           41.46                   24.0                                                   0.146
+uncertainty ˜𝜎. For highly uncertain samples (𝜎˜ > 𝑄 0.66 ), trajectory                                                                                23.42                                                                           0.085
+                                                                                                                        40.85                                                  0.145                   0.143
+                                                                                                                                                               22.95                                                   0.084                   0.083
+linearity weakens for both models, characterized by increased EPE                                40.5                           40.20                                  22.60                                   0.141                                   0.082
+                                                                                                                                        22.5                                   0.140
+and decreased VMR. This validates the uncertainty-aware recti-                                         P   C   U    T                         P   C   U    T                          P   C   U    T                          P   C   U    T
+                                                                                                    Wo- Wo- Wo- LOF                        Wo- Wo- Wo- LOF                         Wo- Wo- Wo- LOF                         Wo- Wo- Wo- LOF
+fication mechanism: imposing a uniform trajectory linearization                                                                           Figure 5: Ablation study.
+Low-Rank Prior-Induced Consistency Flow Matching
+for Efficient Traffic Imputation                                                                                                       KDD 2026, August 9–13, 2026, Jeju Island, Republic of Korea
+
+
+   To evaluate the contribution of each component, we conduct an                                    and increases latency, as the model sequentially evaluates the vector
+ablation study on the PeMS04 and PeMS08 datasets under the SC-                                      field or score function dozens of times.
+TC and SR-TC patterns with an 80% missing rate. All variants are                                       In contrast, LOFT achieves improvements. Regarding training,
+evaluated using a 2-step inference setting. We compare LOFT with                                    LOFT converges faster and requires the least total training time. By
+three variants: Wo-P: Replaces the low-rank prior with a standard                                   providing an informative initialization, the prior constructed from
+Gaussian distribution for initialization, while retaining the consis-                               low-rank approximations simplifies the distribution matching task.
+tency objective and rectification mechanism. Wo-C: Excludes the                                     Regarding inference, LOFT demonstrates superior performance,
+trajectory consistency objective, training solely with the standard                                 achieving inference speeds approximately ten times faster than
+flow matching objective. Wo-U: Removes the uncertainty-aware                                        competing methods. This efficiency gain is attributed to the trajec-
+rectification mechanism, applying the consistency objective uni-                                    tory consistency objective and the uncertainty-aware rectification
+formly across all samples based only on training progress. The                                      mechanism. These designs effectively linearize the generative flow,
+results in Fig. 5 yield the following observations:                                                 enabling accurate imputation with high fidelity using only a few
+   First, the performance gap between Wo-P and LOFT demon-                                          inference steps.
+strates the necessity of the prior. Initializing the generative flow
+                                                                                                                                  MAE                                                    MAPE
+from pure noise is inefficient under extreme data sparsity. By lever-                                        35.31                                             0.30   0.276
+                                                                                                        35
+aging spatial-temporal dependencies for initialization, LOFT effec-                                                                                            0.25
+                                                                                                        30
+tively narrows the transport distance to the target data.                                                            25.90 25.53 25.74 25.95 26.08             0.20           0.173 0.165 0.164 0.165 0.165
+   Second, comparing Wo-C and LOFT demonstrates the necessity                                           25                                                     0.15
+                                                                                                             Prior    1       2           3        4     5            Prior     1       2        3        4        5
+of the trajectory consistency objective. Relying solely on standard                                                           CRPS                                            Total Inference Time (s)
+                                                                                                             0.102                                             300                                               260.51
+flow matching, Wo-C exhibits higher errors during 2-step inference.                                 0.102                                                                                               208.67
+                                                                                                    0.100             0.099                                    200                             157.13
+This indicates that lacking consistency constraints induces highly                                                                                                                    105.76
+                                                                                                    0.098                         0.097                        100
+curved flow trajectories, which are difficult to integrate accurately                                                                         0.096    0.096                  54.36
+                                                                                                    0.096                                                             2.87
+                                                                                                                                                                 0
+within a limited computational budget. In contrast, LOFT enforces                                              1          2        3           4        5             Prior     1       2        3        4        5
+consistency to linearize these generative trajectories.                                                              Figure 7: Impact of integration steps (NFE).
+   Finally, comparing Wo-U and LOFT validates the uncertainty-
+aware rectification mechanism. Applying the trajectory lineariza-                                   Impact of Integration Steps (Q4). We evaluate the trade-off be-
+tion constraint uniformly, as in Wo-U, ignores data uncertainty and                                 tween imputation accuracy and computational cost across varying
+leads to suboptimal optimization. By dynamically prioritizing data                                  integration steps (NFE) in Fig. 7. Initially, constructing the low-rank
+fidelity for samples exhibiting high uncertainty, LOFT mitigates                                    prior takes only 2.87 seconds for the entire test set, providing a
+optimization interference and consistently achieves the lowest im-                                  highly efficient and informative initialization. From this starting
+putation errors.                                                                                    point, a single Euler step (NFE=1) reduces the imputation error,
+                                                                                                    and increasing the NFE to 2 achieves a balance between accuracy
+5.4         Efficiency Study (Q1, Q4)                                                               and efficiency. Notably, further increasing the NFE from 2 to 5
+                                                                                                    yields no marginal accuracy gains, while inference time scales lin-
+            Total Training Time6.0(hours)                      Total Inference Time (s)
+      5.7   5.9           5.5                3000 2517.3 2578.5
+ 6                  5.3                                                       2623.7                early. This observation confirms that LOFT effectively linearizes the
+ 5                                     4.8   2500               2237.6 2450.8
+ 4                                       3.8 2000                                                   generative trajectories. Because the learned vector field maintains
+ 3                                           1500                                    1095.1
+ 2                                           1000                                                   consistent velocity along near-straight paths, taking additional in-
+ 1                                            500                                           108.6
+ 0                                              0                                                   tegration steps provides no performance benefit and only increases
+     PRISTI FGTI MTSCIFENCE CoFill MSFM LOFT      PRISTI FGTI MTSCIFENCE CoFill MSFM LOFT
+                  Latency (s/sample)                           Throughput (batches/s)               computational cost.
+                                                  1.2                                     0.980
+0.8 0.740 0.760 0.650 0.720 0.770                 1.0
+0.6                                               0.8                                               6        Conclusion
+0.4                               0.320           0.6
+                                                  0.4
+0.2                                     0.030     0.2 0.042 0.041 0.047 0.043 0.040 0.097           In this paper, we propose LOFT for efficient and accurate traffic
+0.0                                               0.0
+    PRISTI FGTI MTSCIFENCE CoFill MSFM LOFT           PRISTI FGTI MTSCIFENCE CoFill MSFM LOFT       imputation. To mitigate the computational overhead of generative
+        Figure 6: Comparison of Computational Efficiency.                                           models, we introduce an efficient low-rank prior estimation method
+                                                                                                    that provides an informative initialization for flow matching. Fur-
+Efficiency Comparison (Q1). To evaluate computational effi-                                         thermore, we identify the gradient conflict between the objectives
+ciency, we compared LOFT with competitive generative baselines                                      of data fitting and trajectory linearization. To address this, we intro-
+on the PeMS04 dataset. We evaluate four metrics: total training                                     duce an uncertainty-aware rectification mechanism that arbitrates
+time, total testing time, latency, and throughput (with a batch size                                the trade-off between these objectives based on data uncertainty
+of 32). In probabilistic imputation, quantifying prediction uncer-                                  and training progress. Experiments show that LOFT achieves supe-
+tainty is essential. Therefore, each model executes 10 independent                                  rior imputation performance with fewer inference steps compared
+inference runs per sample during testing.                                                           to existing diffusion and flow-based methods.
+   The results in Fig. 6 reveal that existing generative baselines
+exhibit limited inference efficiency. Methods relying on diffusion                                  7        Acknowledgments
+and standard flow matching typically solve differential equations via                               This work was supported by Beijing Natural Science Foundation
+numerous iterative steps. This process severely limits throughput                                   (No. L252034).
+KDD 2026, August 9–13, 2026, Jeju Island, Republic of Korea                                                                                               Xiaowei Mao et al.
+
+
+References                                                                               [28] Yang Song, Jascha Sohl-Dickstein, Diederik P. Kingma, Abhishek Kumar, Ste-
+ [1] Wei Cao, Dong Wang, Jian Li, Hao Zhou, Lei Li, and Yitan Li. 2018. BRITS:                fano Ermon, and Ben Poole. 2021. Score-Based Generative Modeling through
+     Bidirectional Recurrent Imputation for Time Series. In NeurIPS. 6776–6786.               Stochastic Differential Equations. In ICLR.
+ [2] Xinyu Chen, Zhanhong Cheng, HanQin Cai, Nicolas Saunier, and Lijun Sun. 2024.       [29] Indro Spinelli, Simone Scardapane, and Aurelio Uncini. 2020. Missing Data
+     Laplacian Convolutional Representation for Traffic Time Series Imputation. IEEE          Imputation with Adversarially-trained Graph Convolutional Networks. Neural
+     Trans. Knowl. Data Eng. 36, 11 (2024), 6490–6502.                                        Networks 129 (2020), 249–260.
+ [3] Xinyu Chen, Mengying Lei, Nicolas Saunier, and Lijun Sun. 2022. Low-Rank            [30] Yusuke Tashiro, Jiaming Song, Yang Song, and Stefano Ermon. 2021. CSDI: Con-
+     Autoregressive Tensor Completion for Spatiotemporal Traffic Data Imputation.             ditional Score-based Diffusion Models for Probabilistic Time Series Imputation.
+     IEEE Trans. Intell. Transp. Syst. 23, 8 (2022), 12301–12310.                             In NeurIPS. 24804–24816.
+ [4] Yu Chen, Wei Deng, Shikai Fang, Fengpei Li, Nicole Tianjiao Yang, Yikai Zhang,      [31] Alexander Tong, Nikolay Malkin, Guillaume Huguet, Yanlei Zhang, Jarrid
+     Kashif Rasul, Shandian Zhe, Anderson Schneider, and Yuriy Nevmyvaka. 2023.               Rector-Brooks, Kilian Fatras, Guy Wolf, and Yoshua Bengio. 2023. Conditional
+     Provably Convergent Schrödinger Bridge with Applications to Probabilistic Time           Flow Matching: Simulation-Free Dynamic Optimal Transport. arXiv preprint
+     Series Imputation. In ICML. PMLR, 4485–4513.                                             arXiv:2302.00482 (2023).
+ [5] Wenjie Du, David Côté, and Yan Liu. 2023. SAITS: Self-Attention-based Imputa-       [32] Zhengchao Wan, Qingsong Wang, Gal Mishne, and Yusu Wang. 2025. Elucidating
+     tion for Time Series. Expert Syst. Appl. 219 (2023), 119619.                             Flow Matching ODE Dynamics via Data Geometry and Denoisers. In ICML.
+ [6] Elizabeth Fons, Alejandro Sztrajman, Yousef El-Laham, Luciana Ferrer, Svitlana      [33] Hangtian Wang and Mahito Sugiyama. 2026. Time-Gated Multi-Scale Flow
+     Vyetrenko, and Manuela Veloso. 2025. LSCD: Lomb-Scargle Conditioned Diffusion            Matching for Time-Series Imputation. In ICLR.
+     for Time series Imputation. In ICML.                                                [34] Jun Wang, Wenjie Du, Yiyuan Yang, Linglong Qian, Wei Cao, Keli Zhang, Wenjia
+ [7] Kevin Frans, Danijar Hafner, Sergey Levine, and Pieter Abbeel. 2025. One Step            Wang, Yuxuan Liang, and Qingsong Wen. 2025. Deep Learning for Multivariate
+     Diffusion via Shortcut Models. In ICLR.                                                  Time Series Imputation: A Survey. In IJCAI. 10696–10704.
+ [8] Zhengyang Geng, Mingyang Deng, Xingjian Bai, J. Zico Kolter, and Kaiming            [35] Jianwei Wang, Ying Zhang, Kai Wang, Xuemin Lin, and Wenjie Zhang. 2024.
+     He. 2026. Mean Flows for One-step Generative Modeling. In NeurIPS, Vol. 38.              Missing Data Imputation with Uncertainty-Driven Network. Proc. ACM Manag.
+     75460–75482.                                                                             Data 2, 3 (2024), 1–25.
+ [9] Zhengyang Geng, Yiyang Lu, Zongze Wu, Eli Shechtman, J. Zico Kolter, and            [36] Xu Wang, Hongbo Zhang, Pengkun Wang, Yudong Zhang, Binwu Wang,
+     Kaiming He. 2025. Improved Mean Flows: On the Challenges of Fastforward                  Zhengyang Zhou, and Yang Wang. 2023. An Observed Value Consistent Diffu-
+     Generative Models. arXiv preprint arXiv:2512.02012 (2025).                               sion Model for Imputing Missing Values in Multivariate Time Series. In SIGKDD.
+[10] Tilmann Gneiting and Adrian E Raftery. 2007. Strictly Proper Scoring Rules,              2409–2418.
+     Prediction, and Estimation. J. Am. Stat. Assoc. 102, 477 (2007), 359–378.           [37] Yuankai Wu, Dingyi Zhuang, Aurélie Labbe, and Lijun Sun. 2021. Inductive
+[11] Shengnan Guo, Tonglong Wei, Yiheng Huang, Miaomiao Zhao, Ran Chen, Yan Lin,              Graph Neural Networks for Spatiotemporal Kriging. In AAAI. 4478–4485.
+     Youfang Lin, and Huaiyu Wan. 2024. An Experimental Evaluation of Imputation         [38] Chunjing Xiao, Xue Jiang, Xianghe Du, Wei Yang, Wei Lu, Xiaomin Wang, and
+     Models for Spatial-Temporal Traffic Data. arXiv preprint arXiv:2412.04733 (2024).        Kevin Chetty. 2025. Boundary-Enhanced Time Series Data Imputation with
+[12] Wenying He, Jieling Huang, Junhua Gu, Ji Zhang, and Yude Bai. 2025. Filling the          Long-Term Dependency Diffusion Models. Knowl. Based Syst. 310 (2025), 112917.
+     Missings: Spatiotemporal Data Imputation by Conditional Diffusion. In IJCAI.        [39] Ling Yang, Zixiang Zhang, Zhilong Zhang, Xingchao Liu, Minkai Xu, Wentao
+     2874–2882.                                                                               Zhang, Chenlin Meng, Stefano Ermon, and Bin Cui. 2024. Consistency Flow
+[13] Angelos Katharopoulos, Apoorv Vyas, Nikolaos Pappas, and François Fleuret.               Matching: Defining Straight Flows with Velocity Consistency. arXiv preprint
+     2020. Transformers are RNNs: Fast Autoregressive Transformers with Linear                arXiv:2407.02398 (2024).
+     Attention. In ICML. 5156–5165.                                                      [40] Xinyu Yang, Yu Sun, Xiaojie Yuan, and Xinyang Chen. 2024. Frequency-aware
+[14] Danning Lao, Xinyu Yang, Qitian Wu, and Junchi Yan. 2022. Variational Inference          Generative Models for Multivariate Time Series Imputation. In NeurIPS. 52595–
+     for Training Graph Neural Networks in Low-Data Regime through Joint Structure-           52623.
+     Label Estimation. In SIGKDD. 824–834.                                               [41] Hengrui Zhang, Liancheng Fang, Qitian Wu, and Philip S. Yu. 2025. DiffPuter:
+[15] Yaron Lipman, Ricky T. Q. Chen, Heli Ben-Hamu, Maximilian Nickel, and Matt Le.           Empowering Diffusion Models for Missing Data Imputation. In ICLR.
+     2022. Flow Matching for Generative Modeling. arXiv preprint arXiv:2210.02747        [42] Huijie Zhang, Aliaksandr Siarohin, Willi Menapace, Michael Vasilkovsky, Sergey
+     (2022).                                                                                  Tulyakov, Qing Qu, and Ivan Skorokhodov. 2025. AlphaFlow: Understanding and
+[16] Yaron Lipman, Marton Havasi, Peter Holderrieth, Neta Shaul, Matt Le, Brian               Improving MeanFlow Models. arXiv preprint arXiv:2510.20771 (2025).
+     Karrer, Ricky T. Q. Chen, David Lopez-Paz, Heli Ben-Hamu, and Itai Gat. 2024.       [43] Zepeng Zhang, Aref Einizade, Jhony H. Giraldo, and Olga Fink. 2026. Spatiotem-
+     Flow Matching Guide and Code. arXiv preprint arXiv:2412.06264 (2024).                    poral Imputation with Graph-Informed Flow Matching. In ICML.
+[17] Mingzhe Liu, Han Huang, Hao Feng, Leilei Sun, Bowen Du, and Yanjie Fu. 2023.        [44] Jianping Zhou, Junhao Li, Guanjie Zheng, Xinbing Wang, and Chenghu Zhou.
+     PriSTI: A Conditional Diffusion Framework for Spatiotemporal Imputation. In              2024. MTSCI: A Conditional Diffusion Model for Multivariate Time Series Con-
+     ICDE. 1927–1939.                                                                         sistent Imputation. In CIKM. 3474–3483.
+[18] Zijin Liu, Xiang Zhao, and You Song. 2025. RDPI: A Refine Diffusion Probability     [45] Jianping Zhou, Bin Lu, Zhanyu Liu, Siyu Pan, Xuejun Feng, Hua Wei, Guanjie
+     Generation Method for Spatiotemporal Data Imputation. In AAAI. 12255–12263.              Zheng, Xinbing Wang, and Chenghu Zhou. 2025. MagiNet: Mask-Aware Graph
+[19] Xiaowei Mao, Huihu Ding, Yan Lin, Tingrui Wu, Shengnan Guo, Dazhuo Qiu, Feil-            Imputation Network for Incomplete Traffic Data. ACM Trans. Knowl. Discov. Data
+     ing Fang, Jilin Hu, and Huaiyu Wan. 2026. Spatial-Temporal Feedback Diffusion            19, 7 (2025), 130:1–130:20.
+     Guidance for Controlled Traffic Imputation. In AAAI. 15528–15536.
+[20] Emile Mathieu and Maximilian Nickel. 2020. Riemannian Continuous Normaliz-
+     ing Flows. In NeurIPS. 2503–2515.                                                   A     Proof of Lemma 4.1
+[21] Xiaoye Miao, Yangyang Wu, Lu Chen, Yunjun Gao, and Jianwei Yin. 2023. An
+     Experimental Survey of Missing Data Imputation Algorithms. IEEE Trans. Knowl.       Proof. We provide a proof for the necessary and sufficient condi-
+     Data Eng. 35, 7 (2023), 6630–6650.                                                  tions separately to establish the equivalence between the constant
+[22] Tong Nie, Guoyang Qin, Wei Ma, Yuewen Mei, and Jian Sun. 2024. Impute-
+     Former: Low Rankness-Induced Transformers for Generalizable Spatiotemporal
+                                                                                         velocity field along the trajectory and the linear interpolation of
+     Imputation. In SIGKDD. 2260–2271.                                                   the path.
+[23] George Papamakarios, Eric T. Nalisnick, Danilo Jimenez Rezende, Shakir Mo-          Sufficiency: Assume that the velocity field is constant along the
+     hamed, and Balaji Lakshminarayanan. 2021. Normalizing Flows for Probabilistic
+     Modeling and Inference. J. Mach. Learn. Res. 22 (2021), 57:1–57:64.                 trajectory 𝒛𝑡 . That is, for all 𝑡 ∈ [0, 1], the condition 𝒗 (𝒛𝑡 , 𝑡) = 𝒄
+[24] Wenchuang Peng, Youfang Lin, Shengnan Guo, Weiwen Tang, Le Liu, and Huaiyu          holds for some constant vector 𝒄 ∈ R𝑁 ×𝐾 . By the definition of the
+     Wan. 2023. Generative-Contrastive-Attentive Spatial-Temporal Network for            ODE, we have:
+     Traffic Data Imputation. In PAKDD. 45–56.
+[25] Javier Solís-García, Belén Vega-Márquez, Juan A. Nepomuceno, and Isabel A.                                        𝑑𝒛𝑡
+     Nepomuceno-Chamorro. 2025. CoSTI: Consistency Models for (a faster) Spatio-                                           = 𝒗 (𝒛𝑡 , 𝑡) = 𝒄                             (18)
+     Temporal Imputation. Knowl. Based Syst. 327 (2025), 114117.                                                       𝑑𝑡
+[26] Chao Song, Youfang Lin, Shengnan Guo, and Huaiyu Wan. 2020. Spatial-Temporal
+     Synchronous Graph Convolutional Networks: A New Framework for Spatial-
+                                                                                         Integrating both sides of the equation with respect to time from
+     Temporal Network Data Forecasting. In AAAI. 914–921.                                the initial time 0 to an arbitrary time 𝑡 yields:
+[27] Yang Song, Prafulla Dhariwal, Mark Chen, and Ilya Sutskever. 2023. Consistency
+     Models. In ICML. 32211–32252.                                                                                     ∫ 𝑡
+                                                                                                                             𝑑𝒛𝜏
+                                                                                                                                        ∫ 𝑡
+                                                                                                          𝒛𝑡 − 𝒛 0 =             𝑑𝜏 =         𝒄 𝑑𝜏 = 𝑡 · 𝒄              (19)
+                                                                                                                        0    𝑑𝜏          0
+Low-Rank Prior-Induced Consistency Flow Matching
+for Efficient Traffic Imputation                                                                          KDD 2026, August 9–13, 2026, Jeju Island, Republic of Korea
+
+
+This implies that the state at time 𝑡 is given by 𝒛𝑡 = 𝒛 0 + 𝑡𝒄. By               Applying Grönwall’s inequality over the interval 𝑡 ∈ [0, 1] with
+evaluating this equation at the time 𝑡 = 1, we determine the constant             𝜹 (0) = 0 yields the bound for the model bias:
+vector 𝒄:
+                                                                                                                              𝑒𝐿 − 1
+                  𝒛 1 = 𝒛 0 + 1 · 𝒄 =⇒ 𝒄 = 𝒛 1 − 𝒛 0             (20)                                     ∥𝒚(1) − 𝒛(1)∥ ≤ 𝜖𝐹 𝑀                       (29)
+                                                                                                                                𝐿
+Substituting this expression for 𝒄 back into Eq. 19, we obtain:                   This term depends only on the inherent capacity of the model to fit
+                 𝒛𝑡 = 𝒛 0 + 𝑡 (𝒛 1 − 𝒛 0 ) = (1 − 𝑡)𝒛 0 + 𝑡𝒛 1            (21)    the data distribution and is independent of the inference steps 𝑁 .
+                                                                                  Part 2: Bounding the Discretization Error. The second term corre-
+Thus, a constant velocity field necessitates that the trajectory 𝒛𝑡
+                                                                                  sponds to the global truncation error of the Euler method applied to
+follows a linear interpolation between the endpoints 𝒛 0 and 𝒛 1 .
+                                                                                  the ODE 𝒚¤ = 𝒗 𝜃 (𝒚, 𝑡). The local truncation error at step 𝑘, denoted
+Necessity: Assume that the trajectory 𝒛𝑡 follows the linear inter-
+                                                                                  as 𝝉 𝑘 , is derived from the Taylor expansion of 𝒚(𝑡) around 𝑡𝑘 :
+polation between the endpoints 𝒛 0 and 𝒛 1 :
+                                                                                                                         ℎ2
+                           𝒛𝑡 = (1 − 𝑡)𝒛 0 + 𝑡𝒛 1                         (22)         𝒚(𝑡𝑘+1 ) = 𝒚(𝑡𝑘 ) + ℎ ¤
+                                                                                                            𝒚(𝑡𝑘 ) +        𝒚(𝜉𝑘 ), 𝜉𝑘 ∈ [𝑡𝑘 , 𝑡𝑘+1 ]
+                                                                                                                            ¥                               (30)
+                                                                                                                          2
+To find the velocity field associated with this trajectory, we differ-
+                                                                                  The Euler update rule is given by 𝒛ˆ 𝑘+1 = 𝒛ˆ 𝑘 + ℎ𝒗𝜃 ( 𝒛ˆ 𝑘 , 𝑡𝑘 ). Subtract-
+entiate 𝒛𝑡 with respect to time 𝑡:
+                                                                                  ing the exact expansion from the update rule, the error at step 𝑘 + 1
+                    𝑑𝒛𝑡     𝑑                                                     is:
+                          =    [𝒛 0 − 𝑡𝒛 0 + 𝑡𝒛 1 ] = 𝒛 1 − 𝒛 0 .    (23)
+                     𝑑𝑡     𝑑𝑡                                                                                                                 ℎ2
+                                                                                          𝒆𝑘+1 = 𝒆𝑘 + ℎ(𝒗𝜃 ( 𝒛ˆ 𝑘 , 𝑡𝑘 ) − 𝒗 𝜃 (𝒚(𝑡𝑘 ), 𝑡𝑘 )) − ¥ 𝒚(𝜉𝑘 )    (31)
+Since 𝒛 0 and 𝒛 1 are fixed data points (the prior sample and the target                                                                       2
+data sample, respectively), the difference 𝒛 1 − 𝒛 0 is a constant vector         Taking norms and applying the Lipschitz constant 𝐿:
+independent of time 𝑡. Let 𝒄 = 𝒛 1 − 𝒛 0 . From the ODE definition                                                             ℎ2
+𝑑𝒛𝑡                                                                                                 ∥𝒆𝑘+1 ∥ ≤ (1 + ℎ𝐿)∥𝒆𝑘 ∥ +      ∥¥
+                                                                                                                                    𝒚(𝜉𝑘 )∥
+ 𝑑𝑡 = 𝒗 (𝒛 𝑡 , 𝑡), it follows that:
+                                                                                                                                                       (32)
+                                                                                                                                2
+                        𝒗 (𝒛𝑡 , 𝑡) = 𝒄,   ∀𝑡 ∈ [0, 1].                    (24)    The second derivative ¥ 𝒚(𝑡) represents the total time derivative of the
+                                                                                                                           𝑑
+Therefore, if the trajectory is linear, the velocity field along this             vector field along the trajectory, i.e., 𝑑𝑡 𝒗𝜃 (𝒚(𝑡), 𝑡). By the uniform
+trajectory is constant.                                                           bound definition of the Consistency Error, we have sup𝑡 ∥ ¥      𝒚(𝑡) ∥ =
+                                                                                         𝑑
+   Combining the sufficiency and necessity, we conclude that the                  sup𝑡 ∥ 𝑑𝑡 𝒗𝜃 (𝒚(𝑡), 𝑡)∥ ≤ 𝜖𝐶𝑇 . Solving the linear recurrence relation
+velocity field is constant along the trajectory if and only if the                with 𝒆 0 = 0:
+trajectory is a linear interpolation between the endpoints.        □                                       𝑁 −1
+                                                                                                   ℎ2     ∑︁            ℎ2   (1 + ℎ𝐿) 𝑁 − 1
+                                                                                        ∥𝒆 𝑁 ∥ ≤      𝜖𝐶𝑇    (1 + ℎ𝐿)𝑘 = 𝜖𝐶𝑇                                    (33)
+                                                                                                   2                    2          ℎ𝐿
+B     Proof of Theorem 4.2                                                                                  𝑘=0
+
+Proof. Let 𝒛 (𝑡) denote the ground truth linear trajectory satisfying             Substituting ℎ = 1/𝑁 and using the inequality (1 + 𝑁𝐿 ) 𝑁 ≤ 𝑒 𝐿 , we
+the ODE 𝒛¤ (𝑡) = 𝒛 1 − 𝒛 0 with the initial condition 𝒛(0) = 𝒛 0 . Let            obtain:
+𝒚(𝑡) denote the exact solution to the neural ODE defined by the                                                      𝑒𝐿 − 1 1
+                      𝑑𝒚                                                                            ∥ 𝒛ˆ 𝑁 − 𝒚(1)∥ ≤       · 𝜖𝐶𝑇                   (34)
+learned vector field: 𝑑𝑡 = 𝒗𝜃 (𝒚(𝑡), 𝑡), starting from the same initial                                                2𝐿   𝑁
+condition 𝒚(0) = 𝒛 0 . The Euler estimate 𝒛ˆ 𝑁 corresponds to the                 Conclusion. Combining the bounds from Part 1 and Part 2:
+numerical approximation of 𝒚(1) using step size ℎ = 1/𝑁 .                                                             𝑒𝐿 − 1        𝑒𝐿 − 1 1
+   By the triangle inequality, the total imputation error at 𝑡 = 1 can                             ∥ 𝒛ˆ 𝑁 − 𝒛 1 ∥ ≤          𝜖𝐹 𝑀 +          𝜖𝐶𝑇                (35)
+                                                                                                                        𝐿             2𝐿 𝑁
+be decomposed into two distinct components: the model bias error                                                        𝐿
+(deviation of the exact neural ODE from the ground truth) and the                 By taking the constant 𝐶 = 𝑒 𝐿−1 , we derive the final error bound:
+discretization error (numerical error of the Euler solver):                                                                      
+                                                                                                                            1
+                                                                                                   ∥ 𝒛ˆ 𝑁 − 𝒛 1 ∥ ≤ 𝐶 𝜖𝐹 𝑀 + 𝜖𝐶𝑇                  (36)
+             ∥ 𝒛ˆ 𝑁 − 𝒛 1 ∥ ≤ ∥𝒚(1) − 𝒛(1)∥ + ∥ 𝒛ˆ 𝑁 − 𝒚(1)∥              (25)                                              𝑁
+                              |    {z     } | {z }
+                                Model Bias      Discretization Error              This concludes the proof.                                                        □
+Part 1: Bounding the Model Bias. Define the deviation between the
+neural ODE trajectory and the ground truth as 𝜹 (𝑡) = 𝒚(𝑡) − 𝒛(𝑡).                C    Impact of Sample Uncertainty on Velocity
+The time derivative of this deviation is:                                              Target Alignment
+                  𝜹¤ (𝑡) = 𝒗𝜃 (𝒚(𝑡), 𝑡) − (𝒛 1 − 𝒛 0 )       (26)                 To empirically analyze the motivation for the Uncertainty-Aware
+                                                                                  Rectification Mechanism, we partition the training samples into
+We introduce an intermediate term 𝒗𝜃 (𝒛(𝑡), 𝑡) and apply the triangle             High Uncertainty (𝜎˜ > 𝑄 0.75 ) and Low Uncertainty (𝜎˜ ≤ 𝑄 0.75 )
+inequality:                                                                       groups based on the prior uncertainty estimates. We then evaluate
+  ∥ 𝜹¤ (𝑡) ∥ ≤ ∥𝒗𝜃 (𝒚(𝑡), 𝑡) −𝒗𝜃 (𝒛(𝑡), 𝑡)∥ + ∥𝒗𝜃 (𝒛(𝑡), 𝑡) − (𝒛 1 −𝒛 0 )∥ (27)   the alignment between optimization targets by computing the co-
+                                                                                  sine similarity between the exact flow matching target (v𝐹 𝑀 =
+Using the Lipschitz continuity of 𝒗𝜃 with constant 𝐿 for the first
+                                                                                  z1 − z0 ) and the velocity predicted by the consistency teacher
+term, and the definition of the Flow Matching Error 𝜖𝐹 𝑀 for the
+                                                                                  (v𝑡𝑒𝑎𝑐ℎ𝑒𝑟 = v𝜃 (z𝑠 , 𝑠)). As illustrated in Fig. 8, the High Uncertainty
+second term, we obtain the differential inequality:
+                                                                                  group exhibits lower cosine similarity compared to the Low Un-
+                    ∥ 𝜹¤ (𝑡)∥ ≤ 𝐿∥𝜹 (𝑡)∥ + 𝜖𝐹 𝑀               (28)                certainty group. This corroborates that trajectory linearization is
+KDD 2026, August 9–13, 2026, Jeju Island, Republic of Korea                                                                Xiaowei Mao et al.
+
+
+                 (a)                                          (b)    inherently more difficult for samples with high uncertainty: the ve-
+                                                                     locity field predicted by the teacher diverges from the exact optimal
+                                                                     transport direction pointing toward the true data.
+                                                                        Motivated by these findings, we design the rectification coeffi-
+                                                                     cient 𝛼 to mitigate this discrepancy. Enforcing a trajectory consis-
+                                                                     tency constraint on samples with high uncertainty forces the model
+                                                                     to follow misaligned teacher predictions, leading to suboptimal
+                                                                     optimization. Consequently, our mechanism adaptively modulates
+                                                                     the rectification strength based on ˜𝜎, assigning higher values of 𝛼
+                 (c)                                          (d)    to samples with higher uncertainty. This prioritizes data fidelity
+                                                                     (v𝑡𝑎𝑟𝑔𝑒𝑡 ) over consistency enforcement (v𝑡𝑒𝑎𝑐ℎ𝑒𝑟 ) for samples with
+                                                                     high uncertainty, effectively preventing optimization interference.
+
+                                                                     D    Case Study
+                                                                     To intuitively evaluate the model performance, we conduct a com-
+                                                                     parison between the proposed LOFT and standard Flow Matching
+                                                                     (FM) on the PEMS04 dataset under an 80% SC-TC missing scenario.
+                                                                     The visualization results are presented in Fig. 9, where the left col-
+                                                                     umn (a, c, e) shows the results of FM, and the right column (b, d,
+                 (e)                                          (f)    f) corresponds to LOFT. In these plots, the black solid lines repre-
+                                                                     sent the ground truth traffic flow, while the black dots indicate the
+                                                                     valid observations. The probabilistic outputs are visualized with the
+                                                                     red lines denoting the median imputation and the yellow shaded
+                                                                     regions representing the estimated uncertainty intervals.
+                                                                        Observing the generation process, LOFT yields highly linearized
+                                                                     flow trajectories, directly connecting the prior distribution to the
+                                                                     target data. In contrast, the trajectories generated by standard FM
+                                                                     exhibit curvature, as seen in Fig. 9 (a), (c), and (e). This trajectory
+                                                                     linearization empirically validates that the optimally rectified vector
+           Flow Matching                                      LOFT   field enables accurate imputation using fewer integration steps
+                                                                     compared to FM.
+                          Figure 9: Case Study.                         Regarding uncertainty quantification, as illustrated in Fig. 9 (b)
+                                                                     and (d), the uncertainty bounds (yellow regions) produced by LOFT
+                                                                     tightly cover the ground truth without excessive variance, indi-
+                                                                     cating well-calibrated predictive confidence. Furthermore, in chal-
+                                                                     lenging scenarios characterized by abrupt temporal changes, ex-
+                                                                     emplified by the sharp traffic volume variations shown in case (f),
+                                                                     LOFT accurately fits these long-tail distribution features. Despite
+                                                                     the severe sample sparsity, the model consistently aligns with the
+                                                                     ground truth, demonstrating reliable data fitting capabilities even
+                                                                     for samples with high uncertainty.
+
+
+
+
+Figure 8: Comparison of velocity target alignment across
+varying uncertainty estimates. The High Uncertainty group
+(𝜎˜ > 𝑄 0.75 ) exhibits lower cosine similarity between the flow
+matching target v𝐹 𝑀 and the consistency teacher velocity
+v𝑡𝑒𝑎𝑐ℎ𝑒𝑟 compared to the Low Uncertainty group (𝜎˜ ≤ 𝑄 0.75 ).
+

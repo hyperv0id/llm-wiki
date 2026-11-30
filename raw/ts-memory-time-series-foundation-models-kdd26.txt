@@ -1,0 +1,853 @@
+                                  TS-Memory: Plug-and-Play Memory for
+                                     Time Series Foundation Models
+                        Sisuo Lyu∗                                            Siru Zhong∗                                            Tiegang Chen
+    The Hong Kong University of Science                       The Hong Kong University of Science                                       Tencent
+       and Technology (Guangzhou)                                and Technology (Guangzhou)                                         Shenzhen, China
+             Guangzhou, China                                         Guangzhou, China                                          steelchen@tencent.com
+          sisuolyu@outlook.com                                     siruzhong@outlook.com
+
+                    Weilin Ruan                                             Qingxiang Liu                                             Taiqiang Lv
+    The Hong Kong University of Science                      The Hong Kong University of Science                                          Tencent
+       and Technology (Guangzhou)                               and Technology (Guangzhou)                                           Shenzhen, China
+            Guangzhou, China                                         Guangzhou, China                                             fielixlv@tencent.com
+           rwlinno@gmail.com                                     qingxiangliu737@gmail.com
+
+                  Qingsong Wen                                   Raymond Chi-Wing Wong†                                             Yuxuan Liang†
+              Squirrel Ai Learning                           The Hong Kong University of Science                       The Hong Kong University of Science
+           Bellevue, Washington, USA                                  and Technology                                      and Technology (Guangzhou)
+            qingsongedu@gmail.com                                    Hong Kong, China                                          Guangzhou, China
+                                                                    raywong@cse.ust.hk                                       yuxliang@outlook.com
+
+Abstract                                                                                       Keywords
+Time Series Foundation Models (TSFMs) achieve strong zero-shot                                 Time Series Forecasting, Time Series Foundation Models, Retrieval-
+forecasting through large-scale pre-training, but adapting them to                             Free Inference, Knowledge Distillation, Plug-and-Play Memory
+downstream domains under distribution shift remains challenging.
+Existing solutions face a trade-off: Parametric Adaptation can cause                           ACM Reference Format:
+catastrophic forgetting and requires costly multi-domain main-                                 Sisuo Lyu, Siru Zhong, Tiegang Chen, Weilin Ruan, Qingxiang Liu, Taiqiang
+tenance, while Non-Parametric Retrieval improves forecasts but                                 Lv, Qingsong Wen, Raymond Chi-Wing Wong, and Yuxuan Liang. 2026.
+incurs high inference latency due to datastore search. We propose                              TS-Memory: Plug-and-Play Memory for Time Series Foundation Models. In
+Parametric Memory Distillation and implement it as TS-Memory,                                  Proceedings of the 32nd ACM SIGKDD Conference on Knowledge Discovery and
+                                                                                               Data Mining V.2 (KDD ’26), August 09–13, 2026, Jeju Island, Republic of Korea.
+a lightweight memory adapter that augments frozen TSFMs. TS-
+                                                                                               ACM, New York, NY, USA, 11 pages. https://doi.org/10.1145/3770855.3817614
+Memory is trained in two stages. First, we construct an offline,
+retrieval-leakage-safe 𝑘NN teacher that synthesizes confidence-
+aware quantile targets from retrieved futures. Second, we distill
+this retrieval-induced distributional correction into a lightweight                            1    Introduction
+memory adapter via confidence-gated supervision. During infer-                                 Time series forecasting is a cornerstone of decision-making in criti-
+ence, TS-Memory fuses memory and backbone predictions with                                     cal domains such as energy, healthcare, and supply chains [20, 28,
+constant-time overhead, enabling retrieval-free deployment. Exper-                             32, 41, 52, 59, 63]. Recently, the field has witnessed a paradigm shift
+iments across diverse TSFMs and benchmarks demonstrate consis-                                 from training task-specific models from scratch [37, 42, 68, 69, 79,
+tent improvements in both point and probabilistic forecasting over                             80] to Time Series Foundation Models (TSFMs) [5, 11, 12, 39, 40, 70],
+representative adaptation methods, with efficiency comparable to                               which are pre-trained on diverse corpora to learn transferable tem-
+the frozen backbone. Code: https://github.com/sisuolv/TS-Memory.                               poral representations. However, a critical gap [17, 18, 24, 65, 74,
+                                                                                               76, 77] remains between pre-training and deployment: real-world
+CCS Concepts                                                                                   domain shifts (e.g., scale changes, seasonal discrepancies, sensor
+• Mathematics of computing → Time series analysis; • Com-                                      variations) can severely degrade the performance of frozen TSFMs.
+puting methodologies → Machine learning.                                                          To bridge this gap, existing adaptation strategies primarily fall
+∗ Equal Contribution.
+                                                                                               into two paradigms (As shown in Figure 1):
+† Corresponding Author.
+                                                                                               (1) Parametric Adaptation: Methods like full or parameter effi-
+                                                                                                   cient fine-tuning adapt model weights to the target domain [50,
+                                                                                                   53, 75]. Despite their effectiveness, this approach requires main-
+This work is licensed under a Creative Commons Attribution 4.0 International License.              taining a distinct model copy for each domain, leading to exor-
+KDD ’26, Jeju Island, Republic of Korea                                                            bitant storage and maintenance costs. Moreover, continuous up-
+© 2026 Copyright held by the owner/author(s).
+ACM ISBN 979-8-4007-2259-2/2026/08                                                                 dates to frozen backbones risk catastrophic forgetting [4, 8, 73]
+https://doi.org/10.1145/3770855.3817614                                                            of general pre-training knowledge [26, 31, 47, 72].
+
+
+
+
+                                                                                        3562
+KDD ’26, August 09–13, 2026, Jeju Island, Republic of Korea                                                                                                                                    Sisuo Lyu et al.
+
+
+                                                                                TSFM                                 Table 1: Comparison of TSFM adaptation paradigms. TS-
+                  TSFM                       Pred.       Input
+                                                                                                    Fusion
+                 Backbone                    Head                              Backbone                              Memory combines low latency with low storage cost.
+ Input
+                          Adapter                            Encoder             Retriever
+ Parametric
+                                                             TS Embeddings                                            Paradigm                   Inference      Deployment       Latency   Backbone Plug and
+ Updates ��       Full / Partial
+                                                                 Retrieval                                                                        Search?          Cost          Scaling    Status    Play?
+                 Training Loss                                                        Top-k
+                                         Forecasting             Database            TS pairs   Forecasting           Parametric Adaptation        No        High (Model Copies)  𝑂 (1)    Updated     No
+  (a) STF (Catastrophic Forgetting, Low Efficiency)              (b) RAG (High Inference Latency)                     Non-Parametric Retrieval     Yes        High (Vector DB)   𝑂 (|D|)   Frozen      Yes
+                                                                   Online Inference                                   Parametric Distillation      No        Low (Tiny Module) O(1)        Frozen      Yes
+           Offline Distillation
+
+                TSFM                Plug                         PlugMem
+                                                                                Memory
+               Tokenizer            Mem
+                                                                  Frozen         Dist. ⊕
+ Knowledge              One-time                 Input            TSFM                          Forecasting
+                                                                                                                         Technically, TS-Memory operates in two phases. First, during
+  Database              Training                                               Base Dist.                            an offline stage, we construct a privileged supervision by retrieving
+                            (c) TS-Memory (Low Inference Cost, Plug-and-Play)                                        𝑘-nearest neighbors for training instances and aggregating their
+                                                                                                                     future trajectories into quantile targets. This process captures the
+Figure 1: Comparison of TSFM adaptation paradigms: (a)                                                               non-parametric uncertainty inherent in the data. Second, we train
+Parametric Adaptation; (b) Non-Parametric Retrieval; (c)                                                             a lightweight parametric memory module to predict these teacher
+Parametric Memory Distillation (Ours).                                                                               quantiles directly from the input context. To ensure robustness,
+                                                                                                                     we employ a confidence-gated memory distillation that selectively
+                                                                                                                     transfers knowledge only when retrieval provides reliable signals.
+(2) Non-Parametric Retrieval: To preserve the frozen backbone,                                                       During inference, the memory module functions as a plug-and-
+    methods like Metric Matching [57, 60, 64] and Retrieval Aug-                                                     play addition to the frozen TSFM, fused via linear interpolation to
+    mented Generation (RAG) retrieve historical instances from                                                       enhance adaptability without incurring any search latency.
+    an external database during inference [16, 25, 34, 35, 54, 71].                                                      Our contributions are summarized as follows:
+    While this avoids weight updates, it places heavy index main-                                                    • Paradigm Shift: We propose the Parametric Memory Distillation
+    tenance and kNN queries on the critical inference path. The                                                        framework for TSFMs, transforming expensive online retrieval
+    latency scales linearly with the size of the external knowledge                                                    into a learnable, offline memory mechanism.
+    base, making such methods prohibitive for real-time or edge                                                      • TS-Memory: We design a lightweight module that distills non-
+    deployment [3, 7, 22, 33, 46, 82] under tight latency constraints.                                                 parametric kNN distributions into parametric representations,
+                                                                                                                       featuring a novel distribution fusion interface for frozen TSFMs.
+   Existing methods face a dilemma between maintenance (per-
+                                                                                                                     • Efficiency & Performance: Extensive experiments demonstrate
+domain model adaptation) and inference efficiency (runtime search
+                                                                                                                       that TS-Memory outperforms representative methods from both
+cost). This raises a key question: Can we capture the robust adaptabil-
+                                                                                                                       paradigms in accuracy while significantly reducing inference
+ity of retrieval-based methods while maintaining the constant-time
+                                                                                                                       latency, offering a superior trade-off for practical deployment.
+inference and deployment simplicity of parametric adapters?
+   We propose a third paradigm: Parametric Memory Distilla-
+tion (Table 1). Our core insight is that the "knowledge" provided by                                                 2    Related Work
+online retrieval, namely the predictive distribution implied by simi-                                                Time Series Foundation Models (TSFMs). Research has moved
+lar inputs, can be compiled offline into a compact neural module.                                                    from task-specific training to pre-training TSFMs on large cor-
+By shifting retrieval cost to training, we decouple retrieval benefits                                               pora for broad transferability. Early work [9, 51] has advanced to
+from runtime costs. Concretely, we introduce TS-Memory, a plug-                                                      elaborate architectures with patch-based modeling [5, 6, 11, 12,
+and-play adapter for frozen TSFMs. Unlike RAG, which queries a                                                       38–40, 70], sparse mixture-of-experts [36, 56], and discretization-
+datastore at every inference step, TS-Memory learns to approxi-                                                      based probabilistic objectives [1, 2, 67]. Concurrently, adapting
+mate the teacher distribution from an offline kNN retriever. During                                                  general-purpose large models (LLMs/VLMs) to time series via re-
+inference, it serves as an internalized memory of domain patterns                                                    programming or prompting remains active [23, 42, 48, 58, 78, 81].
+that fuses seamlessly with the TSFM’s predictions.                                                                   While TSFMs exhibit strong generalization, purely parametric vari-
+   This approach satisfies three critical deployment requirements:                                                   ants perform poorly under severe distribution shifts in downstream
+(1) Zero Inference Search: It eliminates dependencies on external                                                    domains, demanding effective adaptation strategies [17, 18, 24].
+vector databases during runtime; (2) Constant Time Complexity:                                                       Adaptation Strategies for TSFMs. To tackle domain shifts, exist-
+Inference latency is 𝑂 (1), independent of the historical data size; (3)                                             ing work falls into two paradigms: (1) Parametric adaptation updates
+Non-Destructive Adaptation: It bypasses the risk of catastrophic                                                     model with target-domain data, ranging from full fine-tuning of all
+forgetting by keeping the backbone frozen. As visualized in Figure 1,                                                backbone weights, to partial fine-tuning of a small subset of parame-
+TS-Memory bridges the gap between parametric adaptation and                                                          ters, and parameter-efficient add-ons that keep the backbone frozen
+non-parametric retrieval. Rather than storing or querying retrieved                                                  while training lightweight modules such as adapters, LoRA-style
+instances at test time, we distill the distributional corrections that                                               low-rank updates, or prompt/prefix tuning [14, 15, 50, 75]. While
+retrieval induces on the frozen TSFM’s base forecast into a light-                                                   these approaches reduce per-domain training cost, supporting many
+weight neural memory module. This preserves the frozen backbone                                                      domains still incurs substantial maintenance overhead [31, 47, 55].
+to prevent forgetting, adapts to local domains as RAG does, and                                                      (2) Non-parametric retrieval augments frozen models with exter-
+operates with the speed of a standard forward pass.                                                                  nal datastore evidence, with lightweight implementations relying
+
+
+
+
+                                                                                                              3563
+                                                                                                                        PlugMem
+                                                                                                                                         ෩ 𝒎𝒆𝒎
+                                                                                                                                         𝑸
+                              Reranking
+
+
+
+
+TS-Memory: Plug-and-Play Memory for Time Series Foundation Models                                                             KDD ’26, August 09–13, 2026, Jeju Island, Republic of Korea
+
+
+    OFFLINE TRAINING
+                                         𝑒𝑖                                                                                                            Teacher Distribution
+      Time Series                                ...            kNN
+                                                               Search                                                                                  Teacher         Retrieval
+
+
+                                                                                                       Reranking
+                                                                                        Shift
+                               Encoder
+                                                                                                                                        Weight        Quantiles       Confidence
+                                                       𝑑𝑖
+                                                                                     Alignment
+                                                               Neighbors                                                                  𝑤𝑘
+            ...                          𝑒𝑡
+                                                 ...                                                                                                     𝑄෨ 𝑡              𝐶𝑜𝑛𝑓𝑡
+                                     𝑓𝑒𝑛𝑐                                                                                                                         𝒟𝑡𝑒𝑎𝑐ℎ
+                                               PlugMem                                                                                Task Loss
+                                                                        TSFM                         Regression                                                           MULTI-
+                                                                                                                                      Align Loss                           LOSS
+                                                                                                     Distillation                                                           ℒ
+      Knowledge Base                                                    Gate               /                                     Regularization Loss
+
+    ONLINE INFERENCE
+
+                                               PlugMem                                                                                                      Future Forecast
+                                                                         𝑄෠𝑡mem                                    Quantile
+                                              Retrieval-free                             ⊕                          Fusion               𝑓𝑖𝑛𝑎𝑙
+        Input 𝒳𝑡                                 TSFM                                                                                  𝑄෠𝑡
+                                                                           𝑄෠𝑡base                                 Weight 𝛼                                         𝑌෠𝑡
+
+
+                                                               Figure 2: TS-Memory framework.
+
+
+on metric-based matching, where query contexts are compared                                      Parametric Memory Module. We introduce PlugMem, a light-
+to support embeddings via learned similarity functions for predic-                               weight, learnable module 𝑔𝜙 , parameterized by 𝜙. It maps the same
+tion [29, 49, 57, 60, 64]. For time series, it is commonly realized as                           context X𝑡 to a complementary set of quantile estimates:
+subsequence retrieval (via DTW or other distance metrics) followed
+by aggregation over matched historical windows [43–45, 61]. In-                                                               b𝑡mem = 𝑔𝜙 (X𝑡 ) ∈ R𝑄 ×𝐻 ×𝐶 .
+                                                                                                                              Q                                                      (2)
+spired by NLP’s RAG [34], retrieval augmentation has been adapted
+to forecasting via relational retrieval, diffusion guidance, LLM-based                           Our objective is to optimize 𝜙 to distill retrieval-based distribu-
+retrieval and general frameworks [16, 25, 35, 71], with TSFM sys-                                                      b𝑡mem , thereby achieving domain adaptation
+                                                                                                 tional knowledge into Q
+tems retrieving context-horizon pairs and fusing retrieved horizons                              without accessing external databases during inference.
+for zero-shot forecasting [46]. Despite their flexibility, these meth-
+ods introduce heavy search operations into the critical inference                                4    Methodology
+path, leading to latency that scales linearly with database size [7].
+                                                                                                 We propose TS-Memory, a lightweight retrieval-free memory mod-
+   We thus propose (3) Parametric Memory Distillation. Inspired by
+                                                                                                 ule for adapting frozen TSFMs to target domains. While online re-
+memory-augmented networks [13, 66] and NLP retrieval-free meth-
+                                                                                                 trieval effectively mitigates distribution shifts, it introduces heavy
+ods [21, 62], we distill offline retrieval’s distributional knowledge
+                                                                                                 inference-time search overhead. Our core insight is that retrieval
+into a lightweight offline module, enabling TS-Memory to achieve
+                                                                                                 not only provides point estimates but also induces a non-parametric
+retrieval-based adaptability while retaining the constant inference
+                                                                                                 conditional distribution over plausible futures. Dispersion among
+speed and single-model efficiency of frozen TSFMs.
+                                                                                                 retrieved neighbors inherently encodes context-dependent uncer-
+                                                                                                 tainty, difficult to learn from a single realized trajectory. We treat
+3    Problem Definition                                                                          this retrieval-induced distribution as privileged offline supervision
+Let x1:𝑇 ∈ R𝑇 ×𝐶 denote a multivariate time series with 𝐶 channels.                              and distill it into a parametric module, preserving retrieval-based
+At each time step 𝑡, the lookback context X𝑡 = x𝑡 −𝐿+1:𝑡 ∈ R𝐿×𝐶                                  adaptivity while enabling constant-time inference. Since construct-
+and forecast horizon Y𝑡 = x𝑡 +1:𝑡 +𝐻 ∈ R𝐻 ×𝐶 are defined accordingly.                            ing such targets is leakage-sensitive and too costly for the online
+We target probabilistic forecasting via a set of quantile levels Q =                             path, we adopt a two-stage design as shown in Figure 2.
+      𝑄
+{𝑞𝑘 }𝑘=1 with 𝑞𝑘 ∈ (0, 1). For brevity, we use the multi-index 𝑢 =
+                                                                                                 • Stage I: Privileged Supervision Construction. To prevent
+(ℎ, 𝑐) where 𝑢 ∈ U = {1, . . . , 𝐻 } × {1, . . . , 𝐶}, so that 𝑌𝑡,𝑢 denotes
+                                                                                                   test-time leakage, we construct a distributional teacher exclu-
+the scalar value at time 𝑡 + ℎ for channel 𝑐.
+                                                                                                   sively from the training set. We retrieve 𝐾 nearest neighbors in
+Frozen Backbone. Let 𝑓𝜃 be a pre-trained TSFM with parameters
+                                                                                                   the frozen embedding space, synthesize their future trajectories
+𝜃 . Given input X𝑡 , it outputs base quantile predictions:
+                                                                                                   into empirical quantiles, and thereby mine a privileged super-
+                       b𝑡base = 𝑓𝜃 (X𝑡 ) ∈ R𝑄 ×𝐻 ×𝐶 .
+                       Q                                                        (1)                vision signal (Dteach ) that encodes local domain patterns and
+                                                                                                   uncertainty structures without relying on a run-time index.
+Crucially, to preserve general knowledge and avoid storage over-                                 • Stage II: Confidence-Gated Memory Distillation. We train
+head, 𝜃 remains frozen throughout the adaptation phase.                                            the memory module to directly predict teacher quantiles from
+
+
+
+
+                                                                                        3564
+KDD ’26, August 09–13, 2026, Jeju Island, Republic of Korea                                                                                           Sisuo Lyu et al.
+
+                                                                                                         Í𝑚
+  raw context. To mitigate noisy retrieval, we design a confidence-                      weights 𝑆𝑚 =      𝑟 =1 𝑤 𝜋 (𝑟 ) . Then, the weighted empirical quantile is:
+  gated dual objective: the module aligns with ground truth via                                     e𝑡,𝑗,𝑢 = 𝑣 𝜋 (𝑚★ ) ,
+                                                                                                    𝑄                      𝑚★ = min{𝑚 : 𝑆𝑚 ≥ 𝑞 𝑗 }.               (8)
+  standard regression, and distills the retrieval-induced distribu-
+  tion only when the teacher provides a reliable high-confidence                         Here, 𝑣𝑘 is the aligned future value from the 𝑘-th neighbor, and 𝜋 (𝑟 )
+  improvement signal. At inference, PlugMem runs in parallel with                        denotes the index of the 𝑟 -th smallest value. We define retrieval
+  the frozen backbone for robust constant-time forecasting.                              confidence as the concentration of retrieval weights:
+                                                                                                                     Conf 𝑡 = max 𝑤𝑘 .                            (9)
+4.1     Privileged Supervision Construction                                                                                    1≤𝑘 ≤𝐾
+
+TS-Memory treats retrieval as training-time privileged supervision                       The complete procedure is detailed in Algorithm 1 (Appendix A).
+used only offline to build an auxiliary teacher dataset:
+                                                                                        4.2    Confidence-Gated Memory Distillation
+                  Dteach = (X𝑡 , Y𝑡 , Q
+                                      e𝑡 , Conf 𝑡 ) ,           (3)                      We parameterize the memory module 𝑔𝜙 as a lightweight encoder–
+Concretely, a leakage-safe kNN teacher has privileged access to a                        decoder Transformer. The input X𝑡 is first normalized via Instance
+knowledge base of past contexts and their realized futures, which is                     Normalization (Eq. 10), partitioned into patches of length 𝑝, and
+unavailable to the student at test time. This access allows the teacher                  projected to 𝑑-dimensional tokens. A Transformer encoder pro-
+to form a retrieval-conditioned predictive distribution, summarized                      duces a memory representation, which is attended to by 𝐻 learn-
+                     e𝑡 ∈ R𝑄 ×𝐻 ×𝐶 with reliability score Conf 𝑡 ∈                       able horizon queries in the decoder. A final quantile head maps
+as quantile targets Q
+                                                                                         these features to 𝑄 quantile values, after which the normalization
+[0, 1]. The construction process involves three steps:
+                                                                                         is inverted. Crucially, 𝑔𝜙 operates independently of the backbone
+Knowledge Base Construction. We first build a leakage-safe
+                                                                                         internals, ensuring plug-and-play compatibility.
+index utilizing the training split only: K = {(X (𝑖 ) , Y (𝑖 ) )}𝑖=1train , en-
+                                                                 𝑁
+                                                                                             Instance Normalization is defined as:
+suring that both the context window and forecast horizon are fully
+contained within the training segment. Then, we compute embed-                                             e𝑡 = (X𝑡 − 𝜇 (X𝑡 ))/(𝜎 (X𝑡 ) + 𝜀).
+                                                                                                           X                                            (10)
+dings using a frozen encoder 𝑓enc (e.g., the encoder of the TSFM):                          To facilitate the memory module in learning transferable effec-
+                    e𝑡 = 𝑓enc (X𝑡 ),                      (𝑖 )
+                                            e𝑖 = 𝑓enc (X ).                (4)           tive knowledge, we introduce three losses for joint optimization:
+                                                                                         Task Supervision Ltask . Supervise PlugMem via standard quantile
+Candidates are retrieved via Euclidean distance 𝑑𝑖 = ∥e𝑡 − e𝑖 ∥ 2 .                      regression on ground-truth future values:
+We explicitly exclude the index-matched window to prevent trivial                                                    h                   i
+                                                                                                                                b𝑡mem, Y𝑡 ,
+                                                                                                           Ltask = E𝑡 Pinball Q Q                       (11)
+self-retrieval. Here, e𝑡 is the embedding of the current input X𝑡 , and
+e𝑖 is the embedding of the 𝑖-th candidate context. We use “retrieval-                    where Pinball Q (·, ·) denotes the standard pinball loss for quantile
+leakage-safe” to denote that all context–future pairs used by the                        regression, aggregated over the forecast horizon and variables.
+teacher and retrieval baselines are constructed strictly from the                        Confidence-Gated Distillation Lalign . Distill the teacher’s adap-
+training split; this does not assume that every TSFM pretraining                         tive improvement into the memory module via confidence-gated
+corpus is fully auditable.                                                               distillation (two steps: error evaluation and incremental alignment),
+Shift Alignment and Re-ranking. Distribution shift often mani-                           activated only when retrieval provides a reliable signal:
+fests as level offsets, meaning that neighbors close in embedding                           First, we evaluate the teacher’s absolute prediction quality via
+space may be mis-aligned in absolute scale. We align each candi-                         median absolute error (median index 𝑗 ★ = arg min 𝑗 |𝑞 𝑗 − 0.5|) to
+date using a trailing mean shift over the last 𝑚 steps, computed                         screen valid distillation windows, defining median absolute error
+channel-wise:                                                                            for the retrieval teacher (err𝑇𝑡 ) and frozen backbone (err𝑡base ) as:
+                                                    
+                                             (𝑖 )                                                            1 ∑︁
+          𝒔𝑖 = mean X𝑡,𝐿−𝑚+1:𝐿 − mean X𝐿−𝑚+1:𝐿         ∈ R𝐶 .        (5)                             err★                       ★
+                                                                                                                       𝑌𝑡,𝑢 − 𝑄𝑡,𝑗
+                                                                                                        𝑡 =                        ★,𝑢 , ★ ∈ {𝑇 , base},      (12)
+                                                                                                             |U|
+                                                                                                                   𝑢∈U
+This is applied to the context and future of the retrieved candidate:
+                                                                                         where err𝑇𝑡 and err𝑡base quantify the absolute deviation of the teacher
+                 (𝑖 )                         (𝑖 )
+                Xalign = X (𝑖 ) + 𝒔𝑖 ,       Yalign = Y (𝑖 ) + 𝒔𝑖 .        (6)           and backbone predictions from the ground truth 𝑌𝑡,𝑢 , respectively.
+                                                                                           We then gate distillation with a margin 𝜖gate to retain only win-
+Candidates are then re-ranked by the ℓ1 distance (i.e., score𝑖 = ∥X𝑡 −
+ (𝑖 )                                                                                    dows where the teacher outperforms the backbone:
+Xalign ∥ 1 ) between the query context X𝑡 and the aligned candidate                                                           
+                                                                                                𝜒𝑡 = I err𝑇𝑡 + 𝜖gate < err𝑡base , 𝜔𝑡 = 𝜒𝑡 · Conf 𝑡 ,
+                                                                                                                                                  𝛾
+         (𝑖 )                                                                                                                                           (13)
+context Xalign , keeping the top 𝐾 neighbors.
+Teacher Aggregation and Confidence Scoring. Given the top 𝐾                              where 𝜒𝑡 is the binary gating indicator (1 for valid windows), 𝜔𝑡
+neighbors with distances {𝑑𝑘 }𝑘=1
+                                𝐾 , we compute softmax weights:
+                                                                                         the confidence-weighted gating coefficient, Conf 𝑡 the retrieval con-
+                                                                                         fidence score, and 𝛾 the confidence scaling hyperparameter.
+                                                         𝐾
+                   exp(−𝜓 (𝑑𝑘 )/𝜏ret )                  ∑︁                                  Second, we perform incremental alignment to distill the teacher’s
+            𝑤𝑘 = Í𝐾                      ,                      𝑤𝑘 = 1,   (7)
+                  𝑗=1 exp −𝜓 (𝑑 𝑗 )/𝜏ret
+                                                                                         adaptive improvement (not global bias) into the memory module,
+                                                        𝑘=1
+                                                                                         aligning quantile predictions via the robust Huber loss ℓ𝜅 (·, ·):
+where 𝜓 (·) is a monotone distance transform (identity by default)                                                         𝑄
+and 𝜏ret controls the weight sharpness. For each 𝑢 ∈ U, set 𝑣𝑘 =                                                      1 ∑︁ ∑︁  bmem e 
+  (𝑘 )                                                                                                 D𝑄 (𝑡) =              ℓ𝜅 𝑄𝑡,𝑗,𝑢 , 𝑄𝑡,𝑗,𝑢 .                (14)
+𝑌align,𝑢 and let 𝜋 sort {𝑣𝑘 } in ascending order. Define cumulative                                                𝑄 |U| 𝑗=1
+                                                                                                                               𝑢∈U
+
+
+
+
+                                                                                  3565
+TS-Memory: Plug-and-Play Memory for Time Series Foundation Models                                                 KDD ’26, August 09–13, 2026, Jeju Island, Republic of Korea
+
+
+Table 2: Long-term forecasting results of TS-Memory across frozen TSFM backbones. Results are averaged over forecasting
+horizons 𝐻 ∈{96, 192, 336, 720}. Lower values indicate better performance. Best results are highlighted in bold, and second best
+results are underlined. Values in parentheses denote relative improvement (%). Full results are in Table 10 of Appendix D
+
+    TSFM                  ChronosBolt                               Chronos2                                 Sundial                               TimesFM
+   Dataset       Origin           TS-Memory             Origin               TS-Memory              Origin       TS-Memory             Origin            TS-Memory
+   Metric      MSE MAE         MSE          MAE      MSE MAE           MSE             MAE        MSE MAE      MSE         MAE       MSE MAE          MSE          MAE
+   ETTh1       0.448 0.419 0.421(-6.0%) 0.414(-1.2%) 0.442 0.412 0.420(-5.0%) 0.407(-1.2%) 0.400 0.412 0.396(-0.9%) 0.410(-0.5%) 0.479 0.442 0.448(-6.5%) 0.431(-2.5%)
+   ETTh2       0.367 0.380 0.354(-3.4%) 0.375(-1.1%) 0.376 0.383 0.350(-6.9%) 0.378(-1.5%) 0.344 0.380 0.340(-1.1%) 0.378(-0.6%) 0.402 0.409 0.364(-9.4%) 0.398(-2.9%)
+   ETTm1       0.421 0.383 0.381(-9.4%) 0.371(-3.1%) 0.433 0.381 0.393(-9.2%) 0.372(-2.3%) 0.369 0.369 0.356(-3.6%) 0.364(-1.5%) 0.429 0.416 0.382(-11.0%) 0.396(-4.8%)
+   ETTm2       0.291 0.317 0.267(-8.0%) 0.311(-2.1%) 0.295 0.315 0.270(-8.4%) 0.309(-2.0%) 0.276 0.317 0.266(-3.6%) 0.312(-1.6%) 0.332 0.341 0.279(-16.0%) 0.324(-5.0%)
+  Electricity 0.159 0.244 0.155(-2.5%) 0.241(-1.0%) 0.163 0.244 0.159(-2.1%) 0.241(-1.1%) 0.148 0.242 0.144(-2.7%) 0.239(-1.4%) 0.154 0.244 0.149(-2.9%) 0.241(-1.1%)
+  Exchange 0.371 0.412 0.365(-1.8%) 0.406(-1.5%) 0.399 0.421 0.366(-8.3%) 0.408(-3.1%) 0.553 0.494 0.471(-14.8%) 0.464(-6.0%) 0.433 0.446 0.425(-1.9%) 0.433(-2.7%)
+   Traffic     0.435 0.263 0.425(-2.3%) 0.258(-1.6%) 0.394 0.237 0.389(-1.4%) 0.235(-0.6%) 0.461 0.286 0.436(-5.3%) 0.278(-3.0%) 0.370 0.244 0.367(-0.6%) 0.241(-1.1%)
+  Weather      0.263 0.276 0.239(-9.1%) 0.267(-3.5%) 0.274 0.267 0.241(-12.0%) 0.260(-2.6%) 0.244 0.269 0.238(-2.5%) 0.266(-1.2%) 0.222 0.237 0.205(-7.6%) 0.230(-2.9%)
+
+
+
+To mitigate sensitivity to global central bias of the frozen backbone,                        We tune 𝛼 on a validation split. Inference requires only two forward
+we further align the incremental median correction between the                                passes: one through the frozen backbone and one through the
+teacher and memory module (relative to the backbone):                                         memory module. No retrieval index needs to be maintained and no
+                                                                                              nearest-neighbor search is performed at serving time.
+      Δ𝑡,𝑢
+       mem  bmem
+           =𝑄           bbase
+              𝑡,𝑗 ★,𝑢 − 𝑄 𝑡,𝑗 ★,𝑢 ,         Δ𝑇𝑡,𝑢 = 𝑄          bbase
+                                                    e𝑡,𝑗 ★,𝑢 − 𝑄
+                                                                 𝑡,𝑗 ★,𝑢 ,      (15)
+                                                                                              Inference-time complexity. TS-Memory adds constant overhead:
+where Δ𝑡,𝑢
+       mem and Δ𝑇 denote the memory module and teacher’s
+                𝑡,𝑢                                                                           one lightweight extra forward pass and quantile-wise fusion. Run-
+incremental median correction relative to the frozen backbone,                                time and memory do not depend on the knowledge base since
+respectively. The alignment loss for these corrections is:                                    retrieval is offline. In contrast, online retrieval requires query-time
+                          1 ∑︁  mem 𝑇                                                       search and aggregation that scale with the datastore.
+                DΔ (𝑡) =          ℓ𝜅 Δ𝑡,𝑢 , Δ𝑡,𝑢 .         (16)
+                         |U|
+                                      𝑢∈U
+                                                                                              5     Experiment
+The final confidence-gated alignment loss is:
+                                                                                           We evaluate TS-Memory on long-horizon multivariate forecasting
+               Lalign = E𝑡 𝜔𝑡 · D𝑄 (𝑡) + 𝜂 DΔ (𝑡) .                             (17)          with four research questions (RQs):
+Stability Regularization Lreg . Constrain the memory module to                                • RQ1: Can TS-Memory consistently improve various TSFMs across
+conservative behavior for uncertain retrieval (small 𝜔𝑡 , weak Lalign                           diverse datasets and different backbones? → Sec. 5.2
+supervision), avoiding over-adjustment of the frozen backbone. We                             • RQ2: How does TS-Memory compare with other adaptation
+first anchor its median to the backbone with weight (1 − 𝜔𝑡 ):                                  strategies in performance and inference latency? → Sec. 5.3
+                  "                                         #                                 • RQ3: How does TS-Memory perform under backbone scaling
+                                1 ∑︁  bmem bbase                                              and cross-model/cross-dataset transfer? → Sec. 5.4
+      Lanchor = E𝑡 (1 − 𝜔𝑡 ) ·        ℓ𝜅 𝑄𝑡,𝑗 ★,𝑢 , 𝑄𝑡,𝑗 ★,𝑢 .  (18)
+                               |U|                                                            • RQ4: What are the key design factors of TS-Memory, how do
+                                        𝑢∈U
+We additionally impose a universal regularization to prevent quan-                              parameter scaling and sensitivity impact its performance, and
+tile crossing in memory predictions, ensuring monotonic outputs:                                what qualitative results does it achieve? → Sec. 5.5
+                                −1
+              "                                              #
+                    1      ∑︁ 𝑄∑︁                         
+  Lcross = E𝑡                               mem     mem
+                                   max 0, 𝑄𝑡,𝑗,𝑢 − 𝑄𝑡,𝑗+1,𝑢 . (19)
+                                          b        b                                          5.1     Experimental Setup
+                (𝑄 − 1)|U|
+                                𝑢∈U
+                               𝑗=1                                                            Datasets & Evaluation Metrics. We experiment on eight widely
+The final stability regularization loss is: Lreg = Lanchor +𝜆cross Lcross .                   used multivariate long-term forecasting benchmarks (ETTh1/2,
+Training objective. We train the memory module on Dteach us-                                  ETTm1/2, Electricity, Exchange-rate, Traffic, Weather) [30, 79]. Fol-
+ing a composite loss that balances ground-truth regression with                               lowing the standard long-horizon protocol, we evaluate across
+distributional distillation:                                                                  multiple forecasting horizons and report the average performance
+                                                                                              to characterize overall long-range forecasting ability [68]. For point
+                   L = Ltask + 𝜆align Lalign + 𝜆reg Lreg .                      (20)
+                                                                                              forecasting, we report MSE and MAE [19]; for probabilistic forecast-
+                                                                                              ing, we additionally present CRPS to assess prediction quality [10].
+4.3      Inference via Adaptive Fusion
+                                                                                              Baselines & Backbones. We adopt four representative TSFMs:
+At test time, TS-Memory performs strictly retrieval-free inference:                           ChronosBolt [2], Chronos2 [1], Sundial [39] and TimesFM [5], with
+                   b𝑡base = 𝑓𝜃 (X𝑡 ),
+                   Q                        b𝑡mem = 𝑔𝜙 (X𝑡 ).
+                                            Q                                   (21)          backbone parameters frozen unless specified otherwise. We com-
+                                                                                              pare against three baselines: (1) Origin, the zero-shot deployment
+We fuse the two quantile forecasts by quantile-wise interpolation:
+                                                                                              of frozen backbones; (2) Online retrieval augmentation baselines
+             b𝑡final = (1 − 𝛼) Q
+             Q                 b𝑡base + 𝛼 Q
+                                          b𝑡mem,         𝛼 ∈ [0, 1].            (22)          (RAFT [16], TS-RAG [46]), which perform test-time 𝑘NN retrieval
+
+
+
+
+                                                                                       3566
+KDD ’26, August 09–13, 2026, Jeju Island, Republic of Korea                                                                                                                           Sisuo Lyu et al.
+
+
+Table 3: Long-term forecasting results comparing TS-Memory with online retrieval baselines on ChronosBolt. We use the same
+protocol as in Table 2. Full results are in Table 11 of Appendix D.
+
+   Dataset            Origin                       RAFT                                    TS-RAG                                    LoRA                                  TS-Memory
+    Metric      MSE MAE CRPS           MSE          MAE         CRPS            MSE          MAE         CRPS            MSE         MAE          CRPS            MSE         MAE          CRPS
+    ETTh1       0.448 0.419 0.437   0.437(-2.5%) 0.418(-0.2%) 0.432(-1.1%)   0.442(-1.3%) 0.421(+0.7%) 0.440(+0.8%)   0.428(-4.4%) 0.416(-0.6%) 0.428(-2.0%)   0.421(-6.0%) 0.414(-1.2%) 0.407(-6.8%)
+    ETTh2       0.367 0.380 0.246   0.357(-2.5%) 0.378(-0.5%) 0.243(-1.0%)   0.362(-1.4%) 0.385(+1.5%) 0.250(+1.6%)   0.357(-2.7%) 0.377(-0.6%) 0.252(+2.6%)   0.354(-3.4%) 0.375(-1.1%) 0.238(-3.1%)
+   ETTm1        0.421 0.383 0.409   0.398(-5.5%) 0.377(-1.6%) 0.400(-2.3%)   0.406(-3.6%) 0.381(-0.4%) 0.406(-0.9%)   0.392(-6.9%) 0.376(-1.7%) 0.397(-2.9%)   0.381(-9.4%) 0.371(-3.1%) 0.370(-9.7%)
+   ETTm2        0.291 0.317 0.205   0.281(-3.3%) 0.315(-0.9%) 0.203(-1.2%)   0.283(-2.6%) 0.318(+0.3%) 0.205(-0.2%)   0.278(-4.5%) 0.314(-1.2%) 0.199(-3.2%)   0.267(-8.0%) 0.311(-2.1%) 0.190(-7.6%)
+  Electricity   0.159 0.244 0.239   0.156(-1.5%) 0.244(+0.2%) 0.240(+0.2%)   0.157(-1.4%) 0.245(+0.2%) 0.240(+0.3%)   0.156(-1.8%) 0.244(-0.1%) 0.244(+1.9%)   0.155(-2.5%) 0.241(-1.0%) 0.232(-3.2%)
+  Exchange      0.371 0.412 0.268   0.369(-0.7%) 0.409(-0.9%) 0.257(-4.2%)   0.367(-1.2%) 0.408(-1.0%) 0.253(-5.6%)   0.366(-1.4%) 0.407(-1.2%) 0.266(-0.8%)   0.365(-1.8%) 0.406(-1.5%) 0.250(-6.9%)
+    Traffic     0.435 0.263 0.273   0.426(-2.0%) 0.261(-0.8%) 0.271(-0.9%)   0.427(-1.9%) 0.261(-0.7%) 0.271(-0.8%)   0.425(-2.2%) 0.260(-1.1%) 0.268(-2.0%)   0.425(-2.3%) 0.258(-1.6%) 0.267(-2.4%)
+   Weather      0.263 0.276 0.404   0.254(-3.5%) 0.268(-3.0%) 0.390(-3.5%)   0.262(-0.6%) 0.279(+1.2%) 0.408(+1.0%)   0.247(-6.1%) 0.268(-2.8%) 0.378(-6.4%)   0.239(-9.1%) 0.267(-3.5%) 0.370(-8.4%)
+
+
+Table 4: Inference latency comparison (ms/query) for Origin, online retrieval baselines, LoRA, and TS-Memory on ChronosBolt.
+We report retrieval time (Retr), forward time (Fwd), total time (Total), and retrieval fraction (Frac), following the same protocol
+as Table 2. Full results are in Table 12 of Appendix D.
+
+   Method         Origin                   RAFT                                TS-RAG                             LoRA                     TS-Memory
+    Metric Retr Fwd Total Frac Retr Fwd         Total       Frac Retr Fwd            Total        Frac Retr Fwd         Total Frac Retr Fwd           Total Frac
+    ETTh1     0 3.53 3.53 0% 0.84 3.84(+8.8%) 4.68(+32.6%) 20.0% 3.53 3.80(+7.8%) 7.33(+107.9%) 51.1% 0 4.28(+21.4%) 4.28(+21.4%) 0% 0 3.69(+4.7%) 3.69(+4.7%) 0%
+    ETTh2     0 3.52 3.52 0% 0.84 3.82(+8.4%) 4.65(+32.1%) 19.7% 3.50 3.83(+8.7%) 7.33(+108.2%) 50.6% 0 4.29(+21.7%) 4.29(+21.7%) 0% 0 3.66(+4.0%) 3.66(+4.0%) 0%
+   ETTm1      0 3.52 3.52 0% 2.62 3.79(+7.5%) 6.41(+81.9%) 43.9% 6.46 3.78(+7.4%) 10.24(+190.6%) 65.7% 0 4.24(+20.4%) 4.24(+20.4%) 0% 0 3.67(+4.1%) 3.67(+4.1%) 0%
+   ETTm2      0 3.52 3.52 0% 2.52 3.79(+7.5%) 6.30(+79.0%) 43.4% 6.44 3.80(+7.8%) 10.23(+190.5%) 65.6% 0 4.24(+20.4%) 4.24(+20.4%) 0% 0 3.66(+3.9%) 3.66(+3.9%) 0%
+  Electricity 0 3.51 3.51 0% 1.49 3.79(+8.0%) 5.28(+50.4%) 31.2% 4.62 3.79(+8.2%) 8.41(+139.7%) 57.9% 0 3.89(+11.0%) 3.89(+11.0%) 0% 0 3.64(+3.8%) 3.64(+3.8%) 0%
+  Exchange 0 3.53 3.53 0% 0.51 3.79(+7.5%) 4.30(+21.9%) 13.3% 3.07 3.79(+7.6%) 6.87(+94.7%) 47.7% 0 4.29(+21.7%) 4.29(+21.7%) 0% 0 3.66(+3.8%) 3.66(+3.8%) 0%
+    Traffic   0 3.51 3.51 0% 1.04 3.79(+8.0%) 4.82(+37.5%) 23.8% 3.90 3.79(+8.1%) 7.69(+119.2%) 53.7% 0 3.88(+10.7%) 3.88(+10.7%) 0% 0 3.64(+3.8%) 3.64(+3.8%) 0%
+   Weather 0 3.52 3.52 0% 2.71 3.79(+7.7%) 6.49(+84.6%) 44.7% 6.67 3.79(+7.8%) 10.47(+197.6%) 66.4% 0 3.96(+12.6%) 3.96(+12.6%) 0% 0 3.65(+3.9%) 3.65(+3.9%) 0%
+
+
+
+from a leakage-safe datastore and fuse retrieved futures for forecast-                               adapter behavior: substantial gains for poorly performing zero-shot
+ing; (3) The parameter-efficient fine-tuning baseline LoRA, which                                    backbones, and stability for well-aligned ones. Consistent MAE
+injects low-rank adapters into attention projection layers and only                                  reductions further confirm broad error mitigation across time steps
+trains the adapters, with trainable parameters matched to PlugMem.                                   and variables, rather than sporadic gains in isolated cases.
+Implementation Details. Following prior work [68], we use pre-                                       Pretraining-overlap check. Our retrieval-leakage-safe construc-
+diction horizons 𝐻 ∈ {96, 192, 336, 720} and a fixed look-back win-                                  tion rules out test-window leakage for the offline teacher and on-
+dow of 𝐿 = 512. All models are optimized via Adam [27]. For                                          line retrieval baselines, but does not assume fully auditable TSFM
+baseline methods on backbone models, we strictly adhere to their                                     pretraining corpora. We therefore exclude confirmable backbone–
+original hyperparameter settings to ensure fair comparison. All                                      dataset overlap pairs: TimesFM on Electricity, Traffic, and Weather;
+experiments are implemented in PyTorch and run on NVIDIA A800                                        Sundial on Traffic; and Chronos2 on Electricity. On the 27 pairs,
+80GB GPUs. Additional details are provided in Appendix C.                                            TS-Memory reduces MSE by 6.22% and MAE by 2.18%, slightly
+                                                                                                     stronger than the full 32-pair reductions of 5.8% and 2.1%. This
+                                                                                                     suggests our gains are not driven by known pretraining overlap.
+5.2     TS-Memory Performance Across Backbones
+Table 2 presents long-horizon forecasting results for TS-Memory
+deployed on four frozen TSFM backbones across eight benchmarks.                                       5.3      Comparison with Adaptation Baselines
+TS-Memory enhances all backbones on every dataset, confirming                                        Performance comparison. Table 3 compares TS-Memory with
+that retrieval-driven gains can be distilled into a compact mem-                                     online retrieval baselines (RAFT and TS-RAG) and the parameter-
+ory module without backbone parameter update. Averaged across                                        efficient fine-tuning baseline LoRA on ChronosBolt, reporting point
+all dataset–backbone pairs, TS-Memory reduces MSE by 5.8% and                                        (MSE/MAE) and probabilistic (CRPS) metrics. Our method is the
+MAE by 2.1%, with peak reductions of 16.0% (MSE) and 6.0% (MAE).                                     only method that consistently reduces MSE, MAE, and CRPS across
+Gains are most pronounced on benchmarks with severe distribution                                     all eight datasets, indicating that retrieval-distilled corrections can
+shifts and rich temporal structures (e.g., Weather and ETT minute-                                   improve not only the mean prediction but also the reliability of the
+level datasets), where double-digit MSE reductions are common,                                       predictive distribution. In contrast, LoRA yields competitive reduc-
+demonstrating improved robustness to long-horizon error accu-                                        tions in MSE/MAE on some datasets, though its CRPS behavior is
+mulation. For regular benchmarks (e.g., Electricity), improvements                                   inconsistent and can even degrade on certain benchmarks, suggest-
+are modest yet consistent. It matches the desired plug-and-play                                      ing that low-rank parameter update may overfit point objectives
+
+
+
+
+                                                                                             3567
+TS-Memory: Plug-and-Play Memory for Time Series Foundation Models                                                 KDD ’26, August 09–13, 2026, Jeju Island, Republic of Korea
+
+
+Table 5: Scaling study of TS-Memory across ChronosBolt model sizes. We use the same protocol as in Table 2. Full results are in
+Table 14 of Appendix D.
+
+   Model            ChronosBolt Base (205M)                 ChronosBolt Small (48M)                 ChronosBolt Mini (21M)                     ChronosBolt Tiny (9M)
+   Dataset       Origin          TS-Memory            Origin            TS-Memory             Origin             TS-Memory                 Origin             TS-Memory
+   Metric      MSE MAE        MSE         MAE       MSE MAE           MSE        MAE       MSE MAE            MSE           MAE       MSE MAE               MSE         MAE
+   ETTh1      0.448 0.419 0.421(-6.0%) 0.414(-1.2%) 0.463 0.422 0.437(-5.5%) 0.417(-1.2%) 0.445 0.421 0.424(-4.8%) 0.417(-1.0%) 0.447 0.422 0.427(-4.6%) 0.418(-1.0%)
+   ETTh2      0.367 0.380 0.354(-3.4%) 0.375(-1.1%) 0.362 0.382 0.357(-1.5%) 0.379(-0.7%) 0.370 0.384 0.358(-3.2%) 0.380(-1.0%) 0.367 0.385 0.361(-1.7%) 0.383(-0.7%)
+   ETTm1      0.421 0.383 0.381(-9.4%) 0.371(-3.1%) 0.420 0.385 0.377(-10.3%) 0.373(-3.1%) 0.417 0.385 0.374(-10.3%) 0.372(-3.2%) 0.407 0.385 0.373(-8.4%) 0.375(-2.7%)
+   ETTm2      0.291 0.317 0.267(-8.0%) 0.311(-2.1%) 0.284 0.317 0.266(-6.4%) 0.311(-1.7%) 0.290 0.319 0.266(-8.2%) 0.312(-2.2%) 0.284 0.317 0.264(-7.2%) 0.312(-1.8%)
+  Electricity 0.159 0.244 0.155(-2.5%) 0.241(-1.0%) 0.163 0.249 0.159(-2.5%) 0.246(-1.1%) 0.167 0.253 0.163(-2.5%) 0.251(-0.8%) 0.172 0.259 0.166(-3.1%) 0.256(-1.2%)
+   Traffic    0.435 0.263 0.425(-2.3%) 0.258(-1.6%) 0.412 0.264 0.408(-1.1%) 0.260(-1.4%) 0.417 0.269 0.411(-1.2%) 0.265(-1.3%) 0.419 0.276 0.414(-1.2%) 0.271(-2.1%)
+  Weather     0.263 0.276 0.239(-9.1%) 0.267(-3.5%) 0.256 0.270 0.239(-6.5%) 0.266(-1.8%) 0.268 0.283 0.240(-10.6%) 0.273(-3.4%) 0.271 0.286 0.239(-11.7%) 0.275(-3.8%)
+
+
+Table 6: Cross-model transfer results of TS-Memory across retrieval teachers and frozen TSFM backbones. We use the same
+protocol as in Table 2. Full results are in Table 15 of Appendix D.
+
+                                        Chronos2-PlugMem                                                                    Sundial-PlugMem
+  Model
+               ChronosBolt (base)          Sundial (base)            TimesFM (base)           ChronosBolt (base)             Chronos2 (base)                 TimesFM (base)
+ Dataset       Origin     TS-Memory     Origin    TS-Memory        Origin    TS-Memory       Origin       TS-Memory        Origin     TS-Memory            Origin   TS-Memory
+  Metric     MSE MAE MSE MAE MSE MAE MSE MAE MSE MAE MSE MAE                              MSE MAE MSE MAE MSE MAE MSE MAE MSE MAE MSE MAE
+  ETTh1      0.448 0.419 0.420 0.416 0.400 0.412 0.395 0.410 0.479 0.442 0.436 0.430 0.448 0.419 0.409 0.416 0.442 0.412 0.409 0.412 0.479 0.442 0.424 0.427
+  ETTh2      0.366 0.380 0.342 0.383 0.344 0.380 0.338 0.379 0.402 0.409 0.358 0.402 0.366 0.380 0.339 0.382 0.376 0.383 0.347 0.384 0.402 0.409 0.356 0.399
+ ETTm1       0.421 0.383 0.375 0.375 0.369 0.369 0.356 0.366 0.429 0.416 0.375 0.390 0.421 0.383 0.367 0.375 0.433 0.381 0.370 0.378 0.429 0.416 0.372 0.390
+ ETTm2       0.290 0.317 0.262 0.314 0.276 0.317 0.262 0.314 0.332 0.341 0.267 0.322 0.290 0.317 0.265 0.314 0.295 0.315 0.264 0.313 0.332 0.341 0.273 0.325
+Electricity 0.159 0.244 0.154 0.242 0.148 0.242 0.144 0.238 0.154 0.244 0.151 0.242 0.159 0.244 0.154 0.243 0.163 0.244 0.157 0.242 0.154 0.244 0.151 0.243
+Exchange 0.371 0.412 0.355 0.405 0.553 0.494 0.408 0.444 0.433 0.446 0.383 0.427 0.371 0.412 0.365 0.407 0.399 0.421 0.392 0.417 0.433 0.446 0.420 0.438
+  Traffic    0.435 0.263 0.417 0.260 0.461 0.286 0.427 0.275 0.370 0.244 0.366 0.243 0.435 0.263 0.418 0.261 0.394 0.237 0.388 0.240 0.370 0.244 0.367 0.243
+ Weather 0.263 0.276 0.235 0.269 0.244 0.269 0.235 0.269 0.222 0.237 0.198 0.232 0.263 0.276 0.235 0.273 0.274 0.267 0.233 0.268 0.222 0.237 0.198 0.233
+
+
+
+or disturb the model’s uncertainty calibration. Overall, these re-                      Table 7: Train→Test dataset pairs under each setting. ∅: Zero
+sults support the core motivation of TS-Memory: distilling retrieval                    Shot; ETTpool : pooled four ETT datasets.
+guidance into a lightweight module can preserve the retrieval style
+robustness while maintaining stable probabilistic forecasts.                              Setting                           Train Dataset → Test Dataset
+
+Inference latency comparison. Table 4 reports inference latency                           Origin         ∅ → ETTh1         ∅ → ETTh2          ∅ → ETTm1           ∅ → ETTm2
+                                                                                          Cross-Dom    Weather → ETTh1   Weather → ETTh2    Weather → ETTm1     Weather → ETTm2
+for all methods under the same evaluation protocol. Online retrieval                      Dom-Shift    ETTh2 → ETTh1     ETTh1 → ETTh2      ETTm2 → ETTm1       ETTm1 → ETTm2
+                                                                                          Multi-Dom    ETTpool → ETTh1   ETTpool → ETTh2    ETTpool → ETTm1     ETTpool → ETTm2
+introduces substantial query-dependent overhead: TS-RAG leads to                          In-Dom       ETTh1 → ETTh1     ETTh2 → ETTh2      ETTm1 → ETTm1       ETTm2 → ETTm2
+nearly two-fold end-to-end slowdown, with retrieval dominating
+total latency, while RAFT is more efficient but still incurs notice-
+able overhead, especially when the datastore grows. LoRA avoids                         without re-optimization, implying that the distilled correction sig-
+retrieval during inference, but still adds non-trivial constant la-                     nal is not tied to a specific backbone capacity. The average MSE gain
+tency due to layer-wise low-rank projections. TS-Memory removes                         remains around 5%, and improvements are often larger on challeng-
+retrieval entirely and introduces only a small constant overhead                        ing datasets (e.g., Weather and minute-level ETT), where smaller
+via a single lightweight forward pass, making its runtime close to                      frozen backbones are more prone to long-horizon drift. It suggests
+the frozen-backbone baseline. This efficiency profile is important                      that TS-Memory can act as a constant-cost adapter that upgrades
+in deployment settings where retrieval infrastructure can become                        compute-constrained backbones without retrieval infrastructure.
+the dominant bottleneck due to index maintenance costs, latency                         Cross-backbone transfer. Table 6 evaluates transfer across TSFM
+variance, and poor scaling with horizon or datastore size.                              families by distilling PlugMem from a single retrieval teacher and
+                                                                                        applying it to different frozen target backbones. We observe strong
+                                                                                        cross-model transfer: PlugMem distilled from Chronos2 improves
+5.4     Transfer generality                                                             ChronosBolt, Sundial, and TimesFM, and PlugMem distilled from
+Scaling across model sizes. Table 5 shows that a TS-Memory                              Sundial similarly benefits ChronosBolt, Chronos2, and TimesFM.
+module trained once on ChronosBolt-Base (205M) can be reused                            Average MSE reductions fall in the 6%–10% range depending on the
+as-is on smaller ChronosBolt variants (down to 9M parameters).                          target backbone, supporting that TS-Memory captures generaliz-
+Across all eight benchmarks, it consistently improves MSE/MAE                           able retrieval-driven correction patterns. MAE gains are sometimes
+
+
+
+
+                                                                                 3568
+KDD ’26, August 09–13, 2026, Jeju Island, Republic of Korea                                                                               Sisuo Lyu et al.
+
+
+
+
+Figure 3: TS-Memory vs. LoRA under different train-test do-                           Figure 5: Scaling Analysis of PlugMem Capacity.
+mains. Full per-dataset results are provided in Table 16.
+
+                                                                                5.5    Model Analysis
+smaller and can be near neutral for some teacher–target pairs,
+                                                                                Ablation study. Figure 4 reports component ablations averaged
+which is expected because different architectures may exhibit dif-
+                                                                                across datasets and horizons, where the full TS-Memory achieves
+ferent output calibration and loss sensitivity. However, the overall
+                                                                                the best overall performance (5.3% lower MSE and 1.9% lower MAE
+trend remains consistently positive across targets.
+                                                                                compared to the frozen backbone). When retrieval distillation is
+   Cross-backbone transfer is enabled by three design choices. First,
+                                                                                removed, the gains largely vanish, indicating that the offline re-
+PlugMem consumes the raw context window rather than backbone
+                                                                                trieval teacher is the primary source of transferable corrective signal.
+hidden states, making it independent of TSFM internals. Second,
+                                                                                Moreover, disabling either the advantage gate or the confidence-
+it predicts quantiles in the common forecasting output space, so
+                                                                                aware weighting consistently degrades performance, suggesting
+the learned memory can be fused with different probabilistic back-
+                                                                                that selective and confidence-conditioned distillation is crucial: it
+bones. Third, the Δ-alignment objective distills retrieval-induced
+                                                                                filters unreliable retrieval targets and prevents negative transfer
+corrections relative to the frozen backbone, encouraging PlugMem
+                                                                                when retrieved futures are noisy or mismatched. Finally, auxiliary
+to learn domain-level temporal correction patterns rather than
+                                                                                stability terms (e.g., Reg and Δ-align) yield modest yet consistent
+model-specific representations.
+                                                                                improvements, primarily by stabilizing training and discouraging
+Generalization under domain shift. Figure 3 evaluates our
+                                                                                over-correction so that the learned memory behaves as a conserva-
+method under domain shift on the ChronosBolt backbone. Table 7
+                                                                                tive correction module on top of the strong frozen prior.
+summarizes the train→test domain relations, where train denotes
+                                                                                Scaling PlugMem capacity. Figure 5 studies the effect of PlugMem
+the domain used to construct offline retrieval supervision and test
+                                                                                capacity under a fixed training recipe and frozen backbone, focusing
+the target domain for evaluation. Even with mismatched supervi-
+                                                                                on long-horizon forecasting. Even a small PlugMem recovers most
+sion, TS-Memory provides non-trivial gains: cross-domain training
+                                                                                of the gain over the frozen TSFM, suggesting that the retrieval
+reduces average MSE by 2.7%, while more related transfer settings
+                                                                                teacher mainly provides low-complexity correction patterns rather
+yield larger and more stable improvements, reaching 3.5% MSE
+                                                                                than requiring large task-specific parameterization. As capacity
+reduction under distribution-shift transfer and 4.0% under multi-
+                                                                                increases beyond a moderate size, improvements saturate and can
+domain transfer. In-domain supervision performs best, achieving
+                                                                                slightly regress on some datasets, indicating over-correction or
+6.8% lower MSE and 1.9% lower MAE on average, confirming that
+                                                                                idiosyncratic artifacts from the teacher. Overall, a moderately sized
+retrieval supervision is most effective when the knowledge base
+                                                                                PlugMem offers the best accuracy–efficiency trade-off for plug-and-
+aligns with the target distribution. This smooth scaling with align-
+                                                                                play deployment. Accordingly, we design three PlugMem variants
+ment suggests that TS-Memory does not rely on brittle dataset-
+                                                                                of different sizes (see Appendix D, Table 17).
+specific shortcuts, but instead distills transferable temporal motifs.
+                                                                                Sensitivity to the fusion weight. Figure 6 analyzes the fusion
+Meanwhile, LoRA exhibits weaker cross-domain robustness and
+                                                                                weight 𝛼 for combining backbone and PlugMem quantile fore-
+can underperform the frozen backbone under domain mismatch.
+                                                                                casts. Performance improves as 𝛼 increases from 0, confirming that
+
+
+
+
+    Figure 4: Ablation study of TS-Memory components.                              Figure 6: Sensitivity Analysis of the Fusion Weight 𝛼.
+
+
+
+
+                                                                         3569
+TS-Memory: Plug-and-Play Memory for Time Series Foundation Models                                      KDD ’26, August 09–13, 2026, Jeju Island, Republic of Korea
+
+
+Table 8: Gate activation statistics during confidence-gated                       introduce phase or smoothness artifacts, while TS-Memory stays
+memory distillation.                                                              closer to the ground-truth trajectory with reduced accumulated
+                                                                                  error, demonstrating that distilling retrieval offline into a memory
+Dataset       Act. ( 𝜒𝑡 =1)    Mean 𝜔𝑡      Mean Conf.       Adv. Margin          module preserves adaptability without the instability inherent in
+                                                                                  online retrieval. In (c,d), probabilistic forecast comparisons illustrate
+ETT Avg           87.7%          0.479          0.562           0.173
+Weather           96.7%          0.680          0.701           0.245             why selective, confidence-aware training matters: PlugMem alone
+Traffic           68.1%          0.067          0.100           0.025             can become overly aggressive, producing a mis-centered median
+Electricity       50.8%          0.062          0.113           0.013             and excessively wide or oscillatory prediction intervals, while the
+Exchange          99.4%          0.102          0.102           0.184             frozen backbone tends to be conservative but biased; TS-Memory
+                                                                                  balances both, yielding well-calibrated interval width and a more
+                                                                                  accurately centered median. Overall, these plots corroborate the ab-
+the memory branch provides complementary corrections rather                       lation findings: advantage-gated, confidence-weighted distillation
+than redundant predictions. However, excessively large 𝛼 degrades                 enables TS-Memory to absorb useful retrieval signals while sup-
+MSE/MAE, as over-reliance on memory overrides the strong priors                   pressing unreliable teacher artifacts, producing a robust correction
+learned by the backbone and amplifies residual bias; in the extreme               mechanism rather than a fragile replacement predictor.
+case of 𝛼 = 1, the backbone is discarded entirely in favor of Plug-
+Mem alone. Notably, the curve exhibits an optimum and remains                     6    Conclusion and Future Work
+flat near it, enabling stable, lightweight validation-based tuning.
+                                                                                  We introduce Parametric Memory Distillation, a retrieval-to-
+Gate statistics. Table 8 summarizes how the advantage gate be-
+                                                                                  memory paradigm that compiles retrieval-conditioned predictive
+haves during memory distillation. Here, 𝜒𝑡 =1 indicates that the
+                                                                                  distributions into a lightweight, plug-and-play module for adapting
+retrieval teacher outperforms the frozen backbone on a training
+                                                                                  frozen Time Series Foundation Models. Realized as TS-Memory,
+window, 𝜔𝑡 is the confidence-weighted gate coefficient, and Adv.
+                                                                                  our approach distills confidence-aware quantile corrections from
+Margin measures the teacher’s improvement over the backbone.
+                                                                                  an offline, leakage-safe 𝑘NN teacher and enables retrieval-free infer-
+Across all eight datasets, the teacher outperforms the backbone on
+                                                                                  ence through simple fusion with the frozen backbone. Experiments
+83.5% of training windows, but the gate is not always-on. Activation
+                                                                                  across multiple TSFM backbones and long-horizon benchmarks
+and 𝜔𝑡 are lower on well-calibrated benchmarks such as Electricity
+                                                                                  demonstrate consistent improvements in both point and probabilis-
+and Traffic, while activation is much higher on shifting domains
+                                                                                  tic forecasting with negligible inference overhead. Future directions
+such as Weather and Exchange. This indicates that the gate acts as a
+                                                                                  include continual memory updates under evolving domains and
+domain-adaptive filter, selectively distilling useful retrieval signals
+                                                                                  richer teacher constructions with improved reliability estimation.
+while suppressing weak or uncertain teacher corrections.
+Qualitative visualizations. Figure 7 presents representative cases
+highlighting behavioral differences among methods. In (a), the                    Limitations
+frozen backbone and several baselines remain nearly flat after                    TS-Memory focuses on long-horizon probabilistic forecasting; ex-
+the forecast start (dashed line), failing to track the target’s sub-              tending it to imputation, anomaly detection, and decision-focused
+sequent level shift, whereas TS-Memory produces a clear corrective                forecasting remains future work. Its shift alignment mainly handles
+trend that is better aligned with the ground truth, consistent with               additive channel-wise offsets, so temporal warping, frequency shifts,
+learning compact bias corrections from retrieval distillation. In (b),            or abrupt regime changes may reduce reliability. When the retrieval
+TS-RAG exhibits noticeable long-horizon drift, and LoRA/RAFT                      corpus poorly matches the deployment domain, teacher targets can
+                                                                                  be noisy; the advantage gate, anchoring loss, and backbone fusion
+                                                                                  mitigate but cannot eliminate this risk. We use a validation-tuned
+                                                                                  fusion weight for each dataset–backbone pair at test time, leaving
+                                                                                  input-adaptive fusion for future study.
+
+                                                                                  Acknowledgement
+                                                                                  We thank the reviewers for their valuable comments and efforts
+                                                                                  to improve this manuscript. This work is mainly supported by
+                                                                                  the Guangdong Basic and Applied Basic Research Foundation (No.
+                                                                                  2025A1515011994). This work is also supported by the National
+                                                                                  Natural Science Foundation of China (No. 62402414), Guangdong
+                                                                                  Provincial Project 2025D03J0014, Guangzhou Municipal Science
+                                                                                  and Technology Project (No. 2023A03J0011), the Guangzhou In-
+                                                                                  dustrial Information and Intelligent Key Laboratory Project (No.
+                                                                                  2024A03J0628), and Guangdong Provincial Key Lab of Integrated
+                                                                                  Communication, Sensing and Computation for Ubiquitous Internet
+Figure 7: Qualitative visualizations comparing TS-Memory                          of Things (No. 2023B1212010007). Raymond Chi-Wing Wong was
+with the frozen backbone and adaptation baselines.                                supported by the fund PRP/004/25FX.
+
+
+
+
+                                                                           3570
+KDD ’26, August 09–13, 2026, Jeju Island, Republic of Korea                                                                                                                  Sisuo Lyu et al.
+
+
+References                                                                                             [31] Thomas L Lee, William Toner, Rajkarn Singh, Artjom Joosen, and Martin Asenov.
+ [1] Abdul Fatir Ansari, Oleksandr Shchur, Jaris Küken, Andreas Auer, Boran Han,                            2025. Lightweight Online Adaption for Time Series Foundation Model Forecasts.
+     Pedro Mercado, Syama Sundar Rangapuram, Huibin Shen, Lorenzo Stella, Xiyuan                       [32] Songxin Lei, Chunming Ma, Haomin Wen, Yexin Li, Lizhenghe Chen, Qianyu
+     Zhang, et al. 2025. Chronos-2: From univariate to universal forecasting.                               Yang, Fugee Tsung, Lei Chen, Sijie Ruan, and Yuxuan Liang. 2026. Hierarchical
+ [2] Abdul Fatir Ansari, Lorenzo Stella, Caner Turkmen, Xiyuan Zhang, Pedro                                 Reinforcement Learning for Cooperative Air-Ground Delivery in Urban System.
+     Mercado, Huibin Shen, Oleksandr Shchur, Syama Sundar Rangapuram, Sebas-                           [33] Songxin Lei, Qiongyan Wang, Yanchen Zhu, Hanyu Yao, Sijie Ruan, Weilin Ruan,
+     tian Pineda Arango, Shubham Kapoor, et al. 2024. Chronos: Learning the language                        Yuyu Luo, Huaming Wu, and Yuxuan Liang. 2025. A Game-Theoretic Spatio-
+     of time series.                                                                                        Temporal Reinforcement Learning Framework for Collaborative Public Resource
+ [3] Akari Asai, Zexuan Zhong, Danqi Chen, Pang Wei Koh, Luke Zettlemoyer, Han-                             Allocation.
+     naneh Hajishirzi, and Wen-tau Yih. 2024. Reliable, adaptable, and attributable                    [34] Patrick Lewis, Ethan Perez, Aleksandra Piktus, Fabio Petroni, Vladimir Karpukhin,
+     language models with retrieval.                                                                        Naman Goyal, Heinrich Küttler, Mike Lewis, Wen-tau Yih, Tim Rocktäschel,
+ [4] Maximilian Beichter, Nils Friederich, Janik Pinter, Dorina Werling, Kaleb Phipps,                      et al. 2020. Retrieval-augmented generation for knowledge-intensive nlp tasks.
+     Sebastian Beichter, Oliver Neumann, Ralf Mikut, Veit Hagenmeyer, and Benedikt                          Advances in neural information processing systems 33 (2020), 9459–9474.
+     Heidrich. 2025. Decision-focused fine-tuning of time series foundation models                     [35] Jingwei Liu, Ling Yang, Hongyan Li, and Shenda Hong. 2024. Retrieval-augmented
+     for dispatchable feeder optimization. 100533 pages.                                                    diffusion models for time series forecasting. Advances in Neural Information
+ [5] Abhimanyu Das, Weihao Kong, Rajat Sen, and Yichen Zhou. 2024. A decoder-only                           Processing Systems 37 (2024), 2766–2786.
+     foundation model for time-series forecasting.                                                     [36] Xu Liu, Juncheng Liu, Gerald Woo, Taha Aksu, Yuxuan Liang, Roger Zimmer-
+ [6] Vijay Ekambaram, Arindam Jati, Pankaj Dayama, Sumanta Mukherjee, Nam                                   mann, Chenghao Liu, Silvio Savarese, Caiming Xiong, and Doyen Sahoo. 2024.
+     Nguyen, Wesley M Gifford, Chandra Reddy, and Jayant Kalagnanam. 2024. Tiny                             Moirai-moe: Empowering time series foundation models with sparse mixture of
+     time mixers (ttms): Fast pre-trained models for enhanced zero/few-shot fore-                           experts.
+     casting of multivariate time series. Advances in Neural Information Processing                    [37] Yong Liu, Tengge Hu, Haoran Zhang, Haixu Wu, Shiyu Wang, Lintao Ma, and
+     Systems 37 (2024), 74147–74181.                                                                        Mingsheng Long. 2023. itransformer: Inverted transformers are effective for time
+ [7] Wenqi Fan, Yujuan Ding, Liangbo Ning, Shijie Wang, Hengyun Li, Dawei Yin,                              series forecasting.
+     Tat-Seng Chua, and Qing Li. 2024. A survey on rag meeting llms: Towards                           [38] Yong Liu, Guo Qin, Xiangdong Huang, Jianmin Wang, and Mingsheng Long.
+     retrieval-augmented large language models. 6491–6501 pages.                                            2024. Timer-xl: Long-context transformers for unified time series forecasting.
+ [8] Xinghong Fu, Masanori Hirano, and Kentaro Imajo. 2025. Financial Fine-tuning                      [39] Yong Liu, Guo Qin, Zhiyuan Shi, Zhi Chen, Caiyin Yang, Xiangdong Huang,
+     a Large Time Series Model.                                                                             Jianmin Wang, and Mingsheng Long. 2025. Sundial: A family of highly capable
+ [9] Azul Garza, Cristian Challu, and Max Mergenthaler-Canseco. 2023. TimeGPT-1.                            time series foundation models.
+[10] Tilmann Gneiting and Adrian E Raftery. 2007. Strictly proper scoring rules,                       [40] Yong Liu, Haoran Zhang, Chenyu Li, Xiangdong Huang, Jianmin Wang, and
+     prediction, and estimation. Journal of the American statistical Association 102,                       Mingsheng Long. 2024. Timer: Generative pre-trained transformers are large
+     477 (2007), 359–378.                                                                                   time series models.
+[11] Mononito Goswami, Konrad Szafer, Arjun Choudhry, Yifu Cai, Shuo Li, and Artur                     [41] Yongzheng Liu, Siru Zhong, Gefeng Luo, Weilin Ruan, and Yuxuan Liang. 2025.
+     Dubrawski. 2024. Moment: A family of open time-series foundation models.                               Towards Multi-Scenario Forecasting of Building Electricity Loads with Multi-
+[12] Lars Graf, Thomas Ortner, StanisĹ WoĹşniak, Angeliki Pantazi, et al. 2025. Flow-                       modal Data. 2188–2196 pages.
+     state: Sampling rate invariant time series forecasting.                                           [42] Sisuo Lyu, Siru Zhong, Weilin Ruan, Qingxiang Liu, Qingsong Wen, Hui Xiong,
+[13] Alex Graves, Greg Wayne, and Ivo Danihelka. 2014. Neural turing machines.                              and Yuxuan Liang. 2025. OccamVTS: Distilling Vision Models to 1% Parameters
+[14] Divij Gupta, Anubhav Bhatti, and Surajsinh Parmar. 2024. Beyond LoRA: Explor-                          for Time Series Forecasting.
+     ing Efficient Fine-Tuning Techniques for Time Series Foundational Models.                         [43] Francisco Martínez, María P Frías, Francisco Charte, and Antonio J Rivera. 2019.
+[15] Divij Gupta, Anubhav Bhatti, Suraj Parmar, Chen Dan, Yuwei Liu, Bingjie Shen,                          Time Series Forecasting with KNN in R: the tsfknn Package.
+     and San Lee. 2024. Low-rank adaptation of time series foundational models for                     [44] Francisco Martínez, María Pilar Frías, María Dolores Pérez, and Antonio Jesús
+     out-of-domain modality forecasting. 382–386 pages.                                                     Rivera. 2019. A methodology for applying k-nearest neighbor to time series
+[16] Sungwon Han, Seungeon Lee, Meeyoung Cha, Sercan O Arik, and Jinsung Yoon.                              forecasting. 2019–2037 pages.
+     2025. Retrieval augmented time series forecasting.                                                [45] Francisco Martínez, María Pilar Frías, María Dolores Pérez-Godoy, and Anto-
+[17] Huan He, Owen Queen, Teddy Koker, Consuelo Cuevas, Theodoros Tsiligkaridis,                            nio Jesús Rivera. 2018. Dealing with seasonality by narrowing the training set in
+     and Marinka Zitnik. 2023. Domain adaptation for time series under feature and                          time series forecasting with kNN. Expert systems with applications 103 (2018),
+     label shifts. 12746–12774 pages.                                                                       38–48.
+[18] Fabian Hinder, Valerie Vaquet, and Barbara Hammer. 2024. One or two things                        [46] Kanghui Ning, Zijie Pan, Yu Liu, Yushan Jiang, James Yiming Zhang, Kashif Rasul,
+     we know about concept drift—a survey on monitoring in evolving environments.                           Anderson Schneider, Lintao Ma, Yuriy Nevmyvaka, and Dongjin Song. 2025. Ts-
+     Part A: detecting concept drift. Frontiers in Artificial Intelligence 7 (2024), 1330257.               rag: Retrieval-augmented generation based time series foundation models are
+[19] Rob J Hyndman and Anne B Koehler. 2006. Another look at measures of forecast                           stronger zero-shot forecaster.
+     accuracy. International journal of forecasting 22, 4 (2006), 679–688.                             [47] Lin Ning, Harsh Lara, Meiqi Guo, and Abhinav Rastogi. 2025. Mode: Effective
+[20] Sheikh Mohammad Idrees, M Afshar Alam, and Parul Agarwal. 2019. A prediction                           multi-task parameter efficient fine-tuning with a mixture of dyadic experts. 8233–
+     approach for stock market volatility based on time series data. Ieee Access 7 (2019),                  8246 pages.
+     17287–17298.                                                                                      [48] Wenzhe Niu, Zongxia Xie, Yanru Sun, Wei He, Man Xu, and Chao Hao. 2025.
+[21] Gautier Izacard and Edouard Grave. 2021. Distilling Knowledge from Reader to                           LangTime: A Language-Guided Unified Model for Time Series Forecasting with
+     Retriever for Question Answering.                                                                      Proximal Policy Optimization.
+[22] Chao Jin, Zili Zhang, Xuanlin Jiang, Fangyue Liu, Shufan Liu, Xuanzhe Liu, and                    [49] Boris Oreshkin, Pau Rodríguez López, and Alexandre Lacoste. 2018. Tadam: Task
+     Xin Jin. 2025. Ragcache: Efficient knowledge caching for retrieval-augmented                           dependent adaptive metric for improved few-shot learning.
+     generation. ACM Transactions on Computer Systems 44, 1 (2025), 1–27.                              [50] Zhongzheng Qiao, Chenghao Liu, Yiming Zhang, Ming Jin, Quang Pham, Qing-
+[23] Ming Jin, Shiyu Wang, Lintao Ma, Zhixuan Chu, James Y Zhang, Xiaoming Shi,                             song Wen, PN Suganthan, Xudong Jiang, and Savitha Ramasamy. 2025. Multi-
+     Pin-Yu Chen, Yuxuan Liang, Yuan-Fang Li, Shirui Pan, et al. 2023. Time-llm: Time                       Scale Finetuning for Encoder-based Time Series Foundation Models.
+     series forecasting by reprogramming large language models.                                        [51] Kashif Rasul, Arjun Ashok, Andrew Robert Williams, Arian Khorasani, George
+[24] Xiaoyong Jin, Youngsuk Park, Danielle Maddix, Hao Wang, and Yuyang Wang.                               Adamopoulos, Rishika Bhagwatkar, Marin Biloš, Hena Ghonia, Nadhir Hassen,
+     2022. Domain adaptation for time series forecasting via attention sharing. 10280–                      Anderson Schneider, et al. 2023. Lag-llama: Towards foundation models for time
+     10297 pages.                                                                                           series forecasting.
+[25] Baoyu Jing, Si Zhang, Yada Zhu, Bin Peng, Kaiyu Guan, Andrew Margenot, and                        [52] Hadi Rezaei, Hamidreza Faaljou, and Gholamreza Mansourfar. 2021. Stock price
+     Hanghang Tong. 2022. Retrieval based time series forecasting.                                          prediction using deep learning and frequency decomposition. Expert Systems
+[26] Nouha Karaouli, Denis Coquenet, Elisa Fromont, Martial Mermillod, and Marina                           with Applications 169 (2021), 114332.
+     Reyboz. 2025. Are Time Series Foundation Models Susceptible to Catastrophic                       [53] Weilin Ruan, Wei Chen, Xilin Dang, Jianxiang Zhou, Weichuang Li, Xu Liu,
+     Forgetting?                                                                                            and Yuxuan Liang. 2025. ST-LoRA: Low-rank adaptation for spatio-temporal
+[27] Diederik P Kingma. 2014. Adam: A method for stochastic optimization.                                   forecasting. 345–361 pages.
+[28] Dani Kiyasseh, Tingting Zhu, and David A Clifton. 2021. Clocs: Contrastive                        [54] Weilin Ruan, Xilin Dang, Ziyu Zhou, Sisuo Lyu, and Yuxuan Liang. 2025. RAST:
+     learning of cardiac signals across space, time, and patients. 5606–5615 pages.                         A Retrieval Augmented Spatio-Temporal Framework for Traffic Prediction.
+[29] Gregory Koch, Richard Zemel, Ruslan Salakhutdinov, et al. 2015. Siamese neural                         arXiv:2508.16623 [cs.LG] https://arxiv.org/abs/2508.16623
+     networks for one-shot image recognition. 30 pages.                                                [55] Ying Sheng, Shiyi Cao, Dacheng Li, Coleman Hooper, Nicholas Lee, Shuo Yang,
+[30] Guokun Lai, Wei-Cheng Chang, Yiming Yang, and Hanxiao Liu. 2018. Modeling                              Christopher Chou, Banghua Zhu, Lianmin Zheng, Kurt Keutzer, et al. 2023. S-lora:
+     long-and short-term temporal patterns with deep neural networks. 95–104 pages.                         Serving thousands of concurrent lora adapters.
+
+
+
+
+                                                                                                3571
+TS-Memory: Plug-and-Play Memory for Time Series Foundation Models                                                      KDD ’26, August 09–13, 2026, Jeju Island, Republic of Korea
+
+
+[56] Xiaoming Shi, Shiyu Wang, Yuqi Nie, Dianqi Li, Zhou Ye, Qingsong Wen, and                      Advances in neural information processing systems 34 (2021), 22419–22430.
+     Ming Jin. 2024. Time-moe: Billion-scale time series foundation models with                [70] Congxi Xiao, Jingbo Zhou, Yixiong Xiao, Xinjiang Lu, Le Zhang, and Hui Xiong.
+     mixture of experts.                                                                            2025. TimeFound: A Foundation Model for Time Series Forecasting.
+[57] Jake Snell, Kevin Swersky, and Richard Zemel. 2017. Prototypical networks for             [71] Silin Yang, Dong Wang, Haoqi Zheng, and Ruochun Jin. 2025. Timerag: Boosting
+     few-shot learning.                                                                             llm time series forecasting via retrieval-augmented generation. 5 pages.
+[58] Yanru Sun, Emadeldeen Eldele, Zongxia Xie, Yucheng Wang, Wenzhe Niu,                      [72] Zhengmao Ye, Dengchun Li, Zetao Hu, Tingfeng Lan, Jian Sha, Sicong Zhang,
+     Qinghua Hu, Chee Keong Kwoh, and Min Wu. 2025. Adapting llms to time                           Lei Duan, Jie Zuo, Hui Lu, Yuanchun Zhou, et al. 2023. mLoRA: Fine-Tuning
+     series forecasting via temporal heterogeneity modeling and semantic alignment.                 LoRA Adapters via Highly-Efficient Pipeline Parallelism in Multiple GPUs.
+[59] Yanru Sun, Zongxia Xie, Yanhong Chen, and Qinghua Hu. 2022. Accurate solar                [73] Yongbo Yu, Jari Peeperkorn, Johannes De Smedt, and Jochen De Weerdt. 2025.
+     wind speed prediction with multimodality information.                                          Time Series Foundation Models for Process Model Forecasting.
+[60] Flood Sung, Yongxin Yang, Li Zhang, Tao Xiang, Philip HS Torr, and Timothy M              [74] Lifan Zhao and Yanyan Shen. 2025. Proactive model adaptation against concept
+     Hospedales. 2018. Learning to compare: Relation network for few-shot learning.                 drift for online time series forecasting. 2020–2031 pages.
+     1199–1208 pages.                                                                          [75] Lifan Zhao, Yanyan Shen, Zhaoyang Liu, Xue Wang, and Jiaji Deng. 2025. Less is
+[61] Samya Tajmouati, Bouazza EL Wahbi, Adel Bedoui, Abdallah Abarda, and Mo-                       More: Unlocking Specialization of Time Series Foundation Models via Structured
+     hamed Dakkon. 2024. Applying k-nearest neighbors to time series forecasting:                   Pruning.
+     Two new approaches. Journal of Forecasting 43, 5 (2024), 1559–1574.                       [76] Siru Zhong, Junjie Qiu, Yangyu Wu, Yiqiu Liu, Yuanpeng He, Zhongwen Rao,
+[62] Yi Tay, Vinh Tran, Mostafa Dehghani, Jianmo Ni, Dara Bahri, Harsh Mehta,                       Bin Yang, Chenjuan Guo, Hao Xu, and Yuxuan Liang. 2026. Learning to Factorize
+     Zhen Qin, Kai Hui, Zhe Zhao, Jai Gupta, et al. 2022. Transformer memory as a                   and Adapt: A Versatile Approach Toward Universal Spatio-Temporal Foundation
+     differentiable search index. Advances in Neural Information Processing Systems                 Models.
+     35 (2022), 21831–21843.                                                                   [77] Siru Zhong, Junjie Qiu, Yangyu Wu, Xingchen Zou, Zhongwen Rao, Bin Yang,
+[63] Maria Tzelepi, Charalampos Symeonidis, Paraskevi Nousi, Efstratios Kakaletsis,                 Chenjuan Guo, Hao Xu, and Yuxuan Liang. 2025. Learning to Factorize Spatio-
+     Theodoros Manousis, Pavlos Tosidis, Nikos Nikolaidis, and Anastasios Tefas.                    Temporal Foundation Models.
+     2023. Deep learning for energy time-series analysis and forecasting.                      [78] Siru Zhong, Weilin Ruan, Ming Jin, Huan Li, Qingsong Wen, and Yuxuan Liang.
+[64] Oriol Vinyals, Charles Blundell, Timothy Lillicrap, Daan Wierstra, et al. 2016.                2025. Time-VLM: Exploring Multimodal Vision-Language Models for Augmented
+     Matching networks for one shot learning.                                                       Time Series Forecasting.
+[65] Qingsong Wen, Weiqi Chen, Liang Sun, Zhang Zhang, Liang Wang, Rong Jin,                   [79] Haoyi Zhou, Shanghang Zhang, Jieqi Peng, Shuai Zhang, Jianxin Li, Hui Xiong,
+     Tieniu Tan, et al. 2023. Onenet: Enhancing time series forecasting models under                and Wancai Zhang. 2021. Informer: Beyond efficient transformer for long se-
+     concept drift by online ensembling. Advances in Neural Information Processing                  quence time-series forecasting. 11106–11115 pages.
+     Systems 36 (2023), 69949–69980.                                                           [80] Tian Zhou, Ziqing Ma, Qingsong Wen, Xue Wang, Liang Sun, and Rong Jin. 2022.
+[66] Jason Weston, Sumit Chopra, and Antoine Bordes. 2014. Memory networks.                         Fedformer: Frequency enhanced decomposed transformer for long-term series
+[67] Gerald Woo, Chenghao Liu, Akshat Kumar, Caiming Xiong, Silvio Savarese,                        forecasting. 27268–27286 pages.
+     and Doyen Sahoo. 2024. Unified training of universal time series forecasting              [81] Tian Zhou, Peisong Niu, Liang Sun, Rong Jin, et al. 2023. One fits all: Power
+     transformers.                                                                                  general time series analysis by pretrained lm. Advances in neural information
+[68] Haixu Wu, Tengge Hu, Yong Liu, Hang Zhou, Jianmin Wang, and Mingsheng                          processing systems 36 (2023), 43322–43355.
+     Long. 2023. Timesnet: Temporal 2d-variation modeling for general time series              [82] Yun Zhu, Jia-Chen Gu, Caitlin Sikora, Ho Ko, Yinxiao Liu, Chu-Cheng Lin, Lei
+     analysis.                                                                                      Shu, Liangchen Luo, Lei Meng, Bang Liu, et al. 2024. Accelerating inference of
+[69] Haixu Wu, Jiehui Xu, Jianmin Wang, and Mingsheng Long. 2021. Autoformer: De-                   retrieval-augmented generation via sparse context selection.
+     composition transformers with auto-correlation for long-term series forecasting.
+
+
+
+
+                                                                                        3572
+

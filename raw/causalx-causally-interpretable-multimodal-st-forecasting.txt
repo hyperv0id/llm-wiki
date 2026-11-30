@@ -1,0 +1,1083 @@
+        CausalX: A Unified and Causally-Interpretable Plug-and-Play Model
+                  for Multi-modal Spatio-Temporal Forecasting
+
+
+              Shiqi Zhang 1 2 Pan Mu 1 2 Hanting Yan 1 Yuchao Zhu 1 Jinglin Zhang 3 Cong Bai 1 2
+
+
+                        Abstract                                     1. Introduction
+                                                                     Multi-modal spatio-temporal forecasting plays a critical role
+                                                                     in various fields such as healthcare, environmental monitor-
+     Multi-modal spatio-temporal forecasting under-                  ing, and autonomous systems (Deng et al., 2024; Bodele
+     pins many real-world applications but remains                   et al., 2024; Wang et al., 2024b). By leveraging complemen-
+     challenging due to the complex and evolving in-                 tary information from heterogeneous modalities, including
+     teractions across modalities and time steps. More-              images, text, and sensor data, these models can achieve more
+     over, the lack of interpretability in existing mod-             accurate and robust predictions (Baltrušaitis et al., 2018).
+     els limits their reliability in safety-critical sce-
+     narios. In this paper, we present CausalX, a                    However, due to complex and dynamically evolving in-
+     unified and causally interpretable plug-and-play                teractions across modalities and over time steps, multi-
+     model for multi-modal spatio-temporal forecast-                 modal spatio-temporal forecasting remains highly chal-
+     ing. CausalX achieves interpretability by learning              lenging (Deng et al., 2024; Long et al., 2025). The high
+     a dynamic causal-inspired graph across modali-                  uncertainty, heterogeneity, and dimensionality of multi-
+     ties and time, whose edge weights quantify causal               modal data further complicate modeling and hinder inter-
+     attribution strength, and are further refined by                pretability, making it difficult to produce clear and human-
+     a diffusion-based generative process guided by                  understandable explanations (Theissler et al., 2022).
+     structural priors. To overcome the absence of                   In high-stakes, decision-critical domains such as pedestrian
+     ground-truth causal structures, CausalX aggre-                  trajectory prediction (Bae et al., 2023; 2024) and tropical
+     gates multi-source constraints from causal analy-               cyclone forecasting (Zhang et al., 2025; Huang et al., 2023;
+     sis techniques and a variational autoencoder, span-             2025), this lack of interpretability is particularly detrimen-
+     ning predictive, temporal, interventional, and gen-             tal. When models operate as black boxes, even accurate
+     erative aspects to jointly learn a more compre-                 forecasts may fail to gain user trust in decision-critical sce-
+     hensive causal-inspired graph. Extensive exper-                 narios (Medina et al., 2024). Therefore, learning to capture
+     iments on real-world forecasting tasks, includ-                 complex, dynamically evolving multi-modal dependencies
+     ing pedestrian trajectory prediction and tropical               while providing structured and reliable causal explanations
+     cyclone forecasting, demonstrate that CausalX                   remains an open and pressing challenge (Xia et al., 2023).
+     achieves superior accuracy while producing in-                  Existing interpretability and causal modeling approaches
+     terpretable causal-inspired graphs. CausalX is                  typically rely on task-specific assumptions or post-hoc anal-
+     modular, architecture-agnostic, and generalizable,              ysis (Jiao et al., 2024; Selvaraju et al., 2017; Schwab &
+     offering a new perspective on bridging causal in-               Karlen, 2019), which limits their generality and reliability
+     ference and spatio-temporal forecasting.                        in complex multi-modal forecasting settings.
+                                                                     Another fundamental challenge lies in the absence of
+                                                                     ground-truth causal structures (Faller et al., 2024; Cheng
+   1
+     College of Computer Science and Technology, Zhejiang Uni-       et al., 2022), making it difficult to learn faithful and compre-
+versity of Technology, Hangzhou, China 2 Zhejiang Key Labo-          hensive causal dependencies without explicit causal super-
+ratory of Visual Information Intelligent Processing, Hangzhou,       vision. In complex multi-modal spatio-temporal forecasting
+China 3 School of Control Science and Engineering, Shan-             settings, explicit causal supervision is usually unavailable,
+dong University, Jinan, China. Correspondence to: Pan Mu
+<panmu@zjut.edu.cn>.                                                 making it generally infeasible to recover a uniquely iden-
+                                                                     tifiable ground-truth causal structure. This challenge is
+Proceedings of the 43 rd International Conference on Machine         also recognized in spatio-temporal causal inference: Chris-
+Learning, Seoul, South Korea. PMLR 306, 2026. Copyright 2026         tiansen et al. (Christiansen et al., 2022) provide a formal
+by the author(s).
+
+                                                                 1
+      CausalX: A Unified and Causally-Interpretable Plug-and-Play Model for Multi-modal Spatio-Temporal Forecasting
+
+causal framework for spatio-temporal processes, while not-              strong generalizability, offering a unified perspective for
+ing that the full causal structure is often difficult to specify;       integrating causal interpretability into spatio-temporal fore-
+Li et al. (Li et al., 2025) formulate a spatio-temporal coun-           casting. The main contributions are summarized as follows:
+terfactual estimation problem and study the identifiability
+of estimation targets under assumptions, rather than recov-                • We propose CausalX, a unified and causally inter-
+ering a unique ground-truth causal graph. Motivated by this                  pretable model for multi-modal spatio-temporal fore-
+perspective, we treat the learned graph as a causal-inspired                 casting that explicitly models evolving dependencies
+and proxy-guided relational structure, rather than a formally                across modalities and time steps, providing structured
+identifiable causal graph.                                                   causal-inspired explanations.
+To address these challenges, we propose CausalX, a unified                 • A prior-guided diffusion mechanism is introduced to
+and causally interpretable plug-and-play model for multi-                    refine causal-inspired graphs, and multi-source causal
+modal spatio-temporal forecasting. Rather than fixing a                      constraints that capture predictive, temporal, interven-
+predefined structure, CausalX models cross-modal and tem-                    tional, and generative dependencies are incorporated to
+poral interactions by constructing dynamic causal-inspired                   jointly enable a more comprehensive causal-inspired
+graphs that span modalities and time steps. It learns instance-              graph.
+specific causal structures, enabling not only improved pre-
+dictive performance but also causal explanations that reveal               • CausalX is architecture-agnostic and plug-and-play,
+which modalities and time steps contribute most to each                      allowing seamless integration into existing spatio-
+outcome.                                                                     temporal forecasting models across diverse tasks and
+                                                                             network backbones.
+Moreover, a single causal signal is often insufficient to re-
+liably characterize such complex dependencies, since dif-                  • Extensive experiments on representative high-stakes
+ferent signals capture different aspects of the underlying                   forecasting tasks, including tropical cyclone and pedes-
+relational structure. Therefore, CausalX introduces a gen-                   trian trajectory forecasting, demonstrate that CausalX
+eral and modular causal inference mechanism that integrates                  consistently improves predictive accuracy, generaliza-
+multiple complementary causal signals. It incorporates pre-                  tion, and interpretability.
+dictive, temporal, interventional, and generative constraints
+derived from diverse causal analysis techniques, including              Conflict of Interest Disclosure. The authors declare no
+Granger causality (Granger, 1969), time-delayed mutual in-              financial conflicts of interest.
+formation (TDMI) (Kraskov et al., 2004), do-calculus (Pearl,
+1994), and a variational autoencoder (VAE), to jointly guide
+causal graph learning.
+                                                                        2. Preliminary
+Starting from an initial causal graph inferred by a graph               Spatio-temporal time series forecasting aims to predict fu-
+neural network, whose edge weights serve as causal attribu-             ture values of variables from their past observations, where
+tions, the graph is jointly supervised by the multiple causal           the variables evolve over time and are associated with spa-
+constraints introduced above. Given that the true causal                tial locations, movements, interactions, or contextual fields.
+structure is still unknown and uncertain, CausalX regards               In the basic form considered in this work, the core target
+the unexplained component of the causal graph as a residual             can be formulated as a 1D-to-1D sequential prediction task,
+and performs noise-driven iterative denoising to recover a              where both input and target are temporal sequences, such
+more reliable graph, guided by a coarse prior graph that pro-           as predicting future trajectories from historical ones. Let
+                                                                                                              T
+vides weak structural cues, in order to capture unobserved              the historical input be H = {xtarget }t=1 , where xtarget is the
+influences, model mismatch, and noise.                                  target value at time step t. The goal is to predict future
+                                                                        values:
+We evaluate CausalX on two representative real-world fore-                                                                  
+                                                                                            T +τ                         T
+casting tasks: tropical cyclone forecasting and pedestrian                        {ytarget }t=T +1 = Predictor {xtarget }t=1         (1)
+trajectory prediction. The former is a typical multi-modal
+and multi-task forecasting, while the latter is a multi-agent           Multi-modal spatio-temporal forecasting extends this
+problem dominated by social interactions. Both are high-                setting by incorporating additional modalities to aid 1D
+stakes, decision-critical settings, jointly highlighting the            target prediction. The model leverages (i) 1D histori-
+breadth of the method. Extensive experiments demonstrate                cal values of the target variables, (ii) 1D auxiliary vari-
+that CausalX not only achieves superior predictive accuracy             ables, and (iii) 2D auxiliary inputs such as image-like data.
+but also produces interpretable causal-inspired graphs that             Here, “1D” denotes scalar data. Formally, the model takes
+reveal key cross-modal and temporal relationships. Further-                                               T
+                                                                        H = {xtarget , xaux-1D , xaux-2D }t=1 as input, and predicts fu-
+more, its modular and architecture-agnostic design ensures              ture values of the target variables. CausalX is designed for
+
+                                                                    2
+     CausalX: A Unified and Causally-Interpretable Plug-and-Play Model for Multi-modal Spatio-Temporal Forecasting
+
+the general case where both 1D and 2D auxiliary data are              where Z ∈ RB×(T N )×d is the updated node embedding,
+available, but can be easily adapted to single-modal forecast-        edge stores the edge index pairs in E, and α ∈ [0, 1]
+ing by omitting auxiliary inputs. This formulation enables            denotes the corresponding attention weights representing
+broad applicability.                                                  causal strength. α contains relationships across time steps,
+                                                                      different modalities and different tasks. The initial Causal
+3. Methodology                                                        Graph is defined as CG 0 = (edge, α), which can be easily
+                                                                      mapped to a matrix form. A graph-level embedding is
+Overview. CausalX is a plug-and-play causal-inspired                  obtained via mean pooling over all nodes and time steps:
+graph learning model for multi-modal spatio-temporal fore-
+casting. Given multi-modal historical inputs, a dynamic                               g = MeanPool(Z) ∈ RB×d                    (4)
+graph is built, and is subsequently refined via diffusion un-
+der multi-source causal supervision. As shown in Fig. 1,              This construction yields node embeddings Z, a global graph
+CausalX consists of two stages: (1) Multi-source causal               representation g, and an attention-based graph CG 0 . How-
+constraints integration. An initial graph is derived from             ever, as it is learned without causal labels, CG 0 may in-
+historical data as a starting point and regularized by incorpo-       clude spurious or incomplete relations. To enhance its
+rating multiple causal analyses, including Granger causal-            reliability, four complementary causal constraints are in-
+ity, time-delayed mutual information (TDMI), do-calculus,             troduced to cover different aspects of causal reasoning.
+and a variational autoencoder (VAE), as complementary                 Specifically, Granger causality and do-calculus capture
+constraints that capture predictive, temporal, interventional         predictive and counterfactual relations, while time-delayed
+(counterfactual), and generative aspects of causality. (2)            mutual information (TDMI) models temporal lags, and a
+Causal graph refinement via Diffusion. The graph is fur-              Variational Autoencoder (VAE) addresses nonlinear de-
+ther denoised and refined through a diffusion process to              pendencies through generative reconstruction. Together,
+reduce residual uncertainty, guided by domain priors.                 these constraints jointly regularize CG 0 from predictive, in-
+CausalX outputs (i) a refined causal-inspired graph and               terventional, temporal, and generative perspectives. Each
+(ii) its graph representation. Depending on the decoder               technique yields a supervision graph.
+design, one can integrate either the structural graph or the
+feature representation, enabling easy use of CausalX in               3.1.1. G RANGER C AUSALITY
+diverse backbones.                                                    We extend Granger causality to multi-modal settings to
+                                                                      measure predictive dependencies among all variables with-
+3.1. Multi-Source Causal Constraints Integration                      out directly using ground-truth future values. To preserve
+                                                                      semantic interpretability and avoid architecture-dependent
+A key challenge in causal inference is the lack of ground-
+                                                                      variations, we compute Granger causality directly on ob-
+truth causal labels; therefore, we start from a data-driven
+                                                                      served input variables rather than on intermediate fea-
+graph and refine it using multi-source causal constraints.
+                                                                      tures, which are commonly used in prior works but of-
+Given multi-modal spatio-temporal inputs, a fully con-                ten lead to model-specific causal patterns. Given envi-
+nected temporal graph is built and initial causal represen-           ronment variables xenv ∈ RB×T ×N (concatenating target,
+tations are obtained through a GNN encoder. Let H =                   1D, and spatially averaged 2D inputs) and target variables
+{xtarget , xaux-1D , xaux-2D }Tt=1 , where xtarget ∈ RB×T ×N1 ,       xtarget ∈ RB×T ×N1 , we compute Granger scores between
+xaux-1D ∈ RB×T ×N2 , and xaux-2D ∈ RB×T ×C×H×W .                      each environment variable node e ∈ {1, . . . , N } and tar-
+Each variable (or channel) is treated as a node, yielding             get node tar ∈ {1, . . . , N1 }. Denote the directed effect
+N = N1 + N2 + N3 nodes, where N3 = C. B is the                        e → tar. For a maximum lag order L, the score is
+batch size. Over T historical steps, the total node number
+                                                                                                     B
+is Nall = N × T . A shared Graph Encoder extracts node                                           1 X             (e→tar)
+features:                                                              Granger(e → tar) = 1 −         min p-valueb,ℓ     (5)
+                                                                                                 B   ℓ∈[1,L]
+                   F = fenc (H) ∈ RB×(T N )×d              (2)                                      b=1
+
+where d is the hidden dimension. As shown in Fig. 7,                                (e→tar)
+                                                                      where p-valueb,ℓ       is the significance level (normalized
+node features F are obtained by encoding 1D variables with            to [0, 1]) of the hypothesis that e does not Granger-cause
+GRUs and 2D inputs with a CNN-based encoder. A fully                  tar on batch b with lag ℓ. This yields a sparse variable-
+connected graph G = (V, E) is then constructed, where                 level matrix RN ×N1 . To align with the fully connected
+each node v ∈ V corresponds to a feature in F and each                                         2
+                                                                      graph CG 0 ∈ RB×(T N ) , we broadcast each (e, tar) score
+edge (i, j) ∈ E represents a possible causal link. A Graph
+                                                                      in Granger(e → tar) to node pairs (i, j) with i ∈ [1, N ]
+Attention Network (GAT) models dependencies:
+                                                                      and j ∈ [1, N ] that correspond to (e, tar) (others set to 0),
+                Z, edge, α = GAT(F, E)                     (3)        then broadcast along the temporal and batch axis, forming
+
+                                                                  3
+      CausalX: A Unified and Causally-Interpretable Plug-and-Play Model for Multi-modal Spatio-Temporal Forecasting
+
+
+
+
+Figure 1. Framework of CausalX. It consists of two components: (1) multi-source causal constraints integration, which constructs an initial
+causal graph CG 0 from multi-modal spatio-temporal inputs via a graph encoder and refines it under complementary causal supervision
+(Granger, do-calculus, TDMI, and VAE); (2) diffusion-based causal graph denoising guided by a prior graph Gprior . CausalX outputs a
+                       ˆ 0 and a graph representation, which can be integrated into the backbone via two integration modes (see Sec. 3.3).
+causal-inspired graph CG
+
+                          2
+CG Granger ∈ RB×(T N ) . Its constraint loss is defined as                  to node j is quantified as
+
+             1        X                                      2                                            d
+                                                                                                         1 X per(i)
+    LGC =                          α(i,j) − CG Granger [i, j]     (6)                 CG do (i → j) =       Zj,k − Zj,k .              (8)
+             E                                                                                           d
+                 (i,j)∈edgeindex
+                                                                                                          k=1
+
+which enforces consistency between learned attentions α(i,j)                where k ∈ {1, . . . , d}. This produces a batch-level causal
+and Granger-derived dependencies.                                                                     2
+                                                                            matrix CG do ∈ RB×(T N ) . To align learned attentions α(i,j)
+                                                                            with intervention-based effects, the loss is defined as:
+3.1.2. D O - CALCULUS
+                                                                                                   X                              2
+To capture interventional (counterfactual) dependencies                             Ldo = E1                 α(i,j) − CG do [i, j]   (9)
+beyond predictive relations, we introduce a structural                                       (i,j)∈edgeindex
+
+intervention-based constraint inspired by do-calculus.
+Given node features F ∈ RB×(T N )×d , the edge set E, and                   3.1.3. T IME - DELAYED M UTUAL I NFORMATION (TDMI)
+the node embedding Z, for each node i in all time steps, we
+                                                                            While Granger and do-calculus capture predictive and in-
+simulate an intervention do(Fi ) by perturbing its feature
+                                                                            terventional relations, they do not explicitly quantify time-
+through mean scaling. Specifically, we replace the feature of
+                                                                            lagged (temporal) dependencies. To model these, we intro-
+node i with the sample-wise mean feature across all nodes:
+                                                                            duce a TDMI-based constraint that measures the maximal
+                                      TN                                    mutual information between each environment variable e
+                                 1 X
+                    F̃:,i,: =           F:,m,: ,                  (7)       and target variable tar over delays τ ∈ [1, τmax ]:
+                                T N m=1
+                                                                              TDMI(e → tar) = max MI(xt−τ       t
+                                                                                                      env (e), xtarget (tar)) (10)
+                                                                                                     τ
+while keeping all other node features unchanged, i.e.,
+F̃:,m,: = F:,m,: for m ̸= i. We then rerun the same GAT                     After normalization to [0, 1], the scores are temporally
+                                                                                                                  2
+on the perturbed graph and obtain new node embeddings                       broadcast to form CG TDMI ∈ RB×(T N ) , and used to con-
+Zper(i) . The intervention-inspired effect score from node i                strain α, encouraging the model to align high-attention
+
+                                                                        4
+     CausalX: A Unified and Causally-Interpretable Plug-and-Play Model for Multi-modal Spatio-Temporal Forecasting
+
+edges with strong temporal dependencies:
+                   X                                2
+   LTDMI = E1               α(i,j) − CG TDMI [i, j]           (11)
+                (i,j)∈edgeindex
+
+
+3.1.4. VARIATIONAL AUTOENCODER (VAE)
+To complement the linear assumptions of classical causal
+inference, we introduce a generative constraint based on                 Figure 2. Two plug-in modes for CausalX: feature fusion (Type A)
+a Variational Autoencoder (VAE). This constraint captures                and graph fusion (Type B).
+nonlinear cross-node dependencies from a reconstruction
+perspective, improving robustness in complex multi-modal
+settings. Given node features F ∈ RB×(T N )×d ,where                     The final training objective is formed by an unweighted sum
+Fj := F[:, j, :] ∈ RB×d . For each node pair (i, j), we                  of all terms:
+derive a latent variable zi = µi + ϵσi , ϵ ∼ N (0, I) and
+                                                                           LCausalX = LGC + Ldo + LTDMI + LVAE + Ldiffusion (17)
+reconstruct F̂j = fdec (zi ). The causal score is defined as
+
+              Score(i → j) = −MSE(F̂j , Fj )                  (12)       3.3. How to Use CausalX in Different Models
+
+considering only valid directions with ti < tj . After normal-           Fig. 2 shows that CausalX can be plugged into an existing
+ization, the resulting matrix CG VAE supervises the learned              backbone depending on whether the decoder consumes (i) a
+attention via                                                            feature or (ii) a graph structure. Accordingly, CausalX pro-
+                     X                               2                  vides two outputs: (a) graph-level representation g and (b)
+     LVAE = E1                α(i,j) − CG VAE [i, j]      (13)           causal-inspired graph CG ˆ 0 , enabling two plug-in strategies:
+                (i,j)∈edgeindex
+                                                                         Type A: Feature fusion. For feature-based decoders (e.g.,
+3.2. Causal Graph Refinement via Diffusion                               TCNM (Huang et al., 2025), MID (Gu et al., 2022)), we con-
+                                                                         catenate the backbone feature f ∈ RB×dori with CausalX’s
+Although multiple causal constraints have been introduced                g ∈ RB×d and apply a projection to obtain f ′ ∈ RB×dori ,
+in Sec.3.1, the estimated graph CG 0 may still miss subtle               which replaces f as the decoder input.
+or uncertain relations, as ground-truth causal structures are
+                                                                         Type B: Graph replacement/augmentation. For graph-
+unavailable in real-world data. We model these residuals
+                                                                         structured decoders relying on adjacency (e.g., EigenTrajec-
+through a conditional diffusion-based graph denoising pro-                                          ˆ 0 can replace or be added with
+                                                                         tory (Bae et al., 2023)), CG
+cess, which iteratively refines the causal structure using
+                                                                         the original topology to yield a causally informed graph.
+node features and prior knowledge.
+                                                                         In practice, both forms make CausalX a plug-and-play
+Diffusion process. Following the DDPM formulation, the
+                                                                         causal model that can be easily employed across diverse
+graph is gradually perturbed by Gaussian noise:
+                                                                         multi-modal spatio-temporal forecasting architectures. Here,
+            √            √
+    CG t = ᾱt CG 0 + 1 − ᾱt ϵ, ϵ ∼ N (0, I)     (14)                   plug-and-play refers to modular architectural integration
+                                                                         across backbones, please see more in Appendix A.2.
+where {βt }QTt=1 controls the noise schedule with αt = 1 − βt            We have released the code at https://github.com/Zjut-
+              t
+and ᾱt = s=1 αs .                                                       MultimediaPlus/CausalX.
+Denoising network. A fully connected predictor fθ esti-
+mates the noise ϵ̂ conditioned on the noisy graph CG t , node            4. Experiments
+feature F, a prior graph Gprior , and timestep t.
+                                                                         This section evaluates CausalX by plugging it into rep-
+  ϵ̂ = fθ (flatten(CG t ), flatten(F), flatten(Gprior ), t)   (15)       resentative SOTA backbones on two high-stakes spatio-
+                                                                         temporal forecasting domains: tropical cyclone forecasting
+Here, Gprior ∈ {0, 1}N ×N is a hand-crafted binary adja-
+                                                                         (multi-modal, multi-task) and pedestrian trajectory predic-
+cency encoding only consensus relations. Appendix A.1
+                                                                         tion (single-modal, multi-agent). The experimental setup
+provides the construction method. The loss is Ldiffusion =
+                                                                         and datasets are described first and followed by the quanti-
+MSE(ϵ̂, ϵ). The refined structure is reconstructed as
+                                                                         tative results on both domains and a long-horizon TC study.
+                                  √
+              ˆ 0 = √1 CG t − 1 − ᾱt ϵ̂                                 Component/constraint ablations, a quantitative causal edge
+                                             
+             CG        ᾱt
+                                                       (16)
+                                                                         faithfulness test, and efficiency/deployment analyses are
+here we omit reconstruction loss, as the goal is to recover              then reported. Interpretability evidence is finally provided
+missing causal components rather than replicate CG 0 .                   via causal chord diagrams and a multi-agent case study.
+
+                                                                     5
+     CausalX: A Unified and Causally-Interpretable Plug-and-Play Model for Multi-modal Spatio-Temporal Forecasting
+
+4.1. Experimental Setup
+For fair evaluation, all hyperparameters and protocols are
+kept identical to those of the corresponding backbone mod-
+els. A simple unweighted sum of all loss terms is used
+for optimization, which remains stable in our experiments
+and avoids additional loss-weight tuning. Appendix A.2
+details how to deploy CausalX, showing that CausalX is
+plug-and-play and easy to integrate across backbones.
+Datasets for pedestrian trajectories. We follow the stan-
+dard ETH (Pellegrini et al., 2009)/UCY (Lerner et al., 2007)
+protocol and report results on five scenes: ETH, Hotel, Univ,
+Zara1 and Zara2, covering 1,536 pedestrian tracks.
+Dataset for Tropical cyclones. We use the multi-modal TC
+dataset from the TCNM framework (Huang et al., 2025),
+covering 1,722 Western North Pacific TCs from 1950–2021.
+It includes TC historical track and intensity records, together
+with auxiliary inputs (e.g., 2D single-channel geopotential
+height maps and 1D environmental variables) that are tem-
+porally aligned with the track/intensity sequences.
+
+4.2. Overall Performance
+We evaluate CausalX on two representative spatio-temporal
+forecasting tasks: pedestrian trajectory (single-modal) and
+tropical cyclone (TC) forecasting (multi-modal). For each
+task, we plug CausalX into several SOTA backbones and
+evaluate the performance. Specifically, pedestrian trajec-
+tory forecasting is evaluated using the standard Average              Figure 3. Visualization of pedestrian trajectory forecasting. For
+Displacement Error (ADE, mean ℓ2 error over all predicted             clarity, the best trajectory among S = 20 samples is shown. Right-
+time steps) and Final Displacement Error (FDE, ℓ2 error               side labels indicate dataset names.
+at the final time step) under the ETH/UCY protocol, while
+TC forecasting is assessed using standard trajectory and
+intensity error metrics at multiple horizons.
+                                                                      Communications 2025) and TC-Diffuser (Zhang et al.,
+Pedestrian trajectory forecasting. We consider three re-              2025) (AAAI 2025; diffusion-based). The task jointly pre-
+cent SOTA backbones: MID (Gu et al., 2022) (CVPR 2022;                dicts future trajectory (km), central pressure (hPa), and
+diffusion-based), EigenTrajectory (Bae et al., 2023)                  wind speed (m/s) at 6–24 h lead times. Table 2 summarizes
+(ICCV 2023; low-rank trajectory descriptors), and Singular-           the results across all horizons/variables. Equipping CausalX
+Trajectory (Bae et al., 2024) (CVPR 2024; singular-space              yields consistent gains; for TCNM , the 24 h track error de-
+modeling). Under the ETH/UCY protocol, ADE/FDE are re-                creases from 93.08 to 74.55 km (19.9 km improvement),
+ported. Table 1 shows that integrating CausalX consistently           while TC-Diffuser also benefits. Fig.4 further illustrates
+improves all backbones and domains. For example, the                  accuracy across diverse regimes, including turning tracks,
+average ADE/FDE on MID decreases from 0.248/0.458                     landfall, rapid intensity changes, and near-linear motion,
+to 0.238/0.420. A few scene-specific drops appear in                  where CausalX-enhanced models remain stable.
+ZARA1 or ZARA2, mainly because these scenes are more
+strongly affected by unobserved environmental constraints             Interestingly, TCNM shows larger gains than TC-Diffuser.
+that are not explicitly modeled by the original backbones or          TC-Diffuser already imposes shared/specific conditioning
+CausalX; see Appendix B.1 for details. Qualitative exam-              that partially disentangles tasks and implicitly captures some
+ples in Fig. 3 show that the CausalX-augmented predictions            cross-task interactions; CausalX therefore brings incremen-
+(cyan dashed line) are consistently closest to the ground             tal but still positive benefits by making these relations ex-
+truth (blue solid line).                                              plicit and time-varying. By contrast, TCNM lacks an ex-
+                                                                      plicit mechanism for multi-task fusion; inserting CausalX
+Tropical cyclone forecasting. We study two SOTA multi-                equips it with a unified causal graph over trajectory, pres-
+modal backbones: TCNM (Huang et al., 2025) (Nature                    sure, and wind speed, with temporal and cross-modal edges
+
+                                                                  6
+       CausalX: A Unified and Causally-Interpretable Plug-and-Play Model for Multi-modal Spatio-Temporal Forecasting
+
+Table 1. Performance when adding CausalX on pedestrian forecasting (ETH/UCY). Bold: Better. AVG is the mean over scenes (lower is
+better). Rows 12/15/18 show the relative change ∆ (%) computed w.r.t. the corresponding backbone.
+
+                                                          ETH               HOTEL               UNIV             ZARA1              ZARA2                    AVG
+ Row                  Settings
+                                                  ADE           FDE     ADE     FDE       ADE       FDE       ADE        FDE     ADE        FDE      ADE       FDE
+   1      Social-GAN (Gupta et al., 2018)         0.810      1.520     0.720   1.610      0.600    1.260      0.340      0.690   0.420      0.840    0.580     1.180
+   2     STGCNN (Mohamed et al., 2020)            0.890      1.630     1.220   2.480      0.900    1.610      0.680      1.250   1.360      2.120    1.010     1.820
+   3    Causal-STGCNN (Chen et al., 2021)         0.640      1.000     0.380   0.450      0.490    0.810      0.340      0.530   0.320      0.490    0.430     0.660
+   4      PECNet (Mangalam et al., 2020)          0.540      0.870     0.180   0.240      0.350    0.600      0.220      0.390   0.170      0.300    0.290     0.480
+   5           STAR (Yu et al., 2020)             0.360      0.650     0.170   0.360      0.310    0.620      0.260      0.550   0.220      0.460    0.260     0.530
+   6    Trajectron++ (Salzmann et al., 2020)      0.390      0.830     0.120   0.210      0.200    0.440      0.150      0.330   0.110      0.250    0.190     0.410
+   7        LB-EBM (Pang et al., 2021)            0.300      0.520     0.130   0.200      0.270    0.520      0.200      0.370   0.150      0.290    0.210     0.380
+   8        PCCSNET (Sun et al., 2021)            0.280      0.540     0.110   0.190      0.290    0.600      0.210      0.440   0.150      0.340    0.210     0.420
+   9      AgentFormer (Yuan et al., 2021)         1.600      2.650     1.020   1.640      1.130    1.900      1.190      2.010   1.080      1.590    1.200     1.960
+  10           MID (Gu et al., 2022)              0.430      0.750     0.170   0.300     0.250     0.460      0.210      0.410   0.180      0.370    0.248     0.458
+  11           Ours (MID+CausalX)                 0.418      0.642     0.166   0.289     0.231     0.431      0.208      0.408   0.166      0.329    0.238     0.420
+  12                  ∆ (%)                       +2.8%     +14.4%     +2.4%   +3.7%     +7.6%     +6.3%      +1.0%      +0.5%   +7.8%     +11.1%    +4.0%     +8.3%
+  13     EigenTrajectory (Bae et al., 2023)       0.375     0.613      0.130   0.209     0.250     0.448      0.205      0.356   0.162     0.273     0.224     0.380
+  14     Ours (EigenTrajectory+CausalX)           0.371     0.590      0.129   0.200     0.247     0.439      0.213      0.383   0.152     0.262     0.222     0.375
+  15                  ∆ (%)                       +1.1%     +3.8%      +0.8%   +4.3%     +1.2%     +2.0%      -3.9%      -7.6%   +6.2%     +4.0%     +0.9%     +1.3%
+  16    SingularTrajectory (Bae et al., 2024)     0.370     0.491      0.117   0.186     0.257     0.441      0.232      0.424   0.149      0.257    0.225     0.360
+  17    Ours (SingularTrajectory+CausalX)         0.361     0.480      0.116   0.183     0.248     0.429      0.219      0.402   0.155      0.269    0.220     0.353
+  18                   ∆ (%)                      +2.4%     +2.2%      +0.9%   +1.6%     +3.5%     +2.7%      +5.6%      +5.2%   -4.0%      -4.7%    +2.2%     +1.9%
+
+
+Table 2. Performance when adding CausalX on tropical cyclone forecasting. Columns report trajectory distance error (km), pressure error
+(hPa), and wind speed error (m/s) at 6–24 h lead times (lower is better). All metrics are mean squared error (MSE). Rows 1–4: single-task
+baselines; Rows 5–9: multi-task baselines.
+
+                                                            Distance (km)                         Pressure error (hPa)                   Wind speed error (m/s)
+ Row                Settings
+                                                 6h         12h       18h       24h         6h       12h       18h        24h      6h        12h      18h       24h
+   1        GRU (Cho et al., 2014)              45.85      104.07     180.29   275.77       -           -       -          -        -          -        -            -
+   2       NMPT (Gao et al., 2018)              44.10      101.72     177.06   270.91       -           -       -          -        -          -        -            -
+   3        DLM (Pan et al., 2019)                -          -          -        -          -           -       -          -      1.09       1.85     2.48         3.04
+   4    TCIF-fusion (Wang et al., 2024a)          -          -          -        -          -           -       -          -        -          -        -          3.56
+   5       SGAN (Gupta et al., 2018)            28.88      61.75      98.74    140.61      1.91        3.12    4.20       5.12    1.05       1.69     2.28         2.81
+   6     GBRNN (Alemany et al., 2019)           29.93      65.06      105.74   152.06        -           -       -          -     1.16       1.89     2.52         3.10
+   7      MMSTN (Huang et al., 2022)            27.57      59.09      96.54    139.19      1.69        2.86    3.94       4.74    0.95       1.52     2.10         2.55
+   8       TAM-CL (Li et al., 2024)               -          -          -      155.04        -           -       -          -       -          -        -          4.12
+   9         CMO (CMO, 2019)                    37.08      52.93      60.69     75.49      2.67        4.30    5.04       6.31    2.29       3.45     2.75         5.00
+  10      TCNM (Huang et al., 2025)            23.14       43.37       67.09    93.08      1.37     2.04       2.66       3.29    0.73       1.17     1.55      1.86
+  11       Ours (TCNM +CausalX)                19.55       34.81       52.82    74.55      1.36     2.03       2.64       3.22    0.70       1.14     1.47      1.84
+  12               ∆ (%)                      +15.5%      +19.7%      +21.3%   +19.9%     +0.7%    +0.5%      +0.8%      +2.1%   +4.1%      +2.6%    +5.2%     +1.1%
+  13    TC-Diffuser (Zhang et al., 2025)        19.90      20.74      41.65    77.35       1.22     0.79       1.71       2.59    0.77       0.41     0.89      1.34
+  14     Ours (TC-Diffuser+CausalX)             18.88      20.38      40.21    73.76       1.23     0.74       1.61       2.39    0.76       0.40     0.86      1.22
+  15                ∆ (%)                       +5.1%      +1.7%      +3.5%    +4.6%      -0.8%    +6.3%      +5.8%      +7.7%   +1.3%      +2.4%    +3.4%     +9.0%
+
+
+
+learned dynamically, yielding larger improvements. These                               surpasses TAM-CL, while its dynamic causal fusion pre-
+observations support two key conclusions: (i) CausalX effec-                           serves informative despite long-horizon challenges.
+tively captures causal dependencies not only across modal-
+                                                                                       Ablation study. Table 3 and Table 5 show that CausalX
+ities and time steps, but also across tasks; (ii) such depen-
+                                                                                       benefits from both multi-source causal constraints (CauCon)
+dencies are crucial for accurate multi-task forecasting.
+                                                                                       and diffusion-based refinement (RefDif). Importantly, ablat-
+Longer-term prediction. Motivated by the strong 24h                                    ing individual causal constraints within CauCon consistently
+gains, particularly on TCNM , we further assess long-range                             degrades performance, indicating that each constraint pro-
+TC trajectory forecasting (up to 72h) to reflect operational                           vides complementary supervision. Among them, removing
+needs for hazard preparedness. Results at 72h are reported                             Granger leads to the largest drop on TCNM , while remov-
+only for TCNM , as other backbones expose 24 h settings.                               ing do-calculus is most detrimental on SingularTrajectory,
+Comparisons include TAM-CL (Li et al., 2024) (2024; long-                              suggesting these two constraints are particularly influential.
+range) and MMSTN (Huang et al., 2022) (GRL 2022, a                                     Finally, enabling RefDif further improves results, and the
+strong geoscience baseline), and classical baselines. As                               full CausalX achieves the best performance.
+shown in Table 6, CausalX’s gains increase with horizon:
+                                                                                       Quantitative causal edge faithfulness and stability.
+TCNM +CausalX cuts the 72h error by 92.35km and even
+
+                                                                                 7
+      CausalX: A Unified and Causally-Interpretable Plug-and-Play Model for Multi-modal Spatio-Temporal Forecasting
+
+                                                                            Table 3. Ablation of CausalX components. For TCNM , we report
+                                                                            Distance (km), Pressure (hPa), and Wind speed (m/s). For Singu-
+                                                                            larTrajectory, we report ADE/FDE on UNIV.
+                                                                                                         CauCon                           TCNM           SingularTrajectory
+                                                                                                                             RefDif
+                                                                                 Setting       Granger   TDMI     Do   VAE            Dist/Pres/Wind        ADE/FDE
+                                                                             None (Backbone)                                          226.68/9.36/5.31      0.257/0.441
+                                                                               w/o Granger                ✓       ✓    ✓              203.47/9.52/5.24      0.252/0.445
+                                                                               w/o TDMI          ✓                ✓    ✓              206.42/9.54/5.25      0.252/0.448
+                                                                                 w/o Do          ✓        ✓            ✓              207.24/9.54/5.24      0.253/0.446
+                                                                                w/o VAE          ✓        ✓       ✓                   200.78/9.50/5.23      0.252/0.444
+                                                                               w/o RefDif        ✓        ✓       ✓    ✓              189.43/9.44/5.21      0.250/0.439
+                                                                                CausalX          ✓        ✓       ✓    ✓      ✓       181.74/9.25/5.14      0.248/0.429
+
+
+
+
+                                                                            level do-calculus (multiple GAT passes per batch), while
+                                                                            Granger/TDMI graphs are precomputed offline. At infer-
+                                                                            ence, all auxiliary modules are disabled and CausalX re-
+                                                                            duces to a single learned graph representation fused into the
+                                                                            decoder input; accordingly, Table 4 reports only marginal
+                                                                            latency changes and a small parameter increase, confirming
+                                                                            negligible deployment overhead.
+                                                                            Overall, these results demonstrate that: (i) CausalX is model-
+                                                                            agnostic and can be seamlessly integrated into various back-
+                                                                            bones with little deployment overhead and faster conver-
+                                                                            gence; (ii) performance gains are consistent across different
+Figure 4. Visualization of tropical cyclone forecasting. For clarity,
+the best trajectory among S = 6 samples is shown. Panel titles
+                                                                            datasets, horizons and tasks; (iii) each causal constraint
+indicate tropical cyclone names.                                            plays a vital role and causal-inspired graph is predictively
+                                                                            used.
+
+Intervention-style evidence is provided via inference-time                  4.3. Causal Graph and Interpretability Analysis
+edge removal and retention to validate the causal-inspired
+                                                                            (I): multi-task structure across domains. We visualize
+graph: Fig. 9 shows that removing the top-ranked edges
+                                                                            causal chord diagrams to identify, from the target’s perspec-
+causes larger degradation than random removal, while keep-
+                                                                            tive, which modalities, time lags, and nodes most strongly
+ing only the top-ranked edges results in the smallest degrada-
+                                                                            influence the prediction, across two domains (TC and pedes-
+tion, suggesting that high-strength edges are both necessary
+                                                                            trians) and three backbones (TC-Diffuser, TCNM , Singular-
+and sufficient for preserving prediction performance (see
+                                                                            Trajectory); more models appear in Appendix. C. For Fig. 5a
+Appendix. B.3). We further test graph stability by retraining
+                                                                            (TC-Diffuser+CausalX), we use T =8 historical steps and
+SingularTrajectory+CausalX under different random seeds
+                                                                            three modality groups with sizes N1 =4, N2 =1, N3 =5 (10
+and independently resampled training splits, obtaining 8
+                                                                            variables per step; 80 historical nodes in total).
+learned graphs. Spearman rank correlation is computed over
+the flattened edge-weight rankings to measure global rank-                  CausalX assigns high strengths to physically plausible
+ing consistency, while Top-30% Jaccard overlap compares                     recent-state predictors. In TC-Diffuser+CausalX (Fig. 5a),
+the sets of strongest 30% edges to measure salient-edge                     longitude/latitude are mainly informed by recent po-
+consistency. Across all 28 graph pairs, the mean Spear-                     sitions (longitude 3, latitude 3) and the head-
+man correlation is 0.87 ± 0.06, and the Top-30% Jaccard                     ing cue FutDir24h 4; pressure is most strongly as-
+overlap is 0.74 ± 0.07, indicating that both the overall edge               sociated with intenCls 4 and recent pressure 3;
+ranking and the salient-edge set are largely preserved and                  and wind speed is dominated by the recent-speed term
+demonstrating strong graph stability.                                       windSpd 5, consistent with standard TC forecasting
+                                                                            heuristics. TCNM +CausalX (Fig. 5b) exhibits similar
+Efficiency and Deployment Overhead. CausalX remains
+                                                                            dependencies and further identifies month 1→longitude,
+lightweight in deployment and often reduces time-to-target
+                                                                            which aligns with seasonal dynamics in the Pacific, where
+in practice. Although running the same epoch budget can
+                                                                            TC activity and the steering subtropical high peak in sum-
+slightly increase wall-clock training time, Fig. 8 shows that
+                                                                            mer, indicating that CausalX can exploit coarse seasonal
+CausalX reaches (and often surpasses) the backbone’s best
+                                                                            priors. SingularTrajectory+CausalX (Fig.5c) produces a
+validation performance noticeably earlier across all five
+                                                                            simpler pattern over two variables (Lon/Lat). Unlike TC,
+backbones, indicating faster and better convergence.
+                                                                            multiple agents (pedestrians) interact at the same time; we
+The extra training cost mainly comes from the feature-                      therefore aggregate graphs at a median crowd size (num=6).
+
+                                                                        8
+      CausalX: A Unified and Causally-Interpretable Plug-and-Play Model for Multi-modal Spatio-Temporal Forecasting
+
+
+
+
+Figure 5. Causal chord diagrams (top-40 source nodes) learned by CausalX. Historical nodes are ranked by their causal effect on the
+target at t=T ; we keep the top-40 and draw only edges from these nodes to the target (self-loops and within-historical edges omitted). For
+(a)(b), Node labels indicate the variable name and time index. For (c), node labels use time pedestrian number name, averaged
+over scenes with n=6 pedestrians.
+
+
+                                                                           correspondingly, the learned graph assigns a strong bidirec-
+                                                                           tional link A ↔ B along their motion direction, while C
+                                                                           and D remain nearly stationary and exhibit weak connec-
+                                                                           tions to others. In panel (b), two moving pairs emerge and
+                                                                           interact: the graph strengthens within-pair links (A ↔ B,
+                                                                           C ↔ D) and increases cross-pair influences relative to panel
+                                                                           (a), matching the interaction patterns visible in the frames.
+                                                                           Overall, the strongest edges coincide with the interacting
+                                                                           agents, suggesting that CausalX captures non-trivial inter-
+                                                                           agent dependencies beyond individual motion cues.
+                                                                           (III) Per-constraint graph visualization. To make the
+                                                                           learned graph more transparent, Fig. 12 reports chord di-
+                                                                           agrams for each constraint: Granger, do-calculus, TDMI,
+                                                                           VAE, and the final fused graph. These per-constraint graphs
+                                                                           exhibit distinct and complementary patterns: Granger and
+                                                                           do-calculus concentrate on short-lag drivers, TDMI empha-
+                                                                           sizes mid-lag temporal dependencies, and the VAE surfaces
+                                                                           diverse cross-modal couplings. Their fusion yields a more
+                                                                           complete yet physically consistent structure than any single
+Figure 6. Visualization of the causal graph for pedestrian scenarios
+in the HOTEL dataset when there are 4 pedestrian nodes. Causal             constraint, underscoring that each constraint contributes a
+strength is shown on edges; strengths > 0.75 denote strong causal-         non-redundant signal to the final graph.
+ity and are rendered in red, and the target node is highlighted.
+                                                                           5. Conclusion
+Salient edges concentrate at the most recent two lags, and                 We presented CausalX, a unified and causally interpretable
+pedestrian 4 often acts as a hub which matches the dataset                 plug-and-play model for multi-modal spatio-temporal fore-
+convention where the central actor in six-agent scenes is                  casting. CausalX constructs dynamic causal-inspired graphs
+indexed as ID 4 and thus interacts with multiple neighbors.                to explicitly model cross-modal and temporal dependen-
+Overall, the observed patterns are consistent with these mod-              cies, and refines them through a diffusion-based generative
+eling and data-design priors.                                              process under multiple complementary causal constraints.
+                                                                           Extensive experiments on representative forecasting tasks
+(II) Multi-node causal graph case study. As a comple-
+                                                                           demonstrate that CausalX not only improves predictive accu-
+ment to the aggregate statistics, we provide a qualitative
+                                                                           racy but also produces interpretable and visualizable causal
+example of inter-agent dependencies for pedestrian fore-
+                                                                           structures. The modular, architecture-agnostic design of
+casting (Fig. 6). For clarity, we visualize a four-person
+                                                                           CausalX facilitates extension to a wide range of spatiotem-
+scene (agents A–D). In panel (a), agents A and B walk side-
+                                                                           poral domains.
+by-side with aligned headings and decreasing separation;
+
+                                                                       9
+     CausalX: A Unified and Causally-Interpretable Plug-and-Play Model for Multi-modal Spatio-Temporal Forecasting
+
+Acknowledgements                                                        of the IEEE/CVF international conference on computer
+                                                                        vision, pp. 9824–9833, 2021.
+This work is partially supported by the National Natural Sci-
+ence Foundation of China under Grant No. U24A20221, the               Cheng, L., Guo, R., Moraffah, R., Sheth, P., Candan, K.,
+Zhejiang Provincial Natural Science Foundation of China                 and Liu, H. Evaluation methods and measures for causal
+under Grant No. LRG25F020002, the Zhejiang Provincial                   learning algorithms. IEEE Transactions on Artificial
+Basic Research Program (“Xinmiao” Project), China, un-                  Intelligence, 3:924–943, 2022. doi: 10.1109/tai.2022.
+der Grant No. 2026XMGD016, and the Taishan Scholars                     3150264.
+Program under Grant No. tstp20250708.
+                                                                      Cho, K., van Merriënboer, B., Gulcehre, C., Bahdanau,
+                                                                        D., Bougares, F., Schwenk, H., and Bengio, Y. Learn-
+Impact Statement                                                        ing phrase representations using RNN encoder–decoder
+This work aims to improve both the accuracy and reliabil-               for statistical machine translation. In Moschitti, A.,
+ity of multi-modal spatio-temporal forecasting in decision-             Pang, B., and Daelemans, W. (eds.), Proceedings of
+critical scenarios by enabling models to provide human-                 the 2014 Conference on Empirical Methods in Nat-
+understandable causal explanations alongside strong predic-             ural Language Processing (EMNLP), pp. 1724–1734,
+tive performance. Such interpretability can support safer               Doha, Qatar, October 2014. Association for Computa-
+and more accountable deployment of predictive models in                 tional Linguistics. doi: 10.3115/v1/D14-1179. URL
+high-stakes settings, helping practitioners better assess when          https://aclanthology.org/D14-1179.
+predictions should be trusted and diagnose potential failure          Christiansen, R., Baumann, M., Kuemmerle, T., Mahecha,
+modes. Beyond the tasks studied, the proposed CausalX is                M. D., and Peters, J. Toward causal inference for spatio-
+general and can be easily extended to other domains that                temporal data: conflict and forest loss in colombia. Jour-
+require robust forecasting and transparent reasoning, with              nal of the American Statistical Association, 117(538):
+broader potential benefits for public safety and risk-aware             591–601, 2022.
+decision support in complex real-world systems.
+                                                                      CMO, C. M. O. Typhoon network of central meteorolog-
+                                                                       ical observatory. http://typhoon.nmc.cn/web.
+References
+                                                                       html, 2019. Accessed: 2003-03-10.
+Alemany, S., Beltran, J., Perez, A., and Ganzfried, S. Pre-
+  dicting hurricane trajectories using a recurrent neural             Deng, J., Jiang, R., Zhang, J., and Song, X. Multi-modality
+  network. In Proceedings of the AAAI Conference on                     spatio-temporal forecasting via self-supervised learning.
+  Artificial Intelligence, volume 33, pp. 468–475, 2019.                arXiv preprint arXiv:2405.03255, 2024.
+
+Bae, I., Oh, J., and Jeon, H.-G. Eigentrajectory: Low-rank            Faller, P. M., Vankadara, L. C., Mastakouri, A. A., Locatello,
+  descriptors for multi-modal trajectory forecasting. In                F., and Janzing, D. Self-compatibility: Evaluating causal
+  Proceedings of the IEEE/CVF International Conference                  discovery without ground truth. In International Confer-
+  on Computer Vision, pp. 10017–10029, 2023.                            ence on Artificial Intelligence and Statistics, pp. 4132–
+                                                                        4140. PMLR, 2024.
+Bae, I., Park, Y.-J., and Jeon, H.-G. Singulartrajectory:
+  Universal trajectory predictor using diffusion model. In            Gao, S., Zhao, P., Pan, B., Li, Y., Zhou, M., Xu, J., Zhong,
+  Proceedings of the IEEE/CVF Conference on Computer                    S., and Shi, Z. A nowcasting model for the prediction of
+  Vision and Pattern Recognition, pp. 17890–17901, 2024.                typhoon tracks based on a long short term memory neural
+                                                                        network. Acta Oceanologica Sinica, 37:8–12, 2018.
+Baltrušaitis, T., Ahuja, C., and Morency, L.-P. Multimodal
+  machine learning: A survey and taxonomy. IEEE trans-                Granger, C. W. Investigating causal relations by economet-
+  actions on pattern analysis and machine intelligence, 41              ric models and cross-spectral methods. Econometrica:
+  (2):423–443, 2018.                                                    journal of the Econometric Society, pp. 424–438, 1969.
+
+Bodele, H. M., Asutkar, D. G. M., and Asutkar, D. K. G.               Gu, T., Chen, G., Li, J., Lin, C., Rao, Y., Zhou, J., and Lu, J.
+  Dynamic spatio-temporal modeling for enhanced air qual-               Stochastic trajectory prediction via motion indeterminacy
+  ity prediction: Implications for information management               diffusion. In Proceedings of the IEEE/CVF conference
+  and public health decision support systems. South East-               on computer vision and pattern recognition, pp. 17113–
+  ern European Journal of Public Health, 2024. doi:                    17122, 2022.
+ 10.70135/seejph.vi.1498.
+                                                                      Gupta, A., Johnson, J., Fei-Fei, L., Savarese, S., and Alahi,
+Chen, G., Li, J., Lu, J., and Zhou, J. Human trajectory                A. Social gan: Socially acceptable trajectories with gen-
+  prediction via counterfactual analysis. In Proceedings                erative adversarial networks. In Proceedings of the IEEE
+
+                                                                 10
+     CausalX: A Unified and Causally-Interpretable Plug-and-Play Model for Multi-modal Spatio-Temporal Forecasting
+
+  conference on computer vision and pattern recognition,                 Computer Vision (WACV), pp. 3220–3229, 2024. doi:
+  pp. 2255–2264, 2018.                                                   10.1109/wacv57701.2024.00320.
+
+Huang, C., Bai, C., Chan, S., and Zhang, J. Mmstn: A multi-            Mohamed, A., Qian, K., Elhoseiny, M., and Claudel, C.
+  modal spatial-temporal network for tropical cyclone short-            Social-stgcnn: A social spatio-temporal graph convolu-
+  term prediction. Geophysical Research Letters, 49(4):                 tional neural network for human trajectory prediction. In
+  e2021GL096898, 2022.                                                  Proceedings of the IEEE/CVF conference on computer
+                                                                        vision and pattern recognition, pp. 14424–14432, 2020.
+Huang, C., Bai, C., Chan, S., Zhang, J., and Wu, Y. MGTCF:
+  multi-generator tropical cyclone forecasting with het-               Pan, B., Xu, X., and Shi, Z. Tropical cyclone intensity pre-
+  erogeneous meteorological data. In Proceedings of the                  diction based on recurrent neural networks. Electronics
+ AAAI Conference on Artificial Intelligence, volume 37,                  Letters, 55(7):413–415, 2019.
+  pp. 5096–5104, 2023.
+                                                                       Pang, B., Zhao, T., Xie, X., and Wu, Y. N. Trajectory
+Huang, C., Mu, P., Zhang, J., Chan, S., Zhang, S., Yan,                  prediction with latent belief energy-based model. In Pro-
+  H., Chen, S., and Bai, C. Benchmark dataset and deep                   ceedings of the IEEE/CVF conference on computer vision
+  learning method for global tropical cyclone forecasting.               and pattern recognition, pp. 11814–11824, 2021.
+ Nature Communications, 16(1):5923, 2025.
+                                                                       Pearl, J. A probabilistic calculus of actions. In Uncertainty
+Jiao, L., Wang, Y., Liu, X., Li, L., Liu, F., Ma, W., Guo, Y.,           in artificial intelligence, pp. 454–462. Elsevier, 1994.
+   Chen, P., Yang, S., and Hou, B. Causal inference meets
+   deep learning: A comprehensive survey. Research, 7,                 Pellegrini, S., Ess, A., Schindler, K., and Van Gool, L.
+   2024. doi: 10.34133/research.0467.                                    You’ll never walk alone: Modeling social behavior for
+                                                                         multi-target tracking. In 2009 IEEE 12th international
+Kraskov, A., Stögbauer, H., and Grassberger, P. Estimat-                conference on computer vision, pp. 261–268. IEEE, 2009.
+  ing mutual information. Physical Review E—Statistical,
+  Nonlinear, and Soft Matter Physics, 69(6):066138, 2004.              Salzmann, T., Ivanovic, B., Chakravarty, P., and Pavone, M.
+                                                                         Trajectron++: Dynamically-feasible trajectory forecast-
+Lerner, A., Chrysanthou, Y., and Lischinski, D. Crowds by                ing with heterogeneous data. In Computer Vision–ECCV
+  example. In Computer graphics forum, volume 26, pp.                    2020: 16th European Conference, Glasgow, UK, August
+  655–664. Wiley Online Library, 2007.                                   23–28, 2020, Proceedings, Part XVIII 16, pp. 683–700.
+                                                                         Springer, 2020.
+Li, H., Chi, H., Liu, M., Huang, W., Xu, L., and Yang, W.
+  Transformer-based spatial-temporal counterfactual out-               Schwab, P. and Karlen, W. Cxplain: Causal explanations
+  comes estimation. In Forty-second International Con-                   for model interpretation under uncertainty. Advances in
+  ference on Machine Learning, 2025. URL https:                          neural information processing systems, 32, 2019.
+  //openreview.net/forum?id=YVU391OrrK.
+                                                                       Selvaraju, R. R., Cogswell, M., Das, A., Vedantam, R.,
+Li, T., Lai, M., Nie, S., Liu, H., Liang, Z., and Lv, W. Tropi-          Parikh, D., and Batra, D. Grad-cam: Visual explana-
+   cal cyclone trajectory based on satellite remote sensing              tions from deep networks via gradient-based localization.
+   prediction and time attention mechanism convlstm model.               In Proceedings of the IEEE international conference on
+  Big Data Research, 36:100439, 2024.                                    computer vision, pp. 618–626, 2017.
+
+Long, D., Zhe, S., Williams, S., Oliker, L., and Bai, Z.               Sun, J., Li, Y., Fang, H.-S., and Lu, C. Three steps to multi-
+  Spatio-temporal fourier transformer (stft) for long-term               modal trajectory prediction: Modality clustering, classi-
+  dynamics prediction. ArXiv, abs/2503.11899, 2025. doi:                 fication and synthesis. In Proceedings of the IEEE/CVF
+  10.48550/arxiv.2503.11899.                                             International Conference on Computer Vision, pp. 13250–
+                                                                         13259, 2021.
+Mangalam, K., Girase, H., Agarwal, S., Lee, K.-H., Adeli,
+ E., Malik, J., and Gaidon, A. It is not the journey but the           Theissler, A., Spinnato, F., Schlegel, U., and Guidotti, R.
+ destination: Endpoint conditioned trajectory prediction.                Explainable ai for time series classification: a review, tax-
+ In European conference on computer vision, pp. 759–776.                 onomy and research directions. Ieee Access, 10:100700–
+ Springer, 2020.                                                         100724, 2022.
+
+Medina, E., Loh, L., Gurung, N., Oh, K. H., and Heller,                Wang, C., Li, X., and Zheng, G. Tropical cyclone intensity
+ N. Context-based interpretable spatio-temporal graph                   forecasting using model knowledge guided deep learning
+ convolutional network for human motion forecasting.                    model. Environmental Research Letters, 19(2):024006,
+ 2024 IEEE/CVF Winter Conference on Applications of                     2024a.
+
+                                                                  11
+     CausalX: A Unified and Causally-Interpretable Plug-and-Play Model for Multi-modal Spatio-Temporal Forecasting
+
+Wang, Y., Fan, Y., Wang, J., and Chen, W. Long-term navi-
+ gation for autonomous robots based on spatio-temporal
+ map prediction. Robotics Auton. Syst., 179:104724,
+ 2024b. doi: 10.1016/j.robot.2024.104724.
+Xia, Y., Liang, Y., Wen, H., Liu, X., Wang, K., Zhou,
+  Z., and Zimmermann, R. Deciphering spatio-temporal
+  graph forecasting: A causal lens and treatment. ArXiv,
+  abs/2309.13378, 2023. doi: 10.48550/arxiv.2309.13378.
+Yu, C., Ma, X., Ren, J., Zhao, H., and Yi, S. Spatio-temporal
+  graph transformer networks for pedestrian trajectory pre-
+  diction. In European conference on computer vision, pp.
+  507–523. Springer, 2020.
+
+Yuan, Y., Weng, X., Ou, Y., and Kitani, K. M. Agentformer:
+  Agent-aware transformers for socio-temporal multi-agent
+  forecasting. In Proceedings of the IEEE/CVF interna-
+  tional conference on computer vision, pp. 9813–9823,
+  2021.
+
+Zhang, S., Mu, P., Huang, C., Zhang, J., and Bai, C. Tc-
+  diffuser: Bi-condition multi-modal diffusion for tropical
+  cyclone forecasting. In Proceedings of the AAAI Confer-
+  ence on Artificial Intelligence, volume 39, pp. 1120–1128,
+  2025.
+
+
+
+
+                                                                12
+      CausalX: A Unified and Causally-Interpretable Plug-and-Play Model for Multi-modal Spatio-Temporal Forecasting
+
+Appendix Overview
+This appendix is organized into three parts. Deployment details (Sec. A) reports the compute setup and implementation
+details, and summarizes efficiency and deployment overhead (added parameters, runtime/memory) with a two-row-per-
+backbone table; it further analyzes convergence behavior under wall-clock training time and specifies the construction of the
+prior graph Gprior used in refinement. Additional Experiments (Sec. B) extends ablations of CauCon and RefDif across
+tropical-cyclone and pedestrian forecasting backbones, including leave-one-out studies for each causal constraint and an
+inference-time graph-editing faithfulness test (Top-k remove, random remove, and Top-k keep) to verify that learned edge
+strengths are predictively utilized. Table 6 provides longer-horizon prediction results to evaluate CausalX’s performance in
+long-term forecasting. Additional Visualization (Sec. C) presents interpretability results with chord diagrams for each
+supervision signal (Granger, do-calculus, TDMI, VAE) and for the fused graph, demonstrating complementary emphases
+and thereby the necessity of each supervision source.
+
+A. Deployment details
+To ensure a fair and consistent comparison, all experiments and efficiency measurements were conducted on a single
+NVIDIA A6000 GPU.
+Implementation details
+
+
+
+
+Figure 7. Graph encoder details. We encode each 1D variable using an independent GRU and encode 2D inputs with a CNN followed by
+a projection to dimension d. The resulting embeddings are concatenated to form node features F ∈ RB×(T N )×d , which are fed into a
+GAT to produce updated node embeddings Z and an initial attention-based graph CG 0 . Mean pooling over nodes yields a graph-level
+representation used by downstream forecasters.
+
+
+
+A.1. Construction of the prior graph Gprior in causal graph refinement
+Definition. The prior graph Gprior ∈ {0, 1}N ×N is a fixed binary adjacency matrix that encodes coarse, widely accepted
+domain knowledge about which variables are expected to be directly related. Each entry Gprior (i, j) = 1 indicates that
+variable vi is considered a plausible driver (or strongly associated factor) of variable vj according to domain consensus, and
+Gprior (i, j) = 0 otherwise. The matrix is fixed throughout training and inference.
+
+Example (tropical cyclone setting).          For a concrete instantiation, consider a minimal variable set V =
+{WindSpeed, Pressure, GPH}, where rows denote sources/drivers and columns denote targets. Based on common do-
+main consensus, we include (i) the strong coupling between pressure and wind speed, and (ii) geopotential height (GPH) as
+
+                                                                13
+     CausalX: A Unified and Causally-Interpretable Plug-and-Play Model for Multi-modal Spatio-Temporal Forecasting
+
+a large-scale environmental factor connected to TC intensity variables. One example binary prior matrix is:
+
+                                                           WindSpeed       Pressure    GPH
+                                          WindSpeed            1              1         0
+                                                          "                                #
+                                 Gprior = Pressure             1              1         0 .                                (18)
+                                            GPH                1              1         1
+
+
+Here, for example, Gprior (P, WS) = 1 encodes the widely accepted relation between pressure and wind intensity, while
+Gprior (GPH, WS) = 1 indicates that GPH is treated as a plausible driver of intensity. All other entries not covered by R are
+set to 0.
+Note. The above example is for illustration; in our experiments we construct Gprior using the full variable list V. In the
+appendix, we provide a concrete example of the data input format.
+
+A.2. How to Deploy CausalX
+This part summarizes a practical recipe for integrating CausalX into an existing spatio-temporal forecasting backbone.
+Step 1: Prepare inputs for CausalX. Given a spatio-temporal time series input, split the inputs by dimensionality into (i)
+1D variables and (ii) 2D fields. Concretely, the 1D input is formatted as X1D ∈ RB×T ×N1D , and the 2D input is formatted
+as X2D ∈ RB×T ×C×H×W . CausalX additionally takes a binary prior matrix Gprior ∈ {0, 1}N ×N , where N = N1D + C.
+It is pre-defined as a 0–1 matrix based on which variables are included, following the construction in Sec. A.1 (and the
+example therein), and is provided as an extra input alongside X1D and X2D . These tensors are then fed into CausalX, which
+                                                                              ˆ 0.
+outputs a graph-level representation g and a (refined) causal-inspired graph CG
+Step 2: Locate the decoder interface in the backbone. Identify the input to the backbone decoder, which typically is either
+a feature vector f or a graph structure. In TC forecasting backbones, this interface is often a feature vector f ∈ RB×dori .
+Step 3: Plug in CausalX. For feature-based decoders, fuse the CausalX representation g ∈ RB×d with the backbone feature
+f using a simple strategy (e.g., concatenation followed by a linear projection), and replace f with the fused feature f ′ as the
+decoder input. For graph-based decoders, CG  ˆ 0 can be used to replace or be added to the original graph.
+
+Step 4: Training objective. Add the CausalX losses to the backbone loss and train the integrated model end-to-end from
+scratch:
+                                           Ltotal = Lbackbone + LCausalX .
+In practice, the loss terms are combined by a simple unweighted sum, and we did not observe the need for additional loss-
+weight tuning. Overall, CausalX can be deployed as a plug-and-play model with minimal changes to existing architectures.
+
+Meaning of plug-and-play. Here, plug-and-play refers to modular architectural integration across backbones, rather than
+zero-retraining insertion into an already trained pipeline. When the input configuration changes, CausalX naturally requires
+re-training because the graph is defined over the input variables; when inputs are aligned, the proxy-graph generation
+process, including offline Granger/TDMI computations and the prior graph, can be reused, reducing adaptation to lightweight
+fine-tuning or retraining of the fusion module.
+
+A.3. Computational efficiency and accelerated convergence
+Overall, considering compute budget, convergence speed, and inference latency, CausalX remains efficient in practice.
+Although the total training time in Table 4 may appear longer, this is mainly because all variants are trained for the same
+number of epochs as their backbones for fairness. In terms of time-to-target on the validation/test set, enabling CausalX
+substantially accelerates optimization and leads to faster and better convergence, as evidenced in Fig. 8. In other words,
+CausalX typically reaches the backbone’s best performance earlier and continues to improve beyond it, indicating that the
+additional per-epoch cost does not translate to a proportional increase in effective training time.
+Fig. 8 reports the relative performance versus training time across five backbones in two domains. The x-axis measures
+wall-clock training time, while the y-axis is normalized by the best performance achieved by the backbone alone (reference
+line at 1.0). Values above 1.0 indicate that the CausalX-enhanced model surpasses the backbone’s best result, and higher
+is better. Across all backbones, CausalX exhibits a consistently steeper improvement trajectory, reaching the backbone’s
+
+                                                              14
+      CausalX: A Unified and Causally-Interpretable Plug-and-Play Model for Multi-modal Spatio-Temporal Forecasting
+
+
+
+
+Figure 8. Convergence speed under training time. Relative performance versus training time for five backbones across pedestrian
+forecasting (a–c) and tropical cyclone forecasting (d–e). The y-axis is normalized by the backbone-only best performance (reference line
+at 1.0), so values > 1.0 indicate outperforming the backbone’s best result, and higher is better. Dotted vertical lines mark the time when
+each method first reaches the backbone’s best performance (y=1.0), and the star indicates the peak time of the CausalX-enhanced model.
+Blue (resp. yellow) boxes annotate the training time required for +CausalX (resp. the backbone) to first reach the backbone-best level
+(y=1.0). Across all backbones, CausalX reaches the backbone’s best performance earlier and often surpasses it before the backbone
+achieves its own peak, demonstrating faster convergence and improved training-time efficiency on validation/test performance.
+
+
+
+best performance (y=1.0) earlier. Moreover, even when the CausalX model attains its peak later than the backbone’s own
+peak, it often already exceeds the backbone at the time the backbone reaches its best result, reflecting improved optimization
+efficiency and generalization.
+Meanwhile, the deployment overhead remains minimal. As summarized in Table 4, CausalX increases the model size
+only slightly (0.2–2.0M depending on the backbone), and the inference-time latency is virtually unchanged (e.g., MID:
+0.75s→0.77s; EigenTrajectory: 26ms→29ms; TC-Diffuser: 1.04s→1.05s). The main additional training cost comes from
+feature-level do-calculus, which invokes several GAT passes per batch, while the supervision graphs for Granger and TDMI
+are computed offline and loaded with the dataset. Crucially, auxiliary causal modules are disabled at test time, and CausalX
+reduces to a single learned causal graph fused into the decoder input, making it practical for deployment while delivering
+consistent performance gains.
+Code. The full code is available at https://github.com/Zjut-MultimediaPlus/CausalX.
+
+B. Additional Experiments
+B.1. Scene-Specific Behavior on ZARA
+Although CausalX improves the average ADE/FDE of all three pedestrian forecasting backbones, a few scene-specific
+drops appear in ZARA1 or ZARA2. Compared with more open scenes such as HOTEL or UNIV, the ZARA scenes are
+more strongly constrained by environmental factors, including buildings, narrow walkable areas, and occasional vehicle
+interference. These factors can visibly affect pedestrian motion, but they are not explicitly modeled by the tested backbones.
+This is important because CausalX uses only the information already available to the original backbone. For a fair
+comparison, we do not manually introduce additional scene-context inputs, such as maps, obstacle layouts, or vehicle
+annotations, that are not used by the backbone itself. Therefore, when trajectories are strongly influenced by unobserved
+scene constraints, the causal-inspired graph learned by CausalX can only organize and refine the available pedestrian-motion
+
+                                                                   15
+      CausalX: A Unified and Causally-Interpretable Plug-and-Play Model for Multi-modal Spatio-Temporal Forecasting
+
+Table 4. Efficiency summary when integrating CausalX (two-row per backbone). Perf. denotes the task metric, measured as the sum of all
+evaluation indicators (e.g., ADE+FDE across ETH/HOTEL/UNIV/ZARA1/ZARA2 for pedestrian forecasting; and for TC forecasting,
+the sum of all reported metrics across the three targets (trajectory, pressure, and wind speed) over all prediction horizons). ∆ indicates the
+relative change. Model size is reported in millions of parameters (M). Training and inference times are averaged on the same hardware.
+Here, h, min, s, and ms denote hours, minutes, seconds, and milliseconds, respectively.
+
+  Task                Backbone                                   Variant         Perf.↓            ∆          Model size (M)      Training / Inference time
+                                                                Baseline             3.390                         0.6M                        5h / 0.75s
+                      MID (Gu et al., 2022)                                                      +3.1%
+                                                                +CausalX             3.288                         0.8M                        7h / 0.77s
+  Pedestrian                                                    Baseline             3.021                        0.07M                      13h / 26ms
+                      EigenTrajectory (Bae et al., 2023)                                         +1.2%
+                                                                +CausalX             2.986                        0.35M                      16h / 29ms
+                                                                Baseline             2.924                         1.9M                  20min / 16ms
+                      SingularTrajectory (Bae et al., 2024)                                      +2.2%
+                                                                +CausalX             2.862                         2.3M                  45min / 18ms
+                                                                Baseline         241.35                            3.6M                      20h / 0.18s
+                      TCNM (Huang et al., 2025)                                                 +18.7%
+                                                                +CausalX         196.13                            5.6M                      28h / 0.18s
+  TC Forecasting
+                                                                Baseline         169.36                            9.5M                      10h / 1.04s
+                      TC-Diffuser (Zhang et al., 2025)                                           +4.1%
+                                                                +CausalX         162.44                            9.8M                      14h / 1.05s
+
+
+
+
+Table 5. Ablation of CausalX components on all backbones. “CauCon” consists of four multi-source causal constraints; “RefDif” denotes
+diffusion-based graph refinement. For pedestrian backbones (MID, EigenTrajectory, SingularTrajectory), we report UNIV ADE/FDE. For
+TC backbones (TCNM , TC-Diffuser), we report the sum of 6h–24h Distance (km), Pressure (hPa), and Wind speed (m/s). Constraint-level
+ablations for representative backbones are reported in the main paper (Table 3).
+
+                              CauCon                             Tropical cyclone (Dist/Pres/Wind)                        Pedestrian (UNIV ADE/FDE)
+                                                   RefDif
+      Setting       Granger   TDMI     Do   VAE                     TCNM                     TC-Diffuser          MID        EigenTrajectory      SingularTrajectory
+  None (Backbone)                                             226.68 / 9.36 / 5.31     159.64 / 6.31 / 3.41    0.250/0.460     0.250/0.448           0.257/0.441
+    w/o Granger                ✓       ✓      ✓               203.47 / 9.52 / 5.24     157.60 / 6.30 / 3.40    0.241/0.441     0.249/0.446           0.252/0.445
+    w/o TDMI          ✓                ✓      ✓               206.42 / 9.54 / 5.25     158.02 / 6.32 / 3.42    0.240/0.451     0.249/0.448           0.252/0.448
+      w/o Do          ✓        ✓              ✓               207.24 / 9.54 / 5.24     158.10 / 6.32 / 3.41    0.242/0.447     0.250/0.446           0.253/0.446
+     w/o VAE          ✓        ✓       ✓                      200.78 / 9.50 / 5.23     157.39 / 6.30 / 3.41    0.239/0.437     0.249/0.444           0.252/0.444
+    w/o RefDif        ✓        ✓       ✓      ✓               189.43 / 9.44 / 5.21     156.41 / 6.34 / 3.30    0.232/0.433     0.248/0.441           0.250/0.439
+     CausalX          ✓        ✓       ✓      ✓     ✓         181.74 / 9.25 / 5.14     153.23 / 5.97 / 3.24    0.231/0.431     0.247/0.439           0.248/0.429
+
+
+
+
+information, rather than compensate for missing environmental variables.
+As a result, the improvement in ZARA scenes can be less stable than in more open and interaction-dominated scenes such
+as HOTEL or UNIV. This explains why CausalX improves the overall average performance across backbones while still
+showing a few local drops on ZARA1 or ZARA2.
+
+B.2. Additional ablation analysis
+As mentioned in the “Ablation study” section of the main paper, Table 5 reports extended ablation results across five
+backbones, including two tropical cyclone forecasting backbones (TCNM , TC-Diffuser) and three pedestrian predictors
+(MID, EigenTrajectory, SingularTrajectory). We evaluate two components of CausalX: multi-source causal constraints
+integration (CauCon) and diffusion-based causal graph refinement (RefDif).
+Overall, enabling CauCon consistently improves performance over the corresponding backbones, and further adding RefDif
+yields additional gains, with the full CausalX achieving the best results in all cases reported. Moreover, ablating any single
+constraint within CauCon degrades performance, indicating that the four constraints provide complementary supervision.
+This trend is consistent across domains and metrics. For tropical cyclone forecasting, both TCNM and TC-Diffuser reduce
+errors in distance, central pressure, and wind speed when progressively enabling CauCon and RefDif. For pedestrian
+trajectory prediction, all three backbones improve on UNIV ADE/FDE, and the full configuration achieves the lowest errors.
+Overall, these supplementary results confirm that each component of CausalX plays a distinct and complementary role, and
+together they form a coherent and effective causal enhancement applicable to a wide range of backbone architectures.
+
+                                                                           16
+      CausalX: A Unified and Causally-Interpretable Plug-and-Play Model for Multi-modal Spatio-Temporal Forecasting
+
+                   Table 6. Performance when adding CausalX on long-term tropical cyclone trajectory forecasting.
+
+                                                                                 Distance (km)
+                             Settings
+                                                               6h        12h        24h      48h      72h
+                             RNN                               -           -       220.09   402.85   603.22
+                             CNN-LSTM                          -           -       199.33   351.67   476.29
+                             Conv-LSTM                         -           -       175.89   265.41   416.64
+                             MMSTN                           27.57       59.09     139.18   336.16   544.16
+                             TAM-CL                            -           -       155.04   231.45   365.60
+                             TCNM                            22.98       43.83     93.75    238.46   408.35
+                             Ours (TCNM + CausalX)           18.48       34.60     73.07    189.80   316.00
+
+
+
+
+Figure 9. Quantitative causal edge faithfulness under inference-time graph editing. Bars show the relative performance drop (∆%;
+higher means a larger degradation) with respect to the unedited learned graph. Three editing strategies are compared at the same ratio of
+0.3: Top-k remove, which removes edges with the highest learned causal-attribution scores; Random remove, which removes the same
+number of edges uniformly at random; and Top-k keep, which keeps only the highest-scoring edges and masks the remaining edges.
+Results are reported for tropical cyclone forecasting with TCNM (Track/Intensity/Wind Speed; summed within each group) and pedestrian
+forecasting with EigenTrajectory and SingularTrajectory (ADE/FDE). Top-k removal consistently causes the largest degradation, while
+Top-k keep yields the smallest degradation, indicating that high-strength edges are both important to remove and sufficient to preserve
+most predictive performance.
+
+
+
+B.3. Causal edge faithfulness via inference-time graph editing.
+Figure 9 evaluates whether the learned causal-inspired graph is functionally used by the downstream forecasters, rather than
+being only qualitatively interpretable. The key conclusion is that high-strength causal edges are both important and
+sufficient for prediction: removing them induces the largest degradation, while keeping only them leads to the smallest
+degradation among all graph-editing strategies.
+Protocol. We keep each backbone fully trained and fixed, and edit only the inferred causal-inspired graph at inference time.
+We compare three graph-editing policies with the same ratio of 0.3. Top-k remove removes edges ranked highest by the
+learned causal-attribution scores. Random remove removes the same number of edges uniformly at random. Top-k keep
+keeps only the highest-scoring edges and masks all remaining edges. We report the relative performance drop ∆% with
+respect to the unedited graph, where a larger value indicates larger degradation.
+Evidence. As shown in Fig. 9, across all reported metrics for all three backbones, Top-k removal consistently yields the
+largest performance drop, while Top-k keep yields the smallest drop. This pattern holds for tropical cyclone forecasting
+with TCNM (aggregated within each target group: Track/Intensity/Wind Speed) and for pedestrian forecasting with
+EigenTrajectory and SingularTrajectory (ADE/FDE). The Top-k remove results indicate that high-strength edges are
+important: when the most influential edges are removed, the model degrades more than under an unstructured perturbation of
+the same magnitude. The Top-k keep results further provide a sufficiency test: retaining only the strongest edges preserves
+substantially more predictive performance than random editing. Together, these results support that the learned edge
+strengths capture predictive dependencies and are functionally used by downstream forecasters.
+
+                                                                    17
+      CausalX: A Unified and Causally-Interpretable Plug-and-Play Model for Multi-modal Spatio-Temporal Forecasting
+
+
+
+
+Figure 10. Another type of causal graphs showing the normalized causal frequency from all historical nodes to each target variable for
+pedestrian prediction. Rows correspond to the two target variables (Longitude, Latitude), and columns represent source timesteps from
+t−7 to t−0.
+
+
+
+Backbone selection rationale. To provide a broader evaluation beyond a single architecture or task, we report results
+on two downstream forecasting domains (tropical cyclones and pedestrians). Within pedestrian forecasting, we choose
+EigenTrajectory and SingularTrajectory to cover the two representative integration types supported by CausalX: graph-based
+and feature-based incorporation of causal information, where EigenTrajectory corresponds to the graph-form instantiation.
+This selection aims to test the generality of the graph-editing faithfulness trend across both task settings and architectural
+variants.
+
+C. Additional Visualization
+This section presents additional visualizations illustrating the interpretability of CausalX.
+Additional visualization of learned causal-inspired graphs. As mentioned in Fig. 4 of the main paper, we provide
+here the full causal-inspired graphs covering all historical timesteps and all modalities. Fig. 10 and Fig. 11 visualize the
+normalized causal frequencies from every source node to each target variable. These complete visualizations offer a more
+comprehensive picture of how CausalX integrates temporal and cross-variable causal cues.
+For pedestrian forecasting (Fig. 10), both EigenTrajectory+CausalX and SingularTrajectory+CausalX exhibit highly
+consistent and interpretable causal patterns across datasets. As expected, longitude and latitude at t−0 dominate the causal
+influence, while contributions decay smoothly with increasing temporal distance, matching the short-horizon dynamics
+of human motion. CausalX further captures dataset-specific structures: HOTEL and ZARA1 display more mid-range
+dependencies (around t − 3 to t − 2), reflecting their more complex crowd flows. Importantly, these patterns emerge
+automatically, demonstrating that CausalX reliably learns motion principles that are both human-interpretable and consistent
+across backbones.
+For tropical cyclone forecasting (Fig. 11), CausalX reveals substantially richer and physically aligned causal structures.
+TC-Diffuser+CausalX identifies intricate cross-variable interactions: future track (longitude/latitude) depends not only
+on recent positions but also on pressure, wind speed, geopotential height, and historical intensity changes. Meanwhile,
+TCNM +CausalX shows more coherent long-range dependencies, especially for pressure and wind speed, closely matching
+known geophysical processes in cyclone evolution. What is notable is that both backbones, despite their architectural
+differences, converge to similar high-level causal patterns under CausalX guidance. This highlights its ability to impose a
+stable, domain-consistent, and physically meaningful causal prior across model families.
+Taken together, these full-graph visualizations demonstrate that CausalX does not merely improve predictive accuracy: it
+learns domain-consistent dependency structures that are prediction-critical and human-interpretable. The learned causal
+structures are (1) interpretable, (2) domain-aligned (matching real-world motion and geophysical behaviors), (3) consistent
+across backbones, and (4) robust across datasets. Such qualities underline the generality and reliability of CausalX as a
+plug-and-play causal enhancement model for sequential forecasting tasks.
+
+                                                                 18
+      CausalX: A Unified and Causally-Interpretable Plug-and-Play Model for Multi-modal Spatio-Temporal Forecasting
+
+
+
+
+Figure 11. Another type of causal graphs illustrating the normalized causal frequency from all historical nodes to each target variable for
+tropical cyclone forecasting. For each predicted variable (Longitude, Latitude, Pressure, Wind Speed), rows correspond to historical
+timesteps t−7 to t−0, while columns indicate the contributing source features (e.g., position, pressure, wind speed, geopotential height,
+motion indicators, historical intensity change). The bottom row (“sum”) shows the average causal contribution aggregated over all eight
+historical timesteps, reflecting the overall importance / salience of each meteorological modality.
+
+
+Additional visualization of multi-source causal graphs. To elucidate what each constraint emphasizes and how they
+complement one another, Fig. 12 shows chord diagrams for the four supervision graphs and the final causal-inspired graph.
+(a) Granger. As a predictive test, it concentrates mass on near lags (t − 1/t − 2); e.g., Pressure 5/6 and
+WindSpd 5/6/7 strongly point to the targets, reflecting that very recent history provides the strongest evidence for
+forecasting.
+(b) Do-calculus. Feature-level interventions yield more conservative magnitudes, yet follow the same short-lag pattern
+as Granger (e.g., Longitude 5, Pressure 6), indicating that the encoder captures the expected temporal locality of
+influences.
+(c) TDMI. Time-Delayed MI highlights lagged dependencies; salient edges arise from mid-range delays (t − 3∼t − 5),
+consistent with delayed responses in TC evolution (e.g., Longitude 3/4, WindPrev 4/5).
+(d) VAE. The generative constraint produces the most diverse cross-node patterns (e.g., month 5, MoveVel 1{5, z500 6),
+capturing multi-modal couplings beyond immediate temporal adjacency.
+(e) Final graph. Combining these complementary cues yields the most complete structure: recent position/motion dominate
+longitude/latitude; intensity/pressure history drives pressure; and wind history governs wind speed. The fused graph recovers
+physically plausible drivers while offering finer connectivity than any single constraint.
+In summary, across the four constraints, Granger and do-calculus emphasize short-lag predictive effects, TDMI surfaces
+mid-lag temporal dependencies, and the VAE captures diverse cross-modal couplings; fusing them yields a physically
+consistent, fine-grained causal-inspired graph that is more complete and interpretable than any single source, underscoring
+that each module contributes a distinct, necessary signal.
+
+
+
+
+                                                                   19
+      CausalX: A Unified and Causally-Interpretable Plug-and-Play Model for Multi-modal Spatio-Temporal Forecasting
+
+
+
+
+Figure 12. Causal chord diagrams for each supervision causal loss. (a) Granger, (b) do-calculus, (c) TDMI, (d) VAE, and (e) the final
+fused graph on TC-Diffuser. Each constraint stresses different aspects (predictive, interventional, temporal, generative), and their fusion
+yields a more complete and physically consistent causal structure.
+
+
+                                                                    20
+

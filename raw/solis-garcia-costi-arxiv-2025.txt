@@ -1,0 +1,989 @@
+                                                                     Knowledge-Based Systems 327 (2025) 114117
+
+
+                                                                        Contents lists available at ScienceDirect
+
+
+                                                                    Knowledge-Based Systems
+                                                             journal homepage: www.elsevier.com/locate/knosys
+
+
+
+
+CoSTI: Consistency models for (a faster) spatio-temporal imputation
+Javier Solís-García ∗, Belén Vega-Márquez                                         , Juan A. Nepomuceno                  ,
+Isabel A. Nepomuceno-Chamorro
+Dpto. Lenguajes y Sistemas Informáticos, University of Seville, Av. Reina Mercedes sn, Seville, 41012, Spain
+
+
+
+
+a r t i c l e            i n f o                             a b s t r a c t
+
+Keywords:                                                    Multivariate Time Series Imputation (MTSI) is crucial for many applications, such as healthcare monitoring and
+Multivariate time series imputation                          traﬃc management, where incomplete data can compromise decision-making. Existing state-of-the-art methods,
+Consistency models                                           like Denoising Diﬀusion Probabilistic Models (DDPMs), achieve high imputation accuracy; however, they suf-
+Consistency training
+                                                             fer from signiﬁcant computational costs and are notably time-consuming due to their iterative nature. In this
+Generative models
+Spatio-temporal data
+                                                             work, we propose CoSTI, an innovative adaptation of Consistency Models (CMs) for the MTSI domain. CoSTI
+                                                             employs Consistency Training to achieve comparable imputation quality to DDPMs while drastically reducing
+                                                             inference times, making it more suitable for real-time applications. We evaluate CoSTI across multiple datasets
+                                                             and missing data scenarios, demonstrating up to a 98 % reduction in imputation time with performance on par
+                                                             with diﬀusion-based models. This work bridges the gap between eﬃciency and accuracy in generative imputa-
+                                                             tion tasks, providing a scalable solution for handling missing data in critical spatio-temporal systems. The code
+                                                             for this project can be found here: https://github.com/javiersgjavi/CoSTI.
+
+
+
+1. Introduction                                                                                      application to time series, and speciﬁcally to imputation, has remained
+                                                                                                     entirely unexplored. This work introduces the ﬁrst adaptation of CMs to
+    One of the most pervasive challenges when working with Multivari-                                the MTSI problem.
+ate Time Series (MTS) is handling missing values. This issue, known as                                   In this work, we propose Consistency models for (a faster) Spatio-
+MTSI, is critical because inaccurate imputations can distort the origi-                              Temporal Imputation (CoSTI), an eﬃcient and eﬀective framework for
+nal data distribution [1]. Missing values arise from various situations,                             MTSI based on Consistency Models, for which a graphical representa-
+which diﬀer across domains. For instance, they can result from sensor                                tion of the concept can be seen in Fig. 1. Our key contributions are as
+malfunctions in Internet of Things (IoT) applications [2,3], or in clinical                          follows:
+settings [4], where patient data may be irregularly recorded or omitted
+entirely. In both cases, reliable and eﬃcient imputation is essential to                             1. We introduce a novel application of Consistency Models to MTSI,
+preserve downstream task performance.                                                                   and propose a tailored adaptation of Consistency Training for this
+    Although traditional Machine Learning (ML) and recent Deep Learn-                                   domain.
+ing (DL) methods have improved imputation accuracy [5,6], they often                                 2. We design a spatio-temporal architecture that integrates conditional
+struggle to balance eﬀectiveness and computational eﬃciency. Diﬀusion                                   information and curriculum-based training to improve robustness
+models, particularly Denoising Diﬀusion Probabilistic Models (DDPMs)                                    and accuracy.
+[7], have achieved state-of-the-art performance. However, their itera-                               3. We demonstrate through extensive experiments that CoSTI reduces
+tive nature results in high inference costs, making them unsuitable for                                 inference time by up to 98 % compared to DDPM-based models,
+time-critical applications such as Intensive Care Unit (ICU) monitoring                                 while achieving comparable accuracy across diverse datasets and
+[1], traﬃc control [8,9], or energy systems [10].                                                       missing-data scenarios.
+    To address these limitations, Consistency Models (CMs) [11] have
+recently been proposed. By distilling DDPMs into faster models or train-                                 The rest of this paper is structured as follows: Section 2 reviews
+ing them directly through Consistency Training, CMs oﬀer a promising                                 related work. Section 3 provides the mathematical foundations of
+trade-oﬀ: signiﬁcantly reduced inference times while maintaining com-                                our approach. Section 4 introduces CoSTI. Section 5 describes the
+petitive performance. Although CMs have shown promise in accelerat-                                  experimental setup and results. Finally, Section 6 concludes the paper.
+ing generative modeling tasks in domains such as computer vision, their                              Additional implementation details and code can be found in Appendix A.
+
+  ∗ Corresponding author.
+
+    E-mail address: jsolisg@us.es (J. Solís-García).
+
+https://doi.org/10.1016/j.knosys.2025.114117
+Received 31 March 2025; Received in revised form 11 June 2025; Accepted 14 July 2025
+Available online 21 July 2025
+0950-7051/© 2025 The Author(s). Published by Elsevier B.V. This is an open access article under the CC BY license (http://creativecommons.org/licenses/by/4.0/).
+J. Solís-García et al.                                                                                                             Knowledge-Based Systems 327 (2025) 114117
+
+
+                                                                                        petitive performance and showcasing the eﬀectiveness of structured at-
+                                                                                        tention mechanisms in diﬀusion models. This approach highlights how
+                                                                                        architectural adaptations can further enhance the robustness and eﬃ-
+                                                                                        ciency of DDPMs for MTSI, reinforcing their status as a leading frame-
+                                                                                        work for accurate spatio-temporal imputation.
+
+                                                                                        Consistency models. Consistency Models (CMs) are a recent advancement
+                                                                                        in generative modeling, closely related to DDPMs, but designed to op-
+                                                                                        timize for single-step generation. This approach prioritizes faster infer-
+                                                                                        ence, albeit with a potential trade-oﬀ in generation quality. CMs can be
+                                                                                        developed either through Consistency Distillation (CD), where a diﬀusion
+                                                                                        model is distilled into a single-step generator, or trained independently
+                                                                                        using Consistency Training (CT) [11].
+Fig. 1. The objective is to map missing values back to their origin by leveraging
+                                                                                            Initially, CMs excelled in speed but struggled to match the quality
+a consistency model with conditional information. Given a Probability Flow ODE
+(PF-ODE) that progressively adds noise to the missing values, the model learns          of diﬀusion models. Over time, reﬁned methodologies and implemen-
+to reconstruct points along the ODE trajectory, allowing accurate imputations           tations have signiﬁcantly bridged this gap, enabling CMs to achieve
+without the need for a full reverse path.                                               performance comparable to state-of-the-art diﬀusion models. While CD
+                                                                                        has historically been the dominant training paradigm, it involves train-
+                                                                                        ing a diﬀusion model as an intermediate step, increasing computational
+2. Related works                                                                        cost. Recent advancements have demonstrated that CT can surpass CD
+                                                                                        in performance while eliminating the need for an intermediary diﬀusion
+Multivariate time series imputation. The challenge of MTSI has been ex-                 model, reducing both training time and resource requirements [26–28].
+tensively studied through a variety of approaches. Traditional methods,                     Despite their potential, CMs remain underexplored due to their rel-
+such as mean imputation, zero imputation, or linear trends [4], are sim-                atively recent introduction. Current applications are largely conﬁned to
+ple to implement but often compromise data integrity by introducing                     computer vision, where approaches such as Latent Consistency Models
+bias. ML techniques, including k-nearest neighbors [12], matrix factor-                 [29] have leveraged Latent Diﬀusion Models [30] to achieve faster gen-
+ization [13], and scalable Gaussian processes [14], oﬀer more adaptive                  eration speeds without compromising output quality. However, to the
+and robust solutions. DL further transformed the ﬁeld with Recurrent                    best of our knowledge, CMs have yet to be applied to time series data
+Neural Networks (RNNs), which excel at capturing sequential dependen-                   or MTSI, presenting a promising opportunity to exploit their rapid gen-
+cies critical for imputation tasks [15,16]. Bidirectional RNNs (BiRNNs),                eration capabilities in this domain.
+such as BRITS [5], enhance this capability by processing sequences in
+both forward and reverse temporal directions.                                           3. Background
+    Transformers, with their self-attention mechanisms, address limita-
+tions of RNNs such as error accumulation and can capture long-range de-                 3.1. Multivariate time series imputation
+pendencies in time series data [17,18]. Graph Neural Networks (GNNs)
+have also been widely adopted to capture spatial dependencies between                       A MTS consists of recordings at diﬀerent time steps, denoted by 𝑡,
+variables. A common practice in recent MTSI works is to model spatial                   across multiple variables or channels, denoted by 𝑁𝑡 . Formally, an MTS
+relationships via a ﬁxed graph structure, where the adjacency matrix                    can be represented as 𝑿𝑡 ∈ ℝ𝑁𝑡 ×𝑑 , where each row 𝑖 contains the 𝑑-
+remains constant over time [6].                                                         dimensional vector 𝒙𝑖𝑡 ∈ ℝ𝑑 , corresponding to the 𝑖-th variable at time
+    Recent eﬀorts in tensor-based methods have explored the imputa-                     𝑡. Additionally, a binary mask matrix 𝑴𝑡 ∈ {0, 1}𝑁𝑡 ×𝑑 is used to indi-
+tion problem from a high-dimensional perspective. For instance, low-                    cate the presence of missing values: 𝑴𝑡 [𝑖, 𝑗] = 0 when the corresponding
+rank tensor completion methods such as FDPTC [19], NT-DPTC [8],                         value in 𝑿𝑡 is missing, and 𝑴𝑡 [𝑖, 𝑗] = 1 when the value is observed.
+and HRST-LR [9] incorporate spatio-temporal regularizations or pre-                         The imputed time series generated by a model is represented as 𝑿̂ 𝑡 ,
+serve speciﬁc dimensions to enhance imputation accuracy in traﬃc data.                  while 𝑿̃ 𝑡 and 𝑿𝑡 denote the data with missing values and ground-truth
+    Generative methods have shown signiﬁcant potential for MTSI due                     imputation we aim to approximate, and 𝑡 refers to the time series im-
+to their ability to model complex data distributions. Early approaches                  puted using a linear interpolation technique.
+such as Variational Autoencoders (VAEs) [20] and Generative Adver-                          Since our approach leverages graph-based models, following Cini
+sarial Networks (GANs) [21] advanced the ﬁeld, although GANs often                      et al. [6], we model the MTS as a sequence of graphs. At each time step
+suﬀer from mode collapse [22]. The combination of generative mod-                       𝑡, a graph 𝑡 = ⟨𝑿̃ 𝑡 , 𝑡 ⟩ is deﬁned, where 𝑡 is the adjacency matrix for
+els with GNNs has further improved the ability to capture multivariate                  that time step. In this work, we assume a constant graph topology over
+dependencies [18], leading to increasingly robust MTSI pipelines.                       time; thus,  remains ﬁxed for all 𝑡. This matrix is typically constructed
+                                                                                        once from domain knowledge (e.g., sensor layout) or computed via pair-
+Diﬀusion models for MTSI. DDPMs have emerged as a robust solution
+                                                                                        wise similarity (e.g., correlation), and reused throughout the sequence.
+for MTSI, leveraging iterative denoising processes to reconstruct miss-
+                                                                                        This strategy is widely adopted in prior works and allows the model to
+ing data with high accuracy. Conditioning mechanisms, as demonstrated
+                                                                                        capture spatial relationships eﬃciently without recomputing the struc-
+by CSDI [17], are critical to their success, allowing DDPMs to outper-
+                                                                                        ture at each time step [6,18].
+form earlier generative methods. Conversely, unconditional DDPMs fail
+to deliver accurate imputations [23], underscoring the importance of
+                                                                                        3.2. Consistency models
+carefully crafted conditional architectures. Recent advancements, such
+as PriSTI [18], have reﬁned this approach by introducing specialized
+                                                                                           CMs are built on the probability ﬂow ordinary diﬀerential equation
+layers to enhance the generation of conditional information, achieving
+                                                                                        (PF-ODE), which describes the evolution of data corrupted by Gaussian
+state-of-the-art results. Furthermore, the integration of S4 blocks into
+                                                                                        noise. Starting from a data distribution 𝑝data (𝐱), the diﬀusion process
+DDPMs has shown promise in improving temporal modeling eﬃciency
+                                                                                        applies noise perturbations  (0, 𝜎), transforming the data into pure
+[24].
+                                                                                        noise. This process is expressed as [26]:
+    Recent advancements have further demonstrated the ﬂexibility of
+DDPM architectures. TIMBA [25], for instance, replaces Transformer-                     𝑝𝜎 (𝐱) =       𝑝𝑑𝑎𝑡𝑎 (𝐲) (𝐱|𝐲, 𝜎 2 𝐼)d𝐲                                        (1)
+based temporal blocks with bidirectional Mamba blocks, achieving com-                              ∫
+
+                                                                                    2
+J. Solís-García et al.                                                                                                                                 Knowledge-Based Systems 327 (2025) 114117
+
+
+      The PF-ODE is given by [31]:                                                                  4.1.2. Loss function and regularization
+d𝐱                                                                                                     In MTSI, the task requires reconstructing information often entirely
+   = − 𝜎∇𝑥 log 𝑝𝜎 (𝐱) 𝜎 ∈ [𝜎min , 𝜎max ]                                                  (2)       absent in the original dataset. To simulate this scenario during train-
+d𝜎
+                                                                                                    ing, synthetic missing values are dynamically generated in each batch.
+    where ∇𝑥 log 𝑝𝜎 (𝐱), referred to as the score function, measures the
+                                                                                                    The error is then computed solely at positions where ground-truth in-
+gradient of the log-likelihood of the data under 𝑝𝜎 (𝐱). Diﬀusion models
+                                                                                                    formation exists. This process yields 𝑿̃ 𝑡 , a data matrix with synthetic
+are a type of score-based generative model because they estimate this score                                                ̃ 𝑡 , an updated mask matrix reﬂecting these val-
+                                                                                                    missing values, and 𝑴
+function at diﬀerent noise levels during the corruption process [32]. For
+                                                                                                    ues. Incorporating these updates and the conditional information from
+practical implementation, 𝜎min is set to a small value such that 𝑝𝜎min (𝐱) ≈
+                                                                                  2 𝐈).             Section 4.1.1, the loss function is deﬁned as:
+𝑝data (𝐱), and 𝜎max is large enough to approximate 𝑝𝜎max (𝐱) ∼  (0, 𝜎max
+Following Karras et al. [31], we set 𝜎min = 0.002 and 𝜎max = 80.                                    𝑁 (𝜽, 𝜽− ) = 𝔼[𝑴 ⋅ 𝜆(𝜎𝑖 )𝑑(𝒇𝜽 (𝑿̃ 𝑡,𝜎𝑖+1 , 𝑡 , , 𝑴
+                                                                                                                                                        ̃ 𝑡 , 𝜎𝑖+1 ),
+    The PF-ODE allows transitioning between noise levels. For exam-                                                                                                                         (6)
+                                                                                                                𝒇𝜽− (𝑿̃ 𝑡,𝜎𝑖 , 𝑡 , , 𝑴
+                                                                                                                                       ̃ 𝑡 , 𝜎𝑖 ))].
+ple, 𝐱𝜎min can be recovered from 𝐱𝜎 by solving the PF-ODE, deﬁning a
+consistency function 𝒇 ∗ ∶ (𝐱𝜎 , 𝜎) → 𝐱𝜎min . This function must satisfy self-                          Additionally, strong regularization is critical for CMs. We observed
+consistency: 𝒇 ∗ (𝐱𝜎 , 𝜎) = 𝒇 ∗ (𝐱𝜎 ′ , 𝜎 ′ ) for any 𝜎, 𝜎 ′ ∈ [𝜎min , 𝜎max ]. Addition-            that increasing the dropout rate from 0.1 [25] to 0.2 improved per-
+ally, it must respect the boundary condition 𝒇 ∗ (𝐱, 𝜎min ) = 𝐱, where it acts                      formance, underscoring the importance of mitigating overﬁtting during
+as an identity function [11].                                                                       training. This adjustment, along with synthetic missing values, enhances
+    The consistency function is parameterized using a neural network                                the model’s robustness in handling diverse imputations.
+called the consistency model, 𝑭𝜃 , which is designed to approximate 𝒇 ∗
+while adhering to the boundary condition. The parameterization used                                 4.1.3. Optimization strategy and curriculum learning
+in this work, following Song et al. [11], is:                                                           Having described the loss function and regularization techniques,
+                                                                                                    we now turn our attention to the optimization strategy and training
+𝒇𝜃 (𝐱, 𝜎) = 𝑐skip (𝜎)𝐱 + 𝑐out (𝜎)𝑭𝜃 (𝐱, 𝜎)                                                (3)
+                                                                                                    dynamics, which are critical to ensuring convergence and stability in
+    With diﬀerentiable functions 𝑐skip (𝜎) and 𝑐out (𝜎) such that                                   CoSTI. Optimization strategies in prior work have varied: Song et al. [11]
+𝑐skip (𝜎min ) = 1 and 𝑐out (𝜎min ) = 0, deﬁned as:                                                  used RAdam without schedulers or weight decay, while Geng et al. [27]
+                                                                                                    incorporated learning rate decay in their experiments with RAdam and
+                          2                          2 (𝜎 − 𝜎
+                         𝜎data                      𝜎data      min )                                Adam. In our approach, we adopted the Scheduler-Free optimizer [34],
+𝑐skip (𝜎) =                         ,     𝑐out (𝜎) = √                                    (4)
+                             2
+              (𝜎 − 𝜎min ) + 𝜎data                                                                   speciﬁcally the AdamW variant, which eliminates the need for a learning
+                                                          2
+                                                        𝜎data + 𝜎2
+                                                                                                    rate scheduler while achieving state-of-the-art results. To ensure stable
+    Training involves discretizing the PF-ODE                                   into    noise       convergence, we introduced weight decay, further emphasizing the role
+levels    𝜎min = 𝜎1 < ⋯ < 𝜎𝑁 = 𝜎max ,      parameterized                          as     𝜎𝑖 =       of regularization in training Consistency Models.
+(            (            ))𝜌
+   1∕𝜌   𝑖−1   1∕𝜌    1∕𝜌                                                                               For curriculum learning, we progressively increased 𝑁 during train-
+  𝜎min + 𝑁−1 𝜎max − 𝜎min      with 𝜌 = 7 [31].
+                                                                                                    ing to reﬁne consistency across diﬀerent 𝜎 values. This strategy allows
+      The training objective minimizes the consistency matching loss:
+                                                                                                    the model to start by comparing points farther apart along the PF-FLOW
+ (𝜽, 𝜽− ) = 𝔼[𝜆(𝜎𝑖 )𝑑(𝒇𝜽 (𝐱𝜎𝑖+1 𝜎𝑖+1 ), 𝒇𝜽− (𝐱𝜎𝑖 𝜎𝑖 ))]
+  𝑁
+                                                                                          (5)       and gradually focus on smaller diﬀerences between closer 𝜎 values. In
+                                                                                                    this work, we used a linear scheduler, incrementing 𝑁 from 𝑠0 = 10 to
+where
+√         𝑑(𝒙, 𝒚) is the Pseudo-Huber metric [33], 𝑑(𝒙, 𝒚) =
+                                          √                                                         𝑠1 = 200, achieving a balance between simplicity and eﬀective training.
+   ||𝒙 − 𝒚||22 + 𝑐 2 − 𝑐, with 𝑐 = 0.00054 𝑑, and 𝜆(𝜎) = 1∕(𝜎𝑖+1 − 𝜎𝑖 ).                            The function deﬁning the evolution of 𝑁 according to the train step 𝑘
+In this framework, 𝒇𝜽 is the student network, while 𝒇𝜽− is the teacher                              for our currirulum scheduler is deﬁned as 𝑁(𝑘).
+network. Both networks share the same parameters, but during training,
+𝒇𝜽− executes its forward pass using a stopgrad operation, preventing                                4.1.4. Deterministic imputation
+gradient computation for this network and ensuring stability. Noise                                       Like diﬀusion models, Consistency Models yield a probabilistic impu-
+levels 𝑖 are sampled using( a discrete Lognormal
+                                          )     ( distribution
+                                                            ) param-                                tation by sampling from a learned distribution. Let {𝑿̂ 𝑡(𝑖) }𝑁
+                                                                                                                                                                  𝑖=1
+                                                                                                                                                                      denote the
+                                        log(𝜎𝑖+1 −𝑃mean )           log(𝜎𝑖 −𝑃mean )                 𝑁 independent imputations of the time series generated by the model
+eterized as 𝑖 ∼ 𝑝(𝑖) ∝ erf                   √              − erf       √             , where
+                                               2𝑃std                      2𝑃std                     through stochastic forward passes. To obtain a deterministic imputation
+𝑃mean = −1.1 and 𝑃std = 2.0 [26].
+                                                                                                    that is robust to variability and outliers, we compute the element-wise
+                                                                                                    median over these samples. Formally, the ﬁnal deterministic imputation
+4. CoSTI                                                                                            is deﬁned as:
+                                                                                                                      ({      }𝑁 )
+4.1. Consistency training for imputation                                                            𝑿̂ 𝑡,𝑑𝑒𝑡 = median 𝑿̂ 𝑡(𝑖)                                                (7)
+                                                                                                                                     𝑖=1
+
+   To train a Consistency Model for MTSI, we introduced several modi-                                   This approach is grounded in the statistical robustness of the me-
+ﬁcations to improve the results. Below, we detail the adjustments made                              dian, which minimizes the expected absolute deviation and provides a
+and describe the ﬁnal architecture used to implement the Consistency                                reliable point estimate that represents the distribution predicted by the
+Model.                                                                                              model. In our experiments, we set 𝑁 = 100, ensuring that 𝑿̂ 𝑡,𝑑𝑒𝑡 reliably
+                                                                                                    approximates the true data distribution while mitigating the inﬂuence
+4.1.1. Conditional information                                                                      of extreme values.
+    Consistency models share many similarities with diﬀusion models,
+as they are heavily inspired by the underlying theoretical framework.                               4.2. Model architecture
+Diﬀusion models have been successfully applied in the ﬁeld of MTSI, of-
+ten emphasizing the importance of incorporating enhanced conditional                                    With the training strategy in place, we now present the architecture
+information to guide the model towards better imputations.                                          of CoSTI, designed to eﬀectively capture the spatio-temporal structure
+    In light of these ﬁndings and building on the successes of diﬀusion-                            of multivariate time series data while leveraging the strengths of con-
+based models in this domain, we incorporated conditional information                                sistency models. Our design follows a U-Net [35] backbone with dual
+following a philosophy similar to Liu et al. [18]. Speciﬁcally, we in-                              branches, one for primary signals and one for conditioning, that con-
+cluded 𝑡 ,  and 𝑴𝑡 . Consequently, our Consistency Model is param-                                verge at the bottleneck via specialized modules and interact through
+eterized as follows: 𝑭𝜃 ∶ (𝑿𝑡,𝜎𝑖 , 𝑡 , , 𝑴𝑡 , 𝜎𝑖 ) → 𝑿̂ 𝑡                                         attention mechanisms.
+
+                                                                                                3
+J. Solís-García et al.                                                                                                       Knowledge-Based Systems 327 (2025) 114117
+
+
+
+
+Fig. 2. Graphical representation of the architecture implemented in CoSTI. The ﬁgure illustrates the two information channels (primary and conditional), the internal
+structure of the U-Net, and the details of the STFEM and NEM blocks.
+
+    Building on this backbone, our hybrid approach integrates the foun-              the processing of the primary sequence on rich contextual information
+dational principles of U-Net with recent architectural advances tailored             derived from the conditioning branch, aligning both temporal and spa-
+for MTSI [17], enhancing its ability to model complex spatio-temporal                tial representations.
+dependencies. A high-level overview of the proposed architecture is pre-
+sented in Fig. 2.                                                                    4.2.3. Noise extraction modules (NEM)
+                                                                                         At the bottleneck of the U-Net, Noise Extraction Modules (NEM) are
+4.2.1. Spatio-temporal feature extraction modules (STFEM)                            employed, following their introduction by Tashiro et al. [17] and subse-
+    An essential component of our model is the Spatio-Temporal Fea-                  quent enhancements by Liu et al. [18] and Solís-García et al. [25]. Origi-
+ture Extraction Module (STFEM), which extends the design principles                  nally designed for estimating noise in diﬀusion models, we adapt NEMs
+of the Conditional Feature Extraction Modules proposed in prior work                 for consistency models, leveraging the conditional information extracted
+[18]. STFEMs are speciﬁcally crafted to extract spatio-temporal rep-                 earlier.
+resentations by combining bidirectional Mamba blocks, transformers                       These modules integrate bidirectional Mamba blocks in place of tem-
+with self-attention for spatial dimensions, and a Message Passing Neural             poral transformers. However, given Mamba blocks’ lack of native sup-
+Network inspired by Wu et al. [36]. The architecture incorporates two                port for cross-attention, we reintroduce transformers for this purpose.
+STFEMs corresponding to the model’s dual input streams: the primary                  Each NEM comprises the following sequence: a temporal transformer
+input channel (𝑿𝑡 , ), located in the upper branch of Fig. 2, and the               with cross-attention for conditional information, a bidirectional Mamba
+conditional information channel, positioned in the lower branch, which               block for sequence analysis, a spatial transformer with cross-attention,
+processes inputs (𝑡 , 𝑴𝑡 , ).                                                      and a spatial transformer with self-attention. This design ensures that
+                                                                                     both temporal and spatial dimensions are analyzed for conditional and
+4.2.2. U-Net compression and cross-attention                                         intrinsic sequence data.
+    Following STFEM, both branches of the model proceed through the                      Finally, the outputs are processed through a Multi-Layer Perceptron
+compression stage of the U-Net architecture. Temporal and spatial di-                (MLP) with gated activation. Each NEM produces two outputs: one as
+mensions are sequentially reduced by factors 𝑓𝑡 and 𝑓𝑠 , respectively.               input for the next NEM and another as a noise estimate, 𝐻NEM𝑖 . Each
+This follows the “time-then-graph” approach [37] , utilizing blocks                  block also incorporates an embedding for 𝜎, constructed using positional
+speciﬁcally designed for each dimension and comprising transformers                  embeddings.
+and convolutional layers.
+    In the conditional branch, information is compressed using self-                 4.2.4. Final reconstruction
+attention, generating representations at three stages to serve as con-                   After summing the noise estimates (𝐻NEM𝑖 ), the data passes through
+ditional inputs. In the primary branch, compression employs cross-                   the reconstruction stage of the U-Net, which restores the original dimen-
+attention mechanisms to incorporate conditional information. Speciﬁ-                 sionality of the inputs. This process leverages the conditional informa-
+cally, we deﬁne the primary sequence as 𝒁 ∈ ℝ𝑛×𝑑 , which encodes the                 tion and utilizes skip connections to integrate features from the initial
+original signal path, and the conditional sequence as 𝑯 ∈ ℝ𝑛×𝑑 , which               stages of the architecture.
+comes from the conditioning branch. In each attention block, these are
+combined using:                                                                      4.3. Detailed algorithms description
+                              (      )
+                                𝑸𝑲 𝑇                                                    After presenting the overall architecture, we provide a more detailed
+Attention(𝑸, 𝑲, 𝑽 ) = softmax √         ⋅𝑽,                        (8)
+                                  𝑑                                                  description of the algorithms involved in training and sampling, which
+                                                                                     operationalize the consistency framework described earlier.
+where 𝑸 = 𝑾𝑄(𝑖) ⋅ 𝒁, 𝑲 = 𝑾𝐾(𝑖) ⋅ 𝑯, and 𝑽 = 𝑾𝑉(𝑖) ⋅ 𝑯, with the matrices                The noise scheduler used in this study is based on the Karras sched-
+𝑾𝑄(𝑖) , 𝑾𝐾(𝑖) , 𝑾𝑉(𝑖) ∈ ℝ𝑑×𝑑 . This mechanism enables the model to condition         uler [31], with noise levels 𝜎𝑖 ∈ {0.002, 80}. The magnitude of 𝜎𝑖 and the
+
+                                                                                 4
+J. Solís-García et al.                                                                                                             Knowledge-Based Systems 327 (2025) 114117
+
+
+perturbed input 𝑿̃ 𝑡,𝜎𝑖 can vary signiﬁcantly when passed to the model.                 Algorithm 2 Sampling algorithm.
+Therefore, even though it is not always explicitly mentioned in other                     Input: Consistency model 𝒇𝜽 (⋅, ⋅), sequence of noise levels 𝜎𝑖1 > 𝜎𝑖2 >
+studies or equations, these inputs are typically scaled for training the                  ⋯ > 𝜎𝑖𝑁 , data to impute 𝑿̃ 𝑡 , binary missing mask 𝑴𝑡 , adjacency ma-
+neural network responsible for learning the consistency function. Con-                    trix 𝑡
+sequently, the inputs are modulated as follows:                                           Init:  ← {}                                    Set to collect imputations
+𝑭𝜃 (𝑐in (𝜎𝑖 ) ⋅ 𝑿̃ 𝑡,𝜎𝑖 , 𝑡 , , 𝑴
+                                  ̃ 𝑡 , 𝑐noise (𝜎𝑖 ))                        (9)          Compute  ← Linear_interpolation(𝑿̃ 𝑡 )
+      which, following prior work [11,27,31], is implemented in this paper                for 𝑗 = 1 to 100 do
+as:                                                                                           Sample 𝜖 ∼  (0, 1)
+              1                                 ln (𝜎)                                        𝑿̃ 𝑡,𝜎𝑖 ← 𝑿̃ 𝑡 + 𝜎𝑖1 ⋅ 𝜖
+                                                                                                     1
+𝑐in (𝜎) = √          ,              𝑐in (𝜎) =                               (10)
+            2   2                                 4                                           𝑿̂ 𝑡 ← 𝒇𝜽 (𝑿̃ 𝑡,𝜎 , 𝑡 , 𝑡 , 𝑴𝑡 , 𝜎𝑖 )
+           𝜎 + 𝜎data                                                                                         𝑖1                1
+                                                                                              for 𝑘 = 2 to 𝑁 do
+    To implement the proposed model, we employ two distinct algo-                                Sample 𝜖 ∼  (0, 1)
+rithms: one for training (Algorithm 1) and another for sampling or im-                           𝑿̂ 𝑡 ← [𝑿̃ 𝑡 ⊙ 𝑴𝑡 + 𝑿̂ 𝑡 ⊙ (1 − 𝑴𝑡 )]           keep only missing values
+putation (Algorithm 2).                                                                          𝑿̃ 𝑡,𝜎𝑖 ← 𝑿̂ 𝑡 + 𝜎𝑖𝑘 ⋅ 𝜖
+                                                                                                        𝑘
+    The training algorithm has a noteworthy feature: it is optimized to
+                                                                                                 𝑿̂ 𝑡 ← 𝒇𝜽 (𝑿̃ 𝑡,𝜎 , 𝑡 , 𝑡 , 𝑴
+                                                                                                                               ̃ 𝑡 , 𝜎𝑖 )
+skip a forward pass when 𝜎 = 𝜎min . This optimization slightly acceler-                                           𝑖𝑘                𝑘
+                                                                                               end for
+ates execution for small values of 𝑁, although its impact diminishes as
+                                                                                               Add 𝑿̂ 𝑡 to :  ←  ∪ {𝑿̂ 𝑡 }
+training progresses and 𝑁 increases.
+                                                                                          end for
+                                                                                          𝑿̂ 𝑡 ← Median()            Final imputation from median of 100 samples
+Algorithm 1 Training algorithm.
+   Input: Dataset , initial model parameters 𝜽, total steps 𝐾, currícu-
+   lum scheduler 𝑁(𝑘), discrete Lognormal distribution 𝑝(𝑁), Pseudo-
+   Huber metric 𝑑(⋅, ⋅) and weighting function 𝜆(⋅)                                     sequence length, 𝑁 the number of nodes (or variables), and 𝑑 the feature
+   Init: 𝑘 = 0                                                                          dimensionality, we focus on the attention modules, which dominate the
+   repeat                                                                               overall computational cost.
+      Sample (𝑿̃ 𝑡 , 𝑴   ̃ 𝑡 , 𝑴𝑡 , 𝑡 ) ∼ , 𝑁 ∼ 𝑁(𝑘), 𝑖 ∼ 𝑝(𝑁), 𝜖 ∼  (0, 1).             Temporal attention processes each node independently across time,
+      Compute 𝑿̃ 𝑡,𝜎𝑖 = 𝑿̃ 𝑡 + 𝜎𝑖 ⋅ 𝜖, 𝑿̃ 𝑡,𝜎𝑖+1 = 𝑿̃ 𝑡 + 𝜎𝑖+1 ⋅ 𝜖                      with a per-node cost of (𝐿2 𝑑), resulting in (𝑁𝐿2 𝑑) per layer. Simi-
+      Compute 𝑡 ← Linear_interpolation(𝑿̃ 𝑡 )                                          larly, spatial attention captures interactions across all nodes at each time
+      if 𝜎𝑖 ≠ 𝜎min then                                                                 step, with a cost of (𝐿𝑁 2 𝑑) per layer. Other layers, such as feedfor-
+           (𝜽) ← 𝑴𝑡 ⋅ 𝜆(𝜎𝑖 )𝑑(𝒇𝜽 (𝑿̃ 𝑡,𝜎𝑖+1 , 𝑡 , , 𝑴̃ 𝑡 , 𝜎𝑖+1 ),                   ward layers or normalization, contribute only marginally and are omit-
+          𝒇𝜽− (𝑿̃ 𝑡,𝜎𝑖 , 𝑡 , , 𝑴  ̃ 𝑡 , 𝜎𝑖 ))                                         ted from this analysis. Combining temporal and spatial attention, the
+                                                        𝒇𝜽− is done with stopgrad       total per-layer complexity is (𝑁𝐿2 𝑑 + 𝐿𝑁 2 𝑑), and for a model with
+      else                                                                              𝐵 blocks, the full forward pass scales as (𝐵(𝑁𝐿2 𝑑 + 𝐿𝑁 2 𝑑)).
+           (𝜽) ← 𝑴𝑡 ⋅ 𝜆(𝜎𝑖 )𝑑(𝒇𝜽 (𝑿̃ 𝑡,𝜎𝑖+1 , 𝑡 , , 𝑴̃ 𝑡 , 𝜎𝑖+1 ), 𝑿̃ 𝑡 )                Diﬀusion-based models require 𝑇 ≫ 1 iterative denoising steps, each
+      end if                                                                            involving a full network evaluation. Their inference complexity is thus
+      𝑘←𝑘+1                                                                             (𝑇 ⋅ 𝐵(𝑁𝐿2 𝑑 + 𝐿𝑁 2 𝑑)). In contrast, CoSTI requires only a single for-
+   until 𝑘 = 𝐾                                                                          ward pass, leading to a theoretical inference speedup of approximately
+                                                                                        ∼ 𝑇 compared to diﬀusion-based models. A graphical representation of
+                                                                                        this concept can be seen in the Fig. 3.
+    The sampling algorithm supports sampling in as many steps as de-
+sired, however in this article we have focused on 1-step and 2-step sam-                5. Experiments
+pling. By default, sampling begins from the highest noise level allowed,
+𝜎𝑖1 = 𝜎max = 80. For two-step sampling, a dataset-speciﬁc noise level 𝜎𝑖2               5.1. Datasets
+is experimentally determined (details in Section 5.3).
+    To highlight the eﬃciency of CoSTI compared to diﬀusion-based ap-                      To evaluate our approach, we use datasets that are well-established
+proaches, we analyze the computational complexity of its most demand-                   and frequently cited in the literature, but at the same time serve to rep-
+ing components. Given an input tensor of shape ℝ𝐿×𝑁×𝑑 , where 𝐿 is the                  resent the importance of obtaining faster imputations.
+
+
+
+
+Fig. 3. This ﬁgure shows the imputation process with a diﬀusion-based model (DDPM), compared to our consistency-based model (CM). It can be seen how diﬀusion-
+based models sample in multiple steps in an iterative way, while consistency models are more eﬃcient as they can sample in a single step.
+
+                                                                                    5
+J. Solís-García et al.                                                                                                                 Knowledge-Based Systems 327 (2025) 114117
+
+
+    We used datasets identical to those in Cini et al. [6], which estab-                     to download and preprocess the AQI-36, METR-LA, PEMS-BAY and
+lished benchmarks subsequently adopted as comparison metrics. Specif-                        Pems08 datasets. The Physionet Challenge 2019 dataset is accessible at:
+ically, the AQI-36 dataset [38] contains hourly air quality readings from                    https://physionet.org/content/challenge-2019/1.0.0/ and the ETTh-1
+36 stations in Beijing over one year, with 13.24 % missing data. Addi-                       is accessible at: https://github.com/zhouhaoyi/ETDataset/blob/main/
+tionally, we used the METR-LA and PEMS-BAY datasets [39], which                              ETT-small/ETTh1.csv.
+document traﬃc conditions in Los Angeles and San Francisco Bay Area,
+respectively. METR-LA includes records from 207 sensors over four                            5.2. Experimental settings
+months with an 8.10 % missing rate, while PEMS-BAY comprises data
+from 325 sensors over six months, with only 0.02 % missing values.                               All experiments were conducted ﬁve times with diﬀerent random
+These datasets exemplify situations where fast imputation is critical: air                   seeds to ensure robustness. Four synthetic missing data generation
+quality monitoring ensures timely health alerts, and traﬃc analysis en-                      strategies were employed during the training:
+ables real-time route optimization.                                                              1) Point strategy: Randomly masks [0, 100]% of data per batch. 2)
+    In line with the benchmark, we replicated adjacency matrices using                       Block strategy: Generates sequences of missing values of length [L/2, L]
+thresholded Gaussian Kernels based on geographical distances, as pro-                        with a [0, 15]% probability, alongside an additional 5 % random miss-
+posed by Wu et al. [40]. The original data splits (70 % training, 10 % val-                  ingness. 3) Historical strategy: Uses original imputation masks from
+idation, 20 % testing) and random seeds were maintained. For AQI-36,                         the dataset. 4) Hybrid strategy: Combines the point strategy (primary)
+testing occurred in February, May, August, and November, as originally                       with either the block or historical strategy (secondary) with a 50 % prob-
+deﬁned, with a 10 % validation sample drawn using the same seed.                             ability.
+    We also incorporated data from the PhysioNet Challenge 2019                                  For “Point missing” scenarios, the point strategy was applied. “Block
+[41], which includes clinical records for 40,336 ICU patients from two                       missing” scenarios utilized the hybrid strategy with the block strategy
+hospitals. This dataset, aimed at early detection of sepsis, features 40                     as secondary. For AQI-36, the hybrid strategy was employed with the
+variables per patient, including vital signs, lab results, and demographic                   historical strategy as secondary. Finally, the PhysioNet Challenge 2019,
+information. Fast imputations are essential in this context, as missing                      ETTh-1 and Pems08 datasets were trained using the point strategy.
+clinical data can delay critical decisions in ICUs. Sepsis requires rapid                        Training epochs varied by dataset: 200 for AQI-36 and ETTh-1; 300
+intervention to reduce mortality, making eﬃcient imputation vital for                        for METR-LA, 150 for PEMS-BAY, and 50 for PhysioNet Challenge 2019
+real-time risk assessments. Following Solís-García et al. [1], we allocated                  and Pems08. Results for CSDI, PriSTI, and TIMBA were sourced from
+80 % of the data for training, 10 % for validation, and 10 % for test-                       Solís-García et al. [25], except for the PhysioNet Challenge 2019, where
+ing. Adjacency matrices were constructed by computing correlations be-                       experiments were conducted to obtain comparable results.
+tween variables.                                                                                 Detailed hyperparameters and reproducibility information are pro-
+    In addition, we included the ETTh1 dataset [42], which consists of                       vided in Appendix 5.3.
+hourly temperature and electrical load measurements from an oil-cooled
+                                                                                             5.3. Hyperparameters
+power transformer. The dataset contains 17,420 time steps and 7 fea-
+tures, including oil temperature and electrical parameters. It serves as
+                                                                                                This section provides a detailed overview of the hyperparameters
+a representative case of condition monitoring in power systems, where
+                                                                                             used in CoSTI. First, we list the hyperparameters that were kept constant
+timely imputation of missing sensor values is crucial for predictive main-
+                                                                                             throughout all experiments conducted in this study:
+tenance and fault detection. Similarly, we added the PEMS08 traﬃc
+dataset [43], which comprises two months of 5-minute interval traﬃc                           • Batch size: 16
+readings collected by 170 sensors located in San Bernardino, California.                      • Learning rate: 2.5e-3
+For both ETTh1 and PEMS08, we adopted the same experimental setup                             • Channel size 𝑑: 64
+as for PhysioNet.                                                                             • Number of attention heads: 8
+    To evaluate imputation performance, we generated synthetic missing                        • NEM layers: 4
+data in three scenarios: (1) “Block missing” simulates missing data in 5 %                    • 𝜎
+                                                                                                  𝑚𝑎𝑥 : 80
+of the samples and masks 1-4-hour blocks at a probability of 0.15 % for                       • 𝜎
+                                                                                                  𝑚𝑖𝑛 : 0.002
+each sensor; (2) “Point missing” randomly masks 25 % of values; and (3)                       • 𝜎
+                                                                                                  𝑑𝑎𝑡𝑎 : 0.5
+a scenario where missing values match the original data distribution.                         • Dropout: 0.2
+    Table 1 provides detailed information about the datasets, including                       • 𝑐: 5.4e-4
+the topology of their adjacency matrices, the number of nodes and edges,                      • 𝜌: 7
+and the proportions of original and additionally injected missing values.                     • 𝑠 : 10
+                                                                                                 0
+    The datasets employed in this study are publicly available and free                       • 𝑠 : 200
+                                                                                                 1
+to use. Speciﬁcally, the Torch SpatioTemporal library [44] oﬀers tools                        • weight decay: 1e-6
+
+
+
+                         Table 1
+                         Graph topology and missing value statistics for each dataset.
+                                                     Graph                           N. Neighbors                           % Missing Values
+
+                          Dataset                    Type          Nodes    Edges    Mean         Median   Isolated Nodes   Original    Additional Injected
+
+                          AQI-36                     undirected    36       343      19.06        24.5     0                13.24       11.33
+
+                          METR-LA (P)                directed      207      1515     7.32         7.0      5                8.10        23.00
+                          (B)                        -             -        -        -            -        -                -           8.4
+
+                          PEMS-BAY (P)               directed      325      2369     7.29         7.0      12               0.02        25.0
+                          (B)                        -             -        -        -            -        -                -           9.07
+
+                          Physionet Challenge 2019   undirected    40       752      37.6         38       0                78.43       83.82
+
+                          ETTh-1                     undirected    7        19       5.43         5        0                0           25.14
+
+                          Pems08                     undirected    170      68       0.81         1.00     81               0           24.99
+
+
+                                                                                         6
+J. Solís-García et al.                                                                                                                       Knowledge-Based Systems 327 (2025) 114117
+
+
+                                        Table 2
+                                        Hyperparameters of CoSTI for each dataset used in this study.
+                                                                        METR-LA           PEMS-BAY              Physionet
+
+                                         Models           AQI-36        Block     Point   Block      Point      Challenge 2019     ETTh-1   Pems08
+
+                                         Time length 𝐿    36            24        24      24         24         48                 24       24
+                                         Epochs           200           300       300     150        150        50                 200      50
+                                         𝑓𝑡               2             2         1       2          1          2                  1        2
+                                         𝑓𝑠               2             9         9       5          5          2                  1        2
+                                         𝜎𝑖2              20.92         0.621     0.821   1.526      5.23       20.92              0.621    0.621
+
+
+
+           Table 3                                                                                  outstanding results on the Physionet Challenge 2019 dataset. In contrast,
+           Time in hours required to impute the test set for each dataset                           CSDI exhibits a signiﬁcantly higher MSE in this scenario, which can be
+           using each model. The fastest time is highlighted in bold.                               attributed to convergence failures during training, leading the model to
+             Dataset             CSDI        PriSTI      TIMBA           CoSTI                      generate predictions close to the mean but with large squared errors.
+             AQI-36              0.22        0.33        0.44            0.005
+                                                                                                    The worst results for Costi are found in the Pems08 dataset. We believe
+             METR-LA             1.74        2.44        3.65            0.06                       this may be due to a more complex spatio-temporal structure, charac-
+             PEMS-BAY            4.62        5.99        8.71            0.16                       terized by many isolated nodes. Therefore, this could potentially be im-
+             1 Physionet         8.16        15.86       18.19           0.48                       proved with more reﬁned adjacency matrix generation techniques. In-
+             ETTh-1              0.11        0.22        0.26            0.007
+                                                                                                    terestingly, we observe that increasing the number of sampling steps im-
+             Pems08              0.49        0.62        1.29            0.03
+                                                                                                    proves CoSTI’s accuracy, as evidenced by the gains obtained with CoSTI-
+                                                                                                    2. This behavior underscores a controllable trade-oﬀ between speed and
+                                                                                                    performance, allowing to adapt the model to the speciﬁc requirements
+   Table 2 summarizes the hyperparameters that varied across diﬀerent                               of the application.
+datasets and evaluation scenarios.
+                                                                                                    5.4.2. Benchmark analysis
+5.4. Results and discussion
+                                                                                                        To provide a broader context for the results obtained with CoSTI
+                                                                                                    compared to other imputation techniques, we evaluated it using the
+5.4.1. Performance analysis: Imputation results
+                                                                                                    comprehensive benchmark introduced by Cini et al. [6]. This benchmark
+    Table 3 reports the inference times (in hours) required to impute the
+                                                                                                    includes a diverse range of methods, encompassing both traditional sta-
+test sets of the evaluated datasets for all considered diﬀusion models and
+                                                                                                    tistical approaches and more advanced generative models. Speciﬁcally,
+CoSTI using a single sampling step. Additionally, Tables 4 and 5 present
+                                                                                                    it evaluates the following categories of techniques:
+the imputation performance of CoSTI with 1 and 2 sampling steps (de-
+noted as CoSTI and CoSTI-2, respectively) compared to other diﬀu-                                   1. Statistical techniques Methods based on simple aggregations, such
+sion models across all datasets and experimental scenarios described in                                as MEAN (historical average values), DA (daily averages), and KNN
+Section 5.2.                                                                                           (proximity-based imputation).
+                                                                                                    2. Machine learning algorithms These include Lin-ITP (linear inter-
+Inference speed analysis. From Table 3, it is evident that CoSTI signif-                               polation), MICE [45] (multiple imputations), VAR (vector autore-
+icantly outperforms diﬀusion models in terms of inference speed. Un-                                   gressive models), and KF (Kalman Filter).
+like CSDI, PriSTI, and TIMBA, which require 𝑇 steps to generate a                                   3. Matrix factorization techniques TRMF [46] (temporal regularized
+sample from noise, CoSTI achieves sampling with just one step. This                                    matrix factorization) and BATF [47] (Bayesian augmented tensor
+characteristic makes CoSTI approximately 1∕𝑇 times faster than the                                     factorization).
+other models. For AQI-36, diﬀusion models use 𝑇 = 100, while for other                              4. Autoregressive models These include BRITS [5], MPGRU (a GNN-
+datasets, 𝑇 = 50, which aligns with the observed results and the com-                                  based predictor resembling DCRNN [39], and GRIN [6].
+plexity analysis from Section 4.3: CoSTI requires only 1.64 % of TIMBA’s                            5. Generative models Advanced generative techniques, such as CSDI,
+time for imputing METR-LA and 0.91 % for AQI-36. All experiments                                       PriSTI, TIMBA, V-RIN [48] (a VAE with uncertainty quantiﬁcation),
+were conducted on an NVIDIA RTX A5000 24 GB GPU; further de-                                           GP-VAE [20] (a combination of VAEs and Gaussian processes), and
+tails on hardware and implementation requirements are provided in                                      rGAIN [21] (GAN-based imputation with recurrent structures).
+Appendix A.
+                                                                                                        The detailed evaluation results, summarized in Table 6, highlight the
+Imputation accuracy analysis. Tables 4 and 5 highlight that although                                strong performance of diﬀusion-based approaches such as CSDI, PriSTI,
+CoSTI does not consistently achieve the best results, its performance is                            and TIMBA. Notably, CoSTI achieves comparable or superior results
+comparable to that of CSDI, PriSTI, and TIMBA. Notably, CoSTI achieves                              in multiple cases, demonstrating its ability to harness the strengths of
+
+
+           Table 4
+           Results obtained by applying the models to the AQI-36, PhysioNet Challenge 2019, ETTh-1 and Pems08 datasets with additional synthetic missing
+           values. The best value is highlighted in bold, and any case where CoSTI outperforms a DDPM model is underlined.
+                           AQI-36                                 Physionet Challenge 2019                   ETTh-1                         Pems08
+
+                           Simulated failure (24.6 %)             Simulated failure (83.82 %)                Simulated failure (25.14 %)    Simulated failure (24.99 %)
+
+              Models       MAE               MSE                  MAE              MSE                       MAE             MSE            MAE              MSE
+
+              CSDI         9.74 ± 0.16       388.37 ± 11.42       3.93 ± 0.76      2282.94 ± 2646.26         0.33 ± 0.00     0.42 ± 0.01    9.87 ± 0.01      293.31 ± 1.10
+              PriSTI       9.84 ± 0.11       376.11 ± 10.62       3.58 ± 0.33      573.06 ± 22.89            0.33 ± 0.00     0.41 ± 0.01    9.93 ± 0.05      289.28 ± 3.38
+              TIMBA        9.56 ± 0.4        352.29 ± 5.33        3.11 ± 0.32      521.29 ± 23.11            0.33 ± 0.00     0.41 ± 0.01    9.97 ± 0.04      293.95 ± 2.49
+
+              CoSTI        10.13 ± 0.08      377.48 ± 9.29        2.47 ± 0.05      388.31 ± 36.55            0.38 ± 0.00     0.48 ± 0.01    11.09 ± 0.27     336.93 ± 10.21
+              CoSTI-2      9.90 ± 0.13       358.67 ± 13.05       2.46 ± 0.07      334.40 ± 23.84            0.35 ± 0.01     0.43 ± 0.02    10.78 ± 0.04     329.14 ± 2.89
+
+                                                                                                7
+J. Solís-García et al.                                                                                                                       Knowledge-Based Systems 327 (2025) 114117
+
+
+Table 5
+Results obtained by applying the models to the METR-LA and PEMS-BAY datasets under the “Point missing” and “Block missing” scenarios. The best value is
+highlighted in bold, and any case where CoSTI outperforms a DDPM model is underlined.
+                         METR-LA                                                                           PEMS-BAY
+
+                         Block-missing (16.6 %)                 Point-missing (31.1 %)                     Block-missing (9.2 %)                    Point-missing (25.0 %)
+
+   Models                MAE                 MSE                MAE                   MSE                  MAE                 MSE                  MAE                 MSE
+
+   CSDI                  1.90 ± 0.01         12.27 ± 0.18       1.77 ± 0.05           9.42 ± 0.47          0.84 ± 0.00         4.06 ± 0.04          0.58 ± 0.00         1.30 ± 0.04
+   PriSTI                1.78 ± 0.00         10.64 ± 0.13       1.70 ± 0.00           8.47 ± 0.04          0.87 ± 0.01         4.64 ± 0.21          0.59 ± 0.00         1.61 ± 0.03
+   TIMBA                 1.76 ± 0.02         10.36 ± 0.34       1.69 ± 0.00           8.36 ± 0.01          0.84 ± 0.01         4.57 ± 0.08          0.58 ± 0.00         1.63 ± 0.08
+
+   CoSTI                 1.85 ± 0.01         11.44 ± 0.08       1.76 ± 0.01           9.01 ± 0.06          0.93 ± 0.03         4.52 ± 0.15          0.64 ± 0.01         1.53 ± 0.15
+   CoSTI-2               1.84 ± 0.01         11.35 ± 0.14       1.75 ± 0.00           8.97 ± 0.05          0.91 ± 0.02         4.43 ± 0.12          0.63 ± 0.01         1.44 ± 0.12
+
+
+Table 6
+Performance comparison of CoSTI with existing methods from the benchmark established in the literature [6]. Results are presented in terms of MAE and MSE,
+providing a comprehensive evaluation of imputation accuracy. The best value is highlighted in bold, and any case where CoSTI outperforms a DDPM model is
+underlined.
+               AQI-36                                 METR-LA                                                            PEMS-BAY
+
+               Simulated failure (24.6 %)             Block-missing (16.6 %)             Point-missing (31.1 %)          Block-missing (9.2 %)          Point-missing (25.0 %)
+
+   Models      MAE                 MSE                MAE             MSE                MAE             MSE             MAE            MSE             MAE            MSE
+
+   Mean        53.48 ± 0.00        4578.08 ± 0.00     7.48 ± 0.00     139.54 ± 0.00      7.56 ± 0.00     142.22 ± 0.00   5.46 ± 0.00    87.56 ± 0.00    5.42 ± 0.00    86.59 ± 0.00
+   DA          50.51 ± 0.00        4416.10 ± 0.00     14.53 ± 0.00    445.08 ± 0.00      14.57 ± 0.00    448.66 ± 0.00   3.30 ± 0.00    43.76 ± 0.00    3.35 ± 0.00    44.50 ± 0.00
+   KNN         30.21 ± 0.00        2892.31 ± 0.00     7.79 ± 0.00     124.61 ± 0.00      7.88 ± 0.00     129.29 ± 0.00   4.30 ± 0.00    49.90 ± 0.00    4.30 ± 0.00    49.80 ± 0.00
+   Lin-ITP     14.46 ± 0.00        673.92 ± 0.00      3.26 ± 0.00     33.76 ± 0.00       2.43 ± 0.00     14.75 ± 0.00    1.54 ± 0.00    14.14 ± 0.00    0.76 ± 0.00    1.74 ± 0.00
+
+   KF          54.09 ± 0.00        4942.26 ± 0.00     16.75 ± 0.00    534.69 ± 0.00      16.66 ± 0.00    529.96 ± 0.00   5.64 ± 0.00    93.19 ± 0.00    5.68 ± 0.00    93.32 ± 0.00
+   MICE        30.37 ± 0.09        2594.06 ± 7.17     4.22 ± 0.05     51.07 ± 1.25       4.42 ± 0.07     55.07 ± 1.46    2.94 ± 0.02    28.28 ± 0.37    3.09 ± 0.02    31.43 ± 0.41
+   VAR         15.64 ± 0.08        833.46 ± 13.85     3.11 ± 0.08     28.00 ± 0.76       2.69 ± 0.00     21.10 ± 0.02    2.09 ± 0.10    16.06 ± 0.73    1.30 ± 0.00    6.52 ± 0.01
+   TRMF        15.46 ± 0.06        1379.05 ± 34.83    2.96 ± 0.00     22.65 ± 0.13       2.86 ± 0.00     20.39 ± 0.02    1.95 ± 0.01    11.21 ± 0.06    1.85 ± 0.00    10.03 ± 0.00
+   BATF        15.21 ± 0.27        662.87 ± 29.55     3.56 ± 0.01     35.39 ± 0.03       3.58 ± 0.01     36.05 ± 0.02    2.05 ± 0.00    14.48 ± 0.01    2.05 ± 0.00    14.90 ± 0.06
+
+   V-RIN       10.00 ± 0.10        838.05 ± 24.74     6.84 ± 0.17     150.08 ± 6.13      3.96 ± 0.08     49.98 ± 1.30    2.49 ± 0.04    36.12 ± 0.66    1.21 ± 0.03    6.08 ± 0.29
+   GP-VAE      25.71 ± 0.30        2589.53 ± 59.14    6.55 ± 0.09     122.33 ± 2.05      6.57 ± 0.10     127.26 ± 3.97   2.86 ± 0.15    26.80 ± 2.10    3.41 ± 0.23    38.95 ± 4.16
+   rGAIN       15.37 ± 0.26        641.92 ± 33.89     2.90 ± 0.01     21.67 ± 0.15       2.83 ± 0.01     20.03 ± 0.09    2.18 ± 0.01    13.96 ± 0.20    1.88 ± 0.02    10.37 ± 0.20
+   MPGRU       16.79 ± 0.52        1103.04 ± 106.83   2.57 ± 0.01     25.15 ± 0.17       2.44 ± 0.00     22.17 ± 0.03    1.59 ± 0.01    14.19 ± 0.11    1.11 ± 0.00    7.59 ± 0.02
+   BRITS       14.50 ± 0.35        622.36 ± 65.16     2.34 ± 0.01     17.00 ± 0.14       2.34 ± 0.00     16.46 ± 0.05    1.70 ± 0.01    10.50 ± 0.07    1.47 ± 0.00    7.94 ± 0.03
+   GRIN        12.08 ± 0.47        523.14 ± 57.17     2.03 ± 0.00     13.26 ± 0.05       1.91 ± 0.00     10.41 ± 0.03    1.14 ± 0.01    6.60 ± 0.10     0.67 ± 0.00    1.55 ± 0.01
+
+   CSDI        9.74 ± 0.16         388.37 ± 11.42     1.90 ± 0.01     12.27 ± 0.18       1.77 ± 0.05     9.42 ± 0.47     0.84 ± 0.00    4.06 ± 0.04     0.58 ± 0.00    1.30 ± 0.04
+   PriSTI      9.84 ± 0.11         376.11 ± 10.62     1.78 ± 0.00     10.64 ± 0.13       1.70 ± 0.00     8.47 ± 0.04     0.87 ± 0.01    4.64 ± 0.21     0.59 ± 0.00    1.61 ± 0.03
+   TIMBA       9.56 ± 0.4          352.29 ± 5.33      1.76 ± 0.02     10.36 ± 0.34       1.69 ± 0.00     8.36 ± 0.01     0.84 ± 0.01    4.57 ± 0.08     0.58 ± 0.00    1.63 ± 0.08
+
+   CoSTI       10.13 ± 0.08        377.48 ± 9.29      1.85 ± 0.01     11.44 ± 0.08       1.76 ± 0.01     9.01 ± 0.06     0.93 ± 0.03    4.52 ± 0.15     0.64 ± 0.01    1.53 ± 0.15
+   CoSTI-2     9.90 ± 0.13         358.67 ± 13.05     1.84 ± 0.01     11.35 ± 0.14       1.75 ± 0.00     8.97 ± 0.05     0.91 ± 0.02    4.43 ± 0.12     0.63 ± 0.01    1.44 ± 0.12
+
+
+
+diﬀusion models, particularly their capacity to outperform traditional                             forms all non-diﬀusion approaches while maintaining computational
+methods like autoregressive techniques [17].                                                       eﬃciency comparable to fast methods. The two-step variant, CoSTI-
+    These ﬁndings emphasize the competitiveness of CoSTI across a di-                              2, extends this advantage further, achieving better accuracy with only
+verse benchmark of imputation techniques. While diﬀusion-based mod-                                modest increases in inference time.
+els, including CSDI, PriSTI, and TIMBA, consistently deliver state-of-the-                             Critically, both CoSTI variants consistently appear on the Pareto
+art performance, CoSTI matches their MSE across various datasets and                               frontier across all benchmarks, the optimal boundary where no solu-
+imputation scenarios. However, in certain cases, CoSTI exhibits slightly                           tion can improve accuracy without sacriﬁcing speed, or vice versa. This
+higher MAE compared to some diﬀusion-based counterparts, suggesting                                positioning represents a paradigm shift: CoSTI delivers the quality previ-
+potential areas for improvement in capturing absolute error dynamics.                              ously exclusive to expensive diﬀusion models while preserving the prac-
+Despite this, CoSTI demonstrates robust and versatile performance, po-                             tical inference speeds essential for real-world deployment.
+sitioning itself as a strong alternative to leading diﬀusion-based models,
+particularly in scenarios where balancing accuracy and speed is crucial.                           5.4.3. Sensitivity analysis
+To better understand this balance, we examine the trade-oﬀ between                                     To evaluate sensitivity to varying missing value ratios, we tested
+computational eﬃciency and imputation accuracy across all evaluated                                CoSTI, CSDI, PriSTI, and TIMBA on the METR-LA dataset under the
+methods.                                                                                           Point-missing scenario with diﬀerent levels of missing data. Leveraging
+    Fig. 4 reveals the fundamental trade-oﬀ between imputation accu-                               the best-performing model weights from Table 5, the results are illus-
+racy and computational eﬃciency, providing deeper insight into the                                 trated in Fig. 5, with further details provided in Tables 7 and 8. CoSTI
+competitive positioning established in our benchmark results. Tradi-                               exhibits performance comparable to PriSTI and TIMBA, particularly
+tional approaches present a clear dichotomy: diﬀusion-based models                                 under higher missing rates, underscoring its robustness and reliability
+achieve the lowest MAE values through iterative sampling but at sub-                               in challenging imputation scenarios.
+stantial computational cost, while non-diﬀusion models oﬀer fast infer-
+ence but with consistently limited accuracy.                                                       5.4.4. Downstream task evaluation
+    CoSTI breaks this traditional compromise by occupying a previously                                Assessing imputation models solely on reconstruction metrics may
+unexplored region of the accuracy-speed space. While not always match-                             not reﬂect their practical utility. Thus, we evaluate their eﬀectiveness
+ing diﬀusion models’ absolute performance, CoSTI consistently outper-                              on a downstream task: node value prediction. This task, consistent with
+
+                                                                                               8
+J. Solís-García et al.                                                                                                   Knowledge-Based Systems 327 (2025) 114117
+
+
+
+
+Fig. 4. Pareto frontier of normalized MAE versus normalized inference time across the imputation scenarios of the benchmark. Each MAE value is normalized using
+the minimum and maximum MAE from Table 6 for the corresponding dataset. Similarly, inference times are normalized using the minimum and maximum reported
+values for each dataset, as summarized in Table 3. Dashed lines indicate the Pareto frontiers, and shaded regions highlight the performance band of non-diﬀusion
+models.
+
+
+
+
+                                                                               9
+J. Solís-García et al.                                                                                                                    Knowledge-Based Systems 327 (2025) 114117
+
+
+
+
+Fig. 5. Graphs showing the performance of the models under diﬀerent missing value ratios. Since PriSTI and TIMBA overlap signiﬁcantly, making them harder to
+distinguish.
+
+
+ Table 7                                                                                              5.4.5. Architectural component ablations
+ Sensitivity analysis for diﬀerent levels of missing values in the METR-LA                               We conducted the following experiments to analyze the impact of
+ dataset under the Point missing scenario, presented in terms of MAE. The best                        architectural components:
+ value is highlighted in bold, and any case where CoSTI outperforms a DDPM
+ model is underlined.                                                                                  • w/o Cond: This experiment evaluates the performance of CoSTI
+               MAE - METR-LA (P)                                                                         when the second model head, responsible for extracting conditional
+   Models      10 %       20 %     30 %     40 %     50 %       60 %   70 %      80 %    90 %
+                                                                                                         information, is removed.
+                                                                                                       • w/o SFTE: This test assesses the model’s performance when the
+   CSDI        1.77       1.82     1.88     1.96     2.07       2.20   2.39      2.70    3.29
+                                                                                                         STFEM modules, which extract spatio-temporal representations of
+   PriSTI      1.64       1.67     1.71     1.76     1.81       1.89   1.99      2.14    2.43
+   TIMBA       1.64       1.66     1.70     1.75     1.80       1.88   1.98      2.13    2.41            the input sequence at the network’s entry, are omitted. D
+   CoSTI       1.69       1.71     1.75     1.80     1.87       1.94   2.03      2.18    2.44          • w/o NEM: This experiment examines the impact of removing the
+
+                                                                                                         NEM blocks, located at the core of the network, that are designed to
+                                                                                                         estimate noise in the input sequence.
+Table 8                                                                                                • w/o self-attention: This test evaluates the contribution of the Bi-
+Sensitivity analysis for diﬀerent levels of missing values in the METR-LA dataset
+                                                                                                         Mamba and Spatial Self-Attention layers within the NEM blocks to
+under the Point missing scenario, presented in terms of MSE. The best value is
+highlighted in bold, and any case where CoSTI outperforms a DDPM model is
+                                                                                                         assess whether their inclusion enhances performance.
+underlined.
+                                                                                                          The results in Table 10 demonstrate the contributions of the com-
+             MSE - METR-LA (P)                                                                        ponents evaluated through the ablation study. The removal of the con-
+ Models      10 %        20 %    30 %     40 %     50 %      60 %      70 %      80 %    90 %         ditional head (w/o Cond) results in the largest performance degrada-
+                                                                                                      tion, with substantial increases in both MAE and MSE. This highlights
+ CSDI        8.50        9.10    9.92     10.88    12.14     13.86     16.54     21.75   32.54
+ PriSTI      7.71        8.07    8.61     9.29     10.08     11.24     12.88     15.88   22.08        the importance of the conditional information captured by this head,
+ TIMBA       7.60        7.91    8.48     9.15     9.96      11.09     12.65     15.55   21.57        which appears crucial for the model’s ability to make accurate predic-
+ CoSTI       7.95        8.31    8.89     9.63     10.54     11.67     13.22     16.22   21.77        tions. Similarly, excluding the STFEM module (w/o SFTE) considerably
+                                                                                                      worsens performance, indicating that the spatio-temporal representa-
+                                                                                                      tions extracted by this module are fundamental for capturing the input
+Solís-García et al. [25], involves predicting a node’s value at time 𝑡 using                          sequence’s underlying structure.
+values from other nodes at the same timestamp.                                                            In the case of the NEM blocks (w/o NEM), their removal causes a
+    Using the AQI-36 dataset, missing values were imputed with the                                    slight performance decline, which suggests that noise estimation pri-
+best-performing model weights from Table 4. Imputed data were split                                   marily contributes to reﬁning the model’s predictions but is not as
+into a new training (80 %) and test set (20 %), normalized with a Min-                                critical as other components. Likewise, excluding the self-attention
+Max scaler. We trained an MLP with one hidden layer (100 neurons) for                                 mechanism (w/o self-attention) leads to marginally higher MAE and
+500 epochs, minimizing MSE. Final test metrics excluded imputed tar-                                  MSE. Although the diﬀerence is small, this indicates that the Bi-Mamba
+get values, focusing on actual values only. As seen in Table 9, CoSTI                                 and Spatial Self-Attention layers enhance the model’s ability to focus
+achieves comparable performance to diﬀusion-based models, outper-                                     on relevant spatio-temporal features, leading to slightly better perfor-
+forming them in node 31 prediction.                                                                   mance. These results collectively emphasize that each component, even
+                                                                                                      those with smaller individual contributions, plays a role in improving
+                                                                                                      the model’s overall robustness and precision.
+Table 9
+Performance results for the downstream task of node value prediction using
+                                                                                                             Table 10
+data imputed by the evaluated models. The best value is highlighted in bold,
+                                                                                                             Performance comparison (MAE and MSE) of CoSTI and its ab-
+and any case where CoSTI outperforms a DDPM model is underlined.
+                                                                                                             lated versions across datasets.
+               Sensor 14                                  Sensor 31
+                                                                                                              Dataset                 MAE                 MSE
+  Models       MAE                 MSE                    MAE                 MSE
+                                                                                                              CoSTI                   1.76 ± 0.01         9.01 ± 0.06
+  CSDI         6.51 ± 0.69         96.99 ± 21.25          11.99 ± 1.92        376.40 ± 148.06                 w/o Cond                6.36 ± 0.02         153.51 ± 1.89
+  PriSTI       6.46 ± 0.71         92.70 ± 20.27          11.70 ± 1.80        361.19 ± 132.99                 w/o STFE                2.33 ± 0.06         16.32 ± 0.99
+  TIMBA        6.45 ± 0.69         91.90 ± 20.33          11.68 ± 1.77        359.80 ± 131.74                 w/o NEM                 1.77 ± 0.01         9.17 ± 0.05
+  CoSTI        6.51 ± 0.67         93.96 ± 20.60          11.41 ± 1.88        350.46 ± 135.60                 w/o self-attention      1.77 ± 0.01         9.14 ± 0.14
+
+
+                                                                                                 10
+J. Solís-García et al.                                                                                                     Knowledge-Based Systems 327 (2025) 114117
+
+
+                                                                                           Table 11
+                                                                                           Performance results for diﬀerent curriculum learning sched-
+                                                                                           ulers.
+                                                                                             Dataset                      MAE                MSE
+
+                                                                                             Linear 𝑠0 = 10 (CoSTI)       1.76 ± 0.01        9.01 ± 0.06
+                                                                                             Linear 𝑠0 = 2                1.87 ± 0.05        10.01 ± 0.43
+                                                                                             Linear 𝑠1 = 1280             1.82 ± 0.01        9.46 ± 0.19
+                                                                                             Constant                     1.86 ± 0.03        9.30 ± 0.29
+                                                                                             Original                     1.80 ± 0.02        9.30 ± 0.28
+                                                                                             Exponential                  1.79 ± 0.03        9.44 ± 0.41
+                                                                                             Pretrain + Exponential       1.79 ± 0.03        9.18 ± 0.07
+
+                                                                                             Table 12
+                                                                                             Performance results for diﬀerent optimizers.
+                                                                                              Dataset                        MAE            MSE
+
+                                                                                              AdamWScheduleFree (CoSTI)      1.76 ± 0.01    9.01 ± 0.06
+                                                                                              RAdam                          1.84 ± 0.02    9.99 ± 0.31
+Fig. 6. Graphical representation of selected Curriculum Schedulers evaluated
+                                                                                              AdamW                          1.81 ± 0.02    9.41 ± 0.14
+in this experiment.
+
+                                                                                    for 𝑁. This simplicity reduces the risk of implementation errors and
+5.4.6. Curriculum learning strategy evaluation                                      minimizes the burden of hyperparameter tuning, making it a practical
+    In this section, we explore various curriculum learning schedulers to           choice for real-world applications. Additionally, starting at 𝑁 = 10 of-
+evaluate their impact on model performance, with a graphical represen-              fers a moderate initial diﬃculty level that allows the model to learn
+tation of some of the tested schedulers provided in Fig. 6.                         foundational patterns eﬀectively before progressing to more complex
+ • CoSTI scheduler: This is the scheduler implemented in this paper.                tasks. We theorize that this moderate starting point strikes a good bal-
+   It is a linear scheduler with 𝑠0 = 10 and 𝑠1 = 200. In Table 11 and              ance between simplicity and eﬀectiveness, ensuring a smooth progres-
+   Fig. 6, it is labeled as “Linear 𝑠0 = 10.”                                       sion during training.
+ • Linear 𝑠 = 2: This scheduler is similar to the one implemented in
+                                                                                        While exponential and pretraining strategies have strong theoreti-
+             0
+   this paper but uses 𝑠0 = 2.                                                      cal justiﬁcations, the linear scheduler with 𝑠0 = 10 and 𝑠1 = 200 demon-
+ • Linear 𝑠 = 1280: This scheduler also follows a linear approach, but
+                                                                                    strates that simplicity and stability can often yield equally strong, if not
+             1
+   with 𝑠0 = 10 and 𝑠1 = 1280, as proposed in Song and Dhariwal [26].               superior, results. Its gradual and controlled progression strikes an eﬀec-
+ • Original scheduler: This scheduler is the one originally proposed in
+                                                                                    tive balance between bias and variance, ensuring robust model adapta-
+   Song et al. [11], with 𝑠0 = 2 and 𝑠1 = 200.                                      tion throughout training. This combination of simplicity and progressive
+ • Constant: This is the simplest scheduler, where 𝑁 = 200 remains
+                                                                                    adaptation makes the linear approach not only a competitive alternative
+   constant throughout training.                                                    but also a reliable and eﬃcient solution for MTSI tasks.
+ • Exponential: Proposed in Song and Dhariwal [26], this scheduler
+                                                                                    5.4.7. Optimizer performance comparison
+   increases 𝑁 exponentially until reaching the target value, with 𝑠0 =
+                                                                                       In this section, we compare the original optimizer used in our experi-
+   10 and 𝑠1 = 200.
+                                                                                    ments, AdamWScheduleFree [34], with two alternative conﬁgurations
+ • Pretrain + Exponential: This is a custom scheduler that introduces
+                                                                                    widely used in the literature:
+   a pretraining phase with 𝑁 = 2. Inspired by Geng et al. [27], this
+   phase aims to train the model to generate accurate imputations for                • RAdam: This optimizer is commonly employed in papers on Con-
+   MTS starting from pure noise by comparing the noisy input with                      sistency Models [11,26,27]. The conﬁguration uses the RAdam opti-
+   the original unperturbed sample. This process helps the model learn                 mizer [49] without learning rate decay, warm-up, or weight decay.
+   to predict correct imputations before being trained for consistency                 The learning rate is set to 1e-4, as suggested in Song and Dhari-
+   across diﬀerent 𝜎 values. After this pretraining phase, it is an expo-              wal [26].
+   nential scheduler with 𝑠0 = 10 and 𝑠1 = 200. The pretraining phase                • AdamW + MultiStepLR: This conﬁguration is used in models such
+
+   comprises 𝑟 = 1∕3 of the total steps, followed by the exponential                   as CSDI, PriSTI, and TIMBA. It combines AdamW with a learning
+   scheduler.                                                                          rate of 1e-3 and weight decay of 1e-6. Additionally, it employs a
+                                                                                       MultiStepLR schedule, reducing the learning rate to 1e-4 and 1e-5
+    The results in Table 11 highlight why the linear scheduler with
+                                                                                       when 75 % and 90 % of training epochs are completed, respectively.
+𝑠0 = 10 and 𝑠1 = 200 achieves such competitive performance, even when
+compared to more elaborate approaches like exponential growth or                        The comparison of optimizers highlights the eﬃcacy of the pro-
+pretraining-based strategies. This success stems from the same princi-              posed AdamWScheduleFree conﬁguration in achieving superior quan-
+ples that motivate these advanced techniques: a progressive improve-                titative performance and maintaining training stability. As shown in
+ment in model performance as 𝑁 increases. While larger 𝑁 values re-                 Table 12, AdamWScheduleFree consistently outperforms the alterna-
+duce approximation bias and improve imputation quality, they can also               tives, achieving the lowest MAE and MSE across experiments. While
+introduce higher variance or instability during training [26,27]. The lin-          AdamW achieves slightly better results than RAdam, its reliance on a
+ear scheduler eﬀectively balances this trade-oﬀ by providing a gradual,             complex learning rate schedule introduces additional hyperparameter
+steady increase in 𝑁. Unlike exponential approaches, which can tran-                tuning overhead, which is avoided by the simpler, schedule-free design
+sition too aggressively, the linear strategy ensures that each 𝑁 range              of AdamWScheduleFree.
+is explored suﬃciently, allowing the model to adapt to incremental in-                  Fig. 7 provides further insights into the training dynamics.
+creases in diﬃculty without destabilizing the training process.                     AdamWScheduleFree achieves smoother and more consistent conver-
+    Furthermore, the simplicity of the linear scheduler is a signiﬁcant             gence in both training and validation loss curves, maintaining a lower
+advantage. More complex strategies, such as pretraining followed by                 imputation error on the validation set (measured in MAE) throughout
+exponential growth, introduce additional design considerations, such as             the training process. The progressive smoothing of the training loss can
+determining pretraining duration or tuning exponential rates. By con-               be attributed to the curriculum learning strategy employed. By incre-
+trast, the linear scheduler only requires setting an initial and ﬁnal value         mentally increasing the number of 𝑁, the PF-FLOW comparisons are
+
+                                                                               11
+J. Solís-García et al.                                                                                                 Knowledge-Based Systems 327 (2025) 114117
+
+
+
+
+Fig. 7. Training and validation loss curves for the optimizer comparison experiment. Shaded regions indicate the mean and standard deviation across ﬁve runs,
+illustrating the consistency and variability of each optimizer’s performance.
+
+progressively localized to closer points, which reduces the complexity             strong foundation for scalable and fast time series modeling and opens
+of the task over time. This design allows the model to gradually reﬁne its         the door to a broader class of generative solutions in structured temporal
+predictions, leading to a steady and signiﬁcant reduction in training loss.        domains.
+    Overall, these results demonstrate that AdamWScheduleFree simpli-
+ﬁes the optimization process while delivering state-of-the-art perfor-             Declaration of generative AI and AI-assisted technologies in the
+mance. Its ability to achieve competitive results highlights its eﬀective-         writing process
+ness and practicality for imputation tasks, making it a strong alternative
+to more complex conﬁgurations.                                                        During the preparation of this work the author(s) used ChatGPT in
+                                                                                   order to improve writing and check for language errors. After using this
+6. Concusions                                                                      tool/service, the author(s) reviewed and edited the content as needed
+                                                                                   and take(s) full responsibility for the content of the publication.
+    This work introduced CoSTI, a novel model for MTSI that lever-
+ages Consistency Models to match the performance of state-of-the-                  CRediT authorship contribution statement
+art diﬀusion-based methods while drastically reducing inference time.
+Through the use of Consistency Training and domain-speciﬁc condi-                     Javier Solís-García: Writing – review & editing, Writing – orig-
+tional signals, CoSTI achieves up to a 98 % reduction in imputation time           inal draft, Visualization, Software, Project administration, Methodol-
+across diverse datasets and missingness scenarios.                                 ogy, Investigation, Formal analysis, Data curation, Conceptualization;
+    These results position CoSTI as an eﬃcient and scalable solution for           Belén Vega-Márquez: Writing – review & editing, Supervision; Juan
+real-time applications in domains such as healthcare and traﬃc moni-               A. Nepomuceno: Writing – review & editing, Formal analysis; Isabel
+toring, where fast and accurate imputations are essential. To the best             A. Nepomuceno-Chamorro: Writing – review & editing, Supervision,
+of our knowledge, this is the ﬁrst adaptation of Consistency Models to             Funding acquisition, Formal analysis.
+the MTSI setting, opening new directions for fast generative modeling
+in time series domains.                                                            Data availability
+    While the model shows promising results, several aspects remain
+open for future exploration. First, although this study focuses on im-                The link to data and code is provided in the manuscript
+putation, the underlying formulation of CoSTI is naturally extendable
+to related tasks such as time series forecasting or anomaly detection.             Declaration of competing interest
+Second, our approach adopts a ﬁxed graph structure to represent spa-
+tial dependencies, an eﬀective and widely used design choice, but one                  The authors declare that they have no known competing ﬁnancial
+that could be enhanced by incorporating dynamic or learnable graphs in             interests or personal relationships that could have appeared to inﬂuence
+scenarios with evolving topologies. Third, we observed that training sta-          the work reported in this paper.
+bility can vary depending on the dataset and initialization, suggesting
+opportunities to improve robustness through better curriculum strate-              Acknowledgements
+gies or initialization schemes.
+    Future work will also consider optimizing the noise schedule and                  This work has been funding by the Spanish Ministry of Science and
+number of sampling steps per dataset, and investigating latent consis-             Innovation under project PID2020-117954RB-C22 ﬁnanced by MCIN/
+tency models to further accelerate training. Overall, CoSTI provides a             AEI /10.13039/501100011033.
+
+                                                                              12
+J. Solís-García et al.                                                                                                                             Knowledge-Based Systems 327 (2025) 114117
+
+
+      Table A.13
+      Training and inference times measured in hours.
+                     AQI-36                    METR-LA                    PEMS-BAY                     Physionet Challenge 2019        EETh-1                     Pems08
+
+        Models       Training    Inference     Training     Inference     Training      Inference      Training      Inference         Training     Inference     Training      Inference
+
+        CSDI         1.17        0.22          43.67        1.74          114.67        4.62           7.35          8.16              0.18         0.11          2.68          0.49
+        PriSTI       1.61        0.33          49.25        2.44          118.33        5.99           13.13         15.87             0.31         0.22          3.19          0.62
+        TIMBA        0.56        0.44          77.00        3.65          196.42        8.71           15.03         18.19             0.37         0.26          5.04          1.29
+        CoSTI        1.99        0.005         79.42        0.06          108.75        0.16           12.92         0.48              0.33         0.007         4.50          0.03
+
+
+
+
+Appendix A. Implementation details                                                                   [12] L. Beretta, A. Santaniello, Nearest neighbor imputation algorithms: a critical evalu-
+                                                                                                          ation, BMC Med. Inform. Decis. Mak. 16(3) (2016) 197–208.
+                                                                                                     [13] A. Cichocki, A.-H. Phan, Fast local algorithms for large scale nonnegative matrix
+A.1. Code reproducibility                                                                                 and tensor factorizations, IEICE Trans. Fundamen. Electron. Commun. Comput. Sci.
+                                                                                                          92(3) (2009) 708–721.
+   This study emphasizes code reproducibility and accessibility to the                               [14] S.C.-X. Li, B.M. Marlin,          A scalable end-to-end gaussian process adapter
+                                                                                                          for irregularly sampled time series classiﬁcation,                 Adv. Neural Inf.
+datasets employed. The implementation has been made publicly avail-                                       Process.     Syst.    29    (2016).     https://proceedings.neurips.cc/paper_ﬁles/pa-
+able on GitHub: https://github.com/javiersgjavi/CoSTI.                                                    per/2016/ﬁle/85422afb467e9456013a2a51d4dﬀ702-Paper.pdf
+   The codebase is written in Python [50] and leverages several widely                               [15] Q. Suo, L. Yao, G. Xun, J. Sun, A. Zhang, Recurrent imputation for multivariate time
+                                                                                                          series with missing values, in: 2019 IEEE International Conference on Healthcare
+used open-source libraries, including:                                                                    Informatics (ICHI), IEEE, 2019, pp. 1–3.
+                                                                                                     [16] Z.C. Lipton, D.C. Kale, R. Wetzel, et al., Modeling missing data in clinical time series
+ • Pytorch [51].                                                                                          with rnns, Mach. Learn. Healthcare 56(56) (2016) 253–270.
+ • Pytorch Lightning [52]                                                                            [17] Y. Tashiro, J. Song, Y. Song, S. Ermon, Csdi: conditional score-based diﬀusion mod-
+ • Numpy [53].                                                                                            els for probabilistic time series imputation, Adv. Neural Inf. Process. Syst. 34 (2021)
+                                                                                                          24804–24816.
+ • Torch spatio-temporal [44].
+                                                                                                     [18] M. Liu, H. Huang, H. Feng, L. Sun, B. Du, Y. Fu, Pristi: a conditional diﬀusion frame-
+ • Pandas [54,55].                                                                                        work for spatiotemporal imputation, in: 2023 IEEE 39th International Conference
+ • Hydra [56].                                                                                            on Data Engineering (ICDE), IEEE, 2023, pp. 1927–1939.
+                                                                                                     [19] H. Chen, M. Lin, L. Zhao, Z. Xu, X. Luo, Fourth-order dimension preserved ten-
+   To streamline the execution of experiments, a Docker image and cor-                                    sor completion with temporal constraint for missing traﬃc data imputation, IEEE
+                                                                                                          Trans. Intell. Transp. Syst. PP (2025) 1–15. https://doi.org/10.1109/TITS.2025.
+responding container [57] were created, along with scripts to facilitate                                  3531221
+their setup and use. All experimental results were obtained using a sys-                             [20] V. Fortuin, D. Baranchuk, G. Rätsch, S. Mandt, Gp-vae: deep Probabilistic time series
+tem conﬁgured as follows: Ubuntu 22.04.2 LTS operating system, an                                         imputation, in: International Conference on Artiﬁcial Intelligence and Statistics,
+                                                                                                          PMLR, 2020, pp. 1651–1661.
+AMD Ryzen Threadripper PRO 3955WX CPU with 16 cores, an NVIDIA                                       [21] X. Miao, Y. Wu, J. Wang, Y. Gao, X. Mao, J. Yin, Generative semi-supervised learning
+RTX A5000 GPU with 24 GB of memory, and 128 GB of DDR4 RAM                                                for multivariate time series imputation, in: Proceedings of the AAAI Conference on
+(8x16 GB modules). Table A.13 summarizes the training and inference                                       Artiﬁcial Intelligence, volume 35, 2021, pp. 8983–8991.
+                                                                                                     [22] H. Thanh-Tung, T. Tran, Catastrophic forgetting and mode collapse in GANs, in:
+times achieved with this setup.
+                                                                                                          2020 International Joint Conference on Neural Networks (ijcnn), IEEE, 2020, pp.
+                                                                                                          1–10.
+References                                                                                           [23] T. Yun, H. Jung, J. Son, Imputation as inpainting: diﬀusion models for spatiotem-
+                                                                                                          poral data imputation (2023).
+ [1] J. Solís-García, B. Vega-Márquez, J.A. Nepomuceno, J.C. Riquelme-Santos,                        [24] J.L. Alcaraz, N. Strodthoﬀ, Diﬀusion-based time series imputation and forecasting
+     I.A. Nepomuceno-Chamorro, Comparing artiﬁcial intelligence strategies for early                      with structured state space models, Trans. Mach. Learn. Res. (2023). , https://open-
+     sepsis detection in the ICU: an experimental study, Appl. Intell. 53(24) (2023)                      review.net/forum?id=hHiIbk7ApW.
+     30691–30705.                                                                                    [25] J. Solís-García, B. Vega-Márquez, J.A. Nepomuceno, I.A. Nepomuceno-Chamorro,
+ [2] H.M. Ahmed, B. Abdulrazak, F.G. Blanchet, H. Aloulou, M. Mokhtari, Long gaps                         Timba: Time series imputation with bi-directional mamba blocks and diﬀusion mod-
+     missing iot sensors time series data imputation: a bayesian gaussian approach, IEEE                  els, (2024). arXiv preprint arXiv:2410.05916
+     Access 10 (2022) 116107–116119.                                                                 [26] Y. Song, P. Dhariwal, Improved techniques for training consistency models, in:
+ [3] X. Wu, S. Mattingly, S. Mirjafari, C. Huang, N.V. Chawla, Personalized imputation                    The Twelfth International Conference on Learning Representations, 2024. https://
+     on wearable-sensory time series via knowledge transfer, in: Proceedings of the 29th                  openreview.net/forum?id=WNzy9bRDvG.
+     ACM International Conference on Information & Knowledge Management, 2020, pp.                   [27] Z. Geng, A. Pokle, W. Luo, J. Lin, J.Z. Kolter, Consistency models made easy, arXiv
+     1625–1634.                                                                                           preprint arXiv:2406.14548 (2024).
+ [4] M. Moor, M. Horn, C. Bock, K. Borgwardt, B. Rieck, Path imputation strategies for               [28] C. Lu, Y. Song, Simplifying, stabilizing and scaling continuous-time consistency
+     signature models, in: ICML Workshop on the Art of Learning with Missing Values                       models, (2024). arXiv preprint arXiv:2410.11081
+     (Artemiss), 2020.                                                                               [29] S. Luo, Y. Tan, L. Huang, J. Li, H. Zhao, Latent consistency models: synthesizing high-
+ [5] W. Cao, D. Wang, J. Li, H. Zhou, L. Li, Y. Li, Brits: bidirectional recurrent imputation             resolution images with few-step inference, (2023). arXiv preprint arXiv:2310.04378
+     for time series, Adv. Neural Inf. Process. Syst. 31 (2018). https://papers.nips.cc/pa-          [30] R. Rombach, A. Blattmann, D. Lorenz, P. Esser, B. Ommer, High-resolution image
+     per_ﬁles/paper/2018/hash/734e6bfcd358e25ac1db0a4241b95651-Abstract.html                              synthesis with latent diﬀusion models, in: Proceedings of the IEEE/CVF Conference
+ [6] A. Cini, I. Marisca, C. Alippi, Filling the g_ap_s: multivariate time series imputation              on Computer Vision and Pattern Recognition, 2022, pp. 10684–10695.
+     by graph neural networks, in: International Conference on Learning Representations,             [31] T. Karras, M. Aittala, T. Aila, S. Laine, Elucidating the design space of diﬀusion-
+     2022. https://openreview.net/forum?id=kOu3-S3wJ7.                                                    based generative models, Adv. Neural Inf. Process. Syst. 35 (2022) 26565–
+ [7] J. Ho, A. Jain, P. Abbeel, Denoising diﬀusion probabilistic models, Adv. Neural Inf.                 26577.
+     Process. Syst. 33 (2020) 6840–6851.                                                             [32] Y. Song, J. Sohl-Dickstein, D.P. Kingma, A. Kumar, S. Ermon, B. Poole, Score-based
+ [8] H. Chen, M. Lin, J. Liu, H. Yang, C. Zhang, Z. Xu, Nt-dptc: a non-negative temporal                  generative modeling through stochastic diﬀerential equations, in: International
+     dimension preserved tensor completion model for missing traﬃc data imputation,                       Conference on Learning Representations, 2021. https://openreview.net/forum?id=
+     Inf. Sci. 653 (2024) 119797. https://www.sciencedirect.com/science/article/pii/                      PxTIG12RRHS.
+     S0020025523013828. https://doi.org/https://doi.org/10.1016/j.ins.2023.119797                    [33] P. Charbonnier, L. Blanc-Féraud, G. Aubert, M. Barlaud, Deterministic edge-
+ [9] X. Xu, M. Lin, X. Luo, Z. Xu, Hrst-lr: a hessian regularization spatio-temporal low                  preserving regularization in computed imaging, IEEE Trans. Image Process. 6(2)
+     rank algorithm for traﬃc data imputation, IEEE Trans. Intell. Transp. Syst. 24(10)                   (1997) 298–311.
+     (2023) 11001–11017.                                                                             [34] A. Defazio, X.A. Yang, A. Khaled, K. Mishchenko, H. Mehta, A. Cutkosky, The road
+[10] J.E. Sanchez-Lopez, J. Solís-García, J.C. Riquelme, Semi-real-time decision tree en-                 less scheduled, in: The Thirty-Eighth Annual Conference on Neural Information
+     semble algorithms for very short-term solar irradiance forecasting, Int. J. Electr.                  Processing Systems, 2024. https://openreview.net/forum?id=0XeNkkENuI.
+     Power Energy Syst. 158 (2024) 109947.                                                           [35] O. Ronneberger, P. Fischer, T. Brox, U-net: convolutional networks for biomed-
+[11] Y. Song, P. Dhariwal, M. Chen, I. Sutskever, Consistency models, in: A. Krause,                      ical image segmentation, in: Medical Image Computing and Computer-Assisted
+     E. Brunskill, K. Cho, B. Engelhardt, S. Sabato, J. Scarlett (Eds.), Proceedings of the               Intervention–MICCAI 2015: 18th International Conference, Munich, Germany, Oc-
+     40th International Conference on Machine Learning, volume 202 of Proceedings of                      tober 5–9, 2015, Proceedings, Part III 18, Springer, 2015, pp. 234–241.
+     Machine Learning Research, PMLR, 2023, pp. 32211–32252. https://proceedings.mlr.                [36] Z. Wu, S. Pan, G. Long, J. Jiang, C. Zhang, Graph wavenet for deep spatial-temporal
+     press/v202/song23a.html.                                                                             graph modeling, (2019). arXiv preprint arXiv:1906.00121
+
+
+                                                                                                13
+J. Solís-García et al.                                                                                                                        Knowledge-Based Systems 327 (2025) 114117
+
+
+[37] J. Gao, B. Ribeiro, On the equivalence between temporal and static equivariant              [46] H.-F. Yu, N. Rao, I.S. Dhillon, Temporal regularized matrix factorization for high-
+     graph representations, in: International Conference on Machine Learning, PMLR,                   dimensional time series prediction, Adv. Neural Inf. Process. Syst. 29 (2016).
+     2022, pp. 7052–7076.                                                                        [47] X. Chen, Z. He, Y. Chen, Y. Lu, J. Wang, Missing traﬃc data imputation and pattern
+[38] X. Yi, Y. Zheng, J. Zhang, T. Li, St-mvl: ﬁlling missing values in geo-sensory time              discovery with a bayesian augmented tensor factorization model, Transp. Res. Part
+     series data, in: Proceedings of the 25th International Joint Conference on Artiﬁcial             C 104 (2019) 66–77.
+     Intelligence, 2016.                                                                         [48] A.W. Mulyadi, E. Jun, H.-I. Suk, Uncertainty-aware variational-recurrent imputation
+[39] Y. Li, R. Yu, C. Shahabi, Y. Liu, Diﬀusion convolutional recurrent Neural Network:               network for clinical time series, IEEE Trans. Cybern. 52(9) (2021) 9684–9694.
+     data-driven traﬃc forecasting, in: International Conference on Learning Represen-           [49] L. Liu, H. Jiang, P. He, W. Chen, X. Liu, J. Gao, J. Han, On the variance of the
+     tations, 2018. https://openreview.net/forum?id=SJiHXGWAZ.                                        adaptive learning rate and beyond, (2019). arXiv preprint arXiv:1908.03265
+[40] Z. Wu, S. Pan, G. Long, J. Jiang, C. Zhang, Graph wavenet for deep spatial-temporal         [50] G. Van Rossum, F.L. Drake, Python 3 Reference Manual, CreateSpace, Scotts Valley,
+     graph modeling, in: Proceedings of the Twenty-Eighth International Joint Confer-                 CA, 2009.
+     ence on Artiﬁcial Intelligence, IJCAI-19, International Joint Conferences on Arti-          [51] A. Paszke, S. Gross, S. Chintala, G. Chanan, E. Yang, Z. DeVito, Z. Lin, A. Desmaison,
+     ﬁcial Intelligence Organization, 2019, pp. 1907–1913. https://doi.org/10.24963/                  L. Antiga, A. Lerer, Automatic diﬀerentiation in pytorch, in: NIPS-W, 2017.
+     ijcai.2019/264                                                                              [52] W. Falcon, The PyTorch Lightning team, PyTorch Lightning, 2019, (????). https:
+[41] M.A. Reyna, C. Josef, S. Seyedi, R. Jeter, S.P. Shashikumar, M.B. Westover,                      //github.com/Lightning-AI/lightning. https://doi.org/10.5281/zenodo.3828935
+     A. Sharma, S. Nemati, G.D. Cliﬀord, Early Prediction of sepsis from clinical data:          [53] C.R. Harris, K.J. Millman, S.J. van der Walt, R. Gommers, P. Virtanen, D. Cour-
+     the physionet/computing in cardiology challenge 2019, in: 2019 Computing in Car-                 napeau, E. Wieser, J. Taylor, S. Berg, N.J. Smith, R. Kern, M. Picus, S. Hoyer,
+     diology (CinC), IEEE, 2019, pp. Page–1.                                                          M.H. van Kerkwijk, M. Brett, A. Haldane, J.F. del Río, M. Wiebe, P. Peterson,
+[42] H. Zhou, S. Zhang, J. Peng, S. Zhang, J. Li, H. Xiong, W. Zhang, Informer: be-                   P. Gérard-Marchant, K. Sheppard, T. Reddy, W. Weckesser, H. Abbasi, C. Gohlke,
+     yond eﬃcient transformer for long sequence time-series forecasting, in: The Thirty-              T.E. Oliphant, Array programming with numpy, Nature 585(7825) (2020) 357–362.
+     Fifth AAAI Conference on Artiﬁcial Intelligence, AAAI 2021, Virtual Conference,                  https://doi.org/10.1038/s41586-020-2649-2
+     volume 35, AAAI Press, 2021, pp. 11106–11115.                                               [54] T.p.d. team, pandas-dev/pandas: 1.4.4, 2020, (????). https://doi.org/10.5281/
+[43] S. Guo, Y. Lin, H. Wan, X. Li, G. Cong, Learning dynamics and heterogeneity of                   zenodo.3509134
+     spatial-temporal graph data for traﬃc forecasting, IEEE Trans. Knowl. Data Eng.             [55] W. McKinney, Data structures for statistical computing in python, in: S. van der
+     34(11) (2021) 5415–5428.                                                                         Walt, J. Millman (Eds.), Proceedings of the 9th Python in Science Conference, 2010,
+[44] A. Cini, I. Marisca, Torch Spatiotemporal, 2022. https://github.com/                             pp. 56–61. https://doi.org/10.25080/Majora-92bf1922-00a
+     TorchSpatiotemporal/tsl.                                                                    [56] O. Yadan, Hydra - a framework for elegantly conﬁguring complex applications,
+[45] I.R. White, P. Royston, A.M. Wood, Multiple imputation using chained equations:                  2019, (Github). https://github.com/facebookresearch/hydra.
+     issues and guidance for practice, Stat. Med. 30(4) (2011) 377–399.                          [57] D. Merkel, Docker: lightweight linux containers for consistent development and
+                                                                                                      deployment, Linux J. 2014(239) (2014) 2.
+
+
+
+
+                                                                                            14
+

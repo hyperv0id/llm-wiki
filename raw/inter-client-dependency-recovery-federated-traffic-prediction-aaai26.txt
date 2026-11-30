@@ -1,0 +1,697 @@
+                                    The Fortieth AAAI Conference on Artificial Intelligence (AAAI-26)
+
+
+
+
+           Inter-Client Dependency Recovery with Hidden Global Components
+                            for Federated Traffic Prediction
+                 Hang Zhou1 , Wentao Yu1 , Yang Wei1 , Guangyu Li1 , Sha Xu2 * , Chen Gong3 *
+             1
+            School of Computer Science and Engineering, Nanjing University of Science and Technology, China
+                        2
+                          School of Integrated Circuits, Guangdong University of Technology, China
+                   3
+                     School of Automation and Intelligent Sensing, Shanghai Jiao Tong University, China
+        {hangzhou, wentao.yu, csywei, guangyu.li2017}@njust.edu.cn, sally.xu@gdut.edu.cn, chen.gong@sjtu.edu.cn
+
+
+                           Abstract                                        is crucial for urban management, as it facilitates traffic con-
+                                                                           trol (Guo et al. 2019), alleviates congestion (Wu et al. 2022),
+  Traffic prediction plays an important role in urban manage-              and supports intelligent routing (Huang et al. 2022).
+  ment. However, existing methods rely on centralized traf-
+  fic data, which may raise privacy concerns. Federated traf-                 Extensive deep learning-based approaches have been pro-
+  fic prediction offers a promising solution for clients (e.g.,            posed for traffic prediction. These approaches typically em-
+  traffic management administrations) in different regions to              ploy time series models to capture temporal patterns in traf-
+  collaboratively train models in a distributed manner with-               fic flow and leverage Graph Neural Networks (GNNs) to
+  out exposing private data. Nonetheless, data isolation in-               model spatial patterns within traffic networks (Yu, Yin, and
+  herently breaks the correlations between nodes (i.e., traffic            Zhu 2018; Geng et al. 2019; Liang et al. 2024). However,
+  sensors collecting data) from different regions, which leads             these methods require uploading traffic data from differ-
+  to the missing inter-client dependency. Consequently, cur-               ent regions to a central server for model training. In prac-
+  rent works either fail to capture the missing inter-client de-           tice, traffic data are often owned by different region-specific
+  pendency or compromise data privacy to recover the inter-
+                                                                           traffic administration departments and may contain sensi-
+  client dependency. To address this issue, we propose a novel
+  Federated method which recovers the inter-client dependency              tive information, such as travel trajectories and vehicle loca-
+  with HIdden global componeNTs (FedHINT). We find that                    tions (Li et al. 2018). Due to access restrictions and privacy
+  the traffic data from different local regions actually contain           issues, sharing data from different regions may be prohib-
+  hidden global components that reflect cross-regional traffic             ited, which significantly limits the practical applications of
+  changes. Therefore, our FedHINT aims to extract hidden                   centralized methods.
+  global components from each client to generate proxy nodes                  Federated Learning (FL) offers a promising solution to
+  that represent global information, which are then utilized to            train models with decentralized data (McMahan et al. 2017).
+  recover the inter-client dependency. To be specific, we em-
+  ploy an attention module, which is guided by the shared
+                                                                           In this paradigm, each client independently trains a local
+  global queries to capture hidden global components from lo-              model based on its private dataset and uploads the model
+  cal traffic data, to generate proxy nodes. Subsequently, our             parameters to a central server for federated aggregation (Yue
+  FedHINT adaptively learns the correlations between proxy                 et al. 2024; Meng et al. 2024; Huang et al. 2025; Yu et al.
+  nodes and local nodes through a global encoder. During this              2025b; Fu et al. 2025b). In federated traffic prediction, each
+  process, the global information in proxy nodes compensate                region can be viewed as a subgraph of the global traffic net-
+  for the loss of information from cross-regional nodes, which             work. Clients (i.e., traffic administration departments of dif-
+  thereby recovers the missing inter-client dependency. Inten-             ferent regions in our problem) train prediction models with
+  sive experiments on multiple datasets demonstrate that our               data collected by local traffic sensors (i.e., nodes within each
+  FedHINT significantly outperforms the state-of-the-art meth-             subgraph) and upload model parameters to a central server
+  ods, with an average decrease of 3.73 and 4.81 on MAE and
+  RMSE, respectively.
+                                                                           for collaborative learning. So far, various studies have em-
+                                                                           ployed the FL paradigm for traffic prediction to protect data
+                                                                           privacy (Zhang et al. 2021a; Wang et al. 2022; Liu et al.
+Code — https://github.com/lichuan210/FedHINT                               2023). Distinct from images or texts, where data are iso-
+                                                                           lated and independent, traffic data are collected by traffic
+                                                                           sensors within road networks (Zhang et al. 2021b). These
+                       Introduction                                        correlations among sensors within the road network carry
+Traffic prediction aims to forecast future traffic conditions              crucial information for changes in traffic volume. For ex-
+by capturing spatial-temporal patterns from historical traffic             ample, correlations between regions reflect the number of
+data (Liu, Zhang, and Liu 2023). Accurate traffic prediction               vehicles traveling from one area to another. However, due to
+                                                                           data access constraints, previous federated traffic prediction
+    * Corresponding authors.                                               methods only capture the correlations within local traffic
+Copyright © 2026, Association for the Advancement of Artificial            networks and may fail to model inter-client dependency (i.e.,
+Intelligence (www.aaai.org). All rights reserved.                          missing correlations among cross-regional nodes), which re-
+
+
+                                                                   28946
+sults in suboptimal performance.                                            • We propose an attention module to extract hidden
+   To recover the missing inter-client dependency, several                    global components effectively. Furthermore, we employ
+methods propose to upload node features extracted by local                    a global encoder to compensate for the loss of informa-
+models and learn complete correlations among traffic sen-                     tion from cross-regional nodes, which thereby recovers
+sors on server side (Meng, Rambhatla, and Liu 2021; Yang                      the missing inter-client dependency.
+et al. 2024). Although these approaches model the missing                   • Intensive experimental results demonstrate the effective-
+dependency, they require transmitting not only model pa-                      ness of the proposed FedHINT, where our method out-
+rameters but also the data features of clients to server. There-              performs existing works with an average decrease of 3.73
+fore, these additional requirements inevitably increase com-                  and 4.81 on MAE and RMSE, respectively.
+munication overhead and significantly raise the risk of pri-
+vacy leakage. In practice, traffic data from each region con-                                    Related Work
+tain temporal characteristics that are highly correlated with
+                                                                           In this section, we review the relevant works, including con-
+global traffic changes (Zhou et al. 2025). For example, the
+                                                                           ventional traffic prediction and federated traffic prediction.
+morning and evening commuting peaks in one region often
+occur simultaneously with those in other regions. Such char-               Conventional Traffic Prediction
+acteristics reflect cross-regional traffic changes and can be
+regarded as hidden global components within each region.                   Many deep learning methods perform traffic prediction by
+This insight motivates us to explore hidden global compo-                  modeling both temporal patterns in traffic flow and spatial
+nents within each client to recover the missing inter-client               patterns within traffic networks. Models such as Recurrent
+dependency, without exposing data features.                                Neural Network (RNN) (Shi et al. 2015), Temporal Convo-
+                                                                           lutional Network (TCN) (Sutskever, Vinyals, and Le 2014),
+   Therefore, in this paper, we propose a novel Federated
+                                                                           and Transformer (Jiang et al. 2023a) have been widely em-
+method that recovers inter-client dependency with HIdden
+                                                                           ployed due to their ability to capture dynamic temporal pat-
+global componeNTs (FedHINT). Our goal is to extract hid-
+                                                                           terns in time series. In addition, some studies have explored
+den global components from local data to generate proxy
+                                                                           temporal information from a frequency-domain perspective.
+nodes locally that represent global information, which are
+                                                                           For instance, FEDFormer (Zhou et al. 2022) employs the
+then utilized to recover the inter-client dependency. Specif-
+                                                                           attention mechanism in the frequency domain to capture im-
+ically, we first introduce an attention module equipped
+                                                                           portant patterns in time series. Furthermore, TimesNet (Wu
+with precisely designed time-shifted filters to extract tem-
+                                                                           et al. 2023) leverages frequency information to explore
+poral characteristics from local traffic data. By leveraging
+                                                                           the multi-periodicity of time series. Meanwhile, prevailing
+these temporal characteristics, the attention module employs
+                                                                           methods employ GNNs, such as Graph Convolutional Net-
+shared global queries to identify hidden global components
+                                                                           work (GCN) (Huang et al. 2021) and Graph Attention Net-
+within local traffic data. These extracted hidden global com-
+                                                                           work (GAT) (Zheng et al. 2020), to capture spatial patterns.
+ponents are then integrated to generate proxy nodes, which
+                                                                           To model dynamic spatial patterns, Graph WaveNet (Wu
+serve as representatives of global information. Subsequently,
+                                                                           et al. 2019) and AGCRN (Bai et al. 2020) adaptively con-
+our FedHINT leverages the global information in proxy
+                                                                           struct adjacency matrices instead of relying on predefined
+nodes to recover inter-client dependency by learning the cor-
+                                                                           graphs. Additionally, MegaCRN (Jiang et al. 2023b) intro-
+relations between proxy nodes and local nodes. Consider-
+                                                                           duces a meta-graph constructed via a hyper-network. How-
+ing that the global information in proxy nodes may conflict
+                                                                           ever, most existing works still rely on the centralized training
+with region-specific information, we learn different types
+                                                                           paradigm. In practice, traffic data from different regions are
+of correlations between nodes with two independent en-
+                                                                           not allowed to distribute due to privacy issues, which hinders
+coders, namely global encoder and local encoder. Global en-
+                                                                           the practical application of these methods.
+coder adaptively learns the correlations between local and
+proxy nodes, where the global information in proxy nodes
+                                                                           Federated Traffic Prediction
+compensate for the loss of information from cross-regional
+nodes so as to recover inter-client dependency. Meanwhile,                 Due to the advantages of privacy protection, various FL
+local encoder focuses on mining correlations within local                  methods have been developed for traffic prediction in a dis-
+nodes. Finally, the model parameters for extracting hidden                 tributed manner. For example, FedGRU (Liu et al. 2020) em-
+global components and recovering inter-client dependency                   ploys a clustering-based approach to aggregate local Gated
+are shared across clients to enhance the capability of the                 Recurrent Units (GRU) for traffic forecasting. In addition,
+model to leverage global information. Thanks to effectively                CTFL (Zhang et al. 2022) employs a divide-and-conquer
+extracting and leveraging hidden global components, our                    strategy to reduce the communication overhead of feder-
+method can successfully recover missing inter-client depen-                ated traffic prediction. To address the heterogeneity of traffic
+dency and improve prediction performance. The contribu-                    data, FedTPS (Zhou et al. 2024) proposes sharing common
+tions of this paper are summarized as follows:                             traffic patterns while maintaining region-specific character-
+                                                                           istics in a personalized FL manner. However, these meth-
+ • To recover inter-client dependency without compromis-                   ods fail to model inter-client dependency, as the data from
+   ing data privacy, we propose a novel federated traffic pre-             other clients cannot be accessed. To tackle this issue, CN-
+   diction method that leverages hidden global components                  FGNN (Meng, Rambhatla, and Liu 2021) leverages a pre-
+   within each client to recover the missing dependency.                   defined graph on server to learn dependency across clients.
+
+
+                                                                   28947
+Analogously, FedGTP (Yang et al. 2024) adaptively learns                   Discrete Fourier Transform
+inter-client dependency utilizing intermediate features ag-                The DFT plays a crucial role in digital signal processing and
+gregated on server. Nevertheless, except for model parame-                 has been widely adopted to reveal temporal characteristics in
+ters, these methods require uploading intermediate data fea-               time series (Yi et al. 2024; Piao et al. 2024). Given an input
+tures, which introduces additional burdens on server and po-               sequence z = [z1 , z2 , · · · , zT ]⊤ ∈ RT , the DFT converts it
+tential privacy risks. In addition, FedGCN (Hu et al. 2024)                into frequency-domain signal z′ = [z1′ , z2′ , · · · , zT′ ]⊤ ∈ CT
+attempts to estimate the missing nodes for each client. How-               as
+ever, it is difficult to accurately infer node information from                            XT
+                                                                                                       2πi
+other clients due to the non-Independent and Identically Dis-                        zk′ =      zt e− T tk , k = 1, · · · , T.             (3)
+tributed (non-IID) nature of data (Fu et al. 2025a; Yu et al.                               t=1
+2025a). Different from prior methods, our FedHINT lever-                   Here i is the imaginary unit and zk′ represents the spectral
+ages hidden global components within each client to recover                component of the sequence z at the frequency ωk = 2πk   T .
+the missing inter-client dependency without exposing data                  The Inverse DFT (IDFT) can be represented as
+features.
+                                                                                                           T
+                                                                                                         1 X ′ 2πi tk
+                                                                                                  zt =      zk e T ,                      (4)
+       Problem Definition and Preliminary                                                                T
+                                                                                                          k=1
+
+In this section, we formally define the setting for the in-                which reconstructs the time series data from the spectral
+vestigated problem of federated traffic prediction and intro-              components zk′ .
+duce the Discrete Fourier Transform (DFT) employed in our
+method.                                                                                             Methodology
+                                                                           This section details our proposed FedHINT, the framework
+Problem Definition                                                         of which is illustrated in Fig. 1. In the following, the criti-
+                                                                           cal steps will be presented by introducing the extraction of
+In federated traffic prediction, the global traffic network can            hidden global components, explaining the recovery of inter-
+be defined as a graph G = ⟨V, E⟩, where V denotes the set                  client dependency, and describing the process of federated
+of nodes and E denotes the set of edges. Each node corre-                  aggregation.
+sponds to a sensor that records traffic data, and each edge de-
+picts the relation between nodes, which can be represented                 Extraction of Hidden Global Components
+by an adjacency matrix A ∈ R|V|×|V| . The notation | · |                   In federated traffic prediction, since clients cannot access
+denotes the cardinality of a set. For given M clients pos-                 cross-regional nodes that are correlated with local nodes,
+sessing traffic data from M different regions, the m-th (m                 we propose to extract hidden global components from lo-
+takes a value from {1, 2, · · · , M }) client maintains a local            cal data to generate proxy nodes that represent global infor-
+subgraph Gm = ⟨Vm , Em ⟩ and its corresponding dataset                     mation as substitutes for the missing cross-regional nodes.
+Dm = {xt }Tt=1 , where xt ∈ R|Vm | represents the observed                 To achieve this goal, we employ an attention module, which
+traffic data of local traffic network Gm at time stamp t, and T            is guided by shared global queries Q ∈ RN ×datt to cap-
+refers to the total length of recorded time series. Each client            ture hidden global components from local traffic data, where
+trains a local model fWm with learnable parameters Wm                      N denotes the number of queries and datt is the dimen-
+to predict traffic conditions for future T2 stamps based on                sion of attention space. Given historical traffic data Xt =
+historical T1 stamps, which can be represented as                          [xt−T1 +1 , xt−T1 +2 , · · · , xt ] ∈ R|Vm |×T1 over the past T1
+                              fW                                           stamps up to time t, the keys Kt ∈ R|Vm |×datt and values
+         xt−T1 +1 , · · · , xt −−−m
+                                  → xt+1 , · · · , xt+T2 .   (1)           Vt ∈ R|Vm |×datt can be obtained as
+In federated traffic prediction, the server aggregates the lo-                            Kt = X t W K ,        Vt = Xt WV ,              (5)
+cally trained model parameters from each client and redis-                 where WK ∈ RT1 ×datt and WV ∈ RT1 ×datt are learnable
+tributes the aggregated parameters to the clients for subse-               parameters.
+quent training. This iterative process allows for collaborative               To effectively identify hidden global components from lo-
+learning across clients, where optimal model parameters are                cal data, we propose to extract the temporal characteristics
+obtained via the objective below:                                          for keys and values from a frequency-domain perspective
+                         M
+                                                                           before applying the attention operation. Considering that
+                         X |Vm |                                           temporal characteristics vary across different time segments,
+              argmin                  L (Wm , Dm ) ,         (2)
+            W1 ,··· ,WM m=1     |V|                                        we design the time-shifted filters Wfil ∈ CL×datt , where L
+                                                                           is the number of learnable frequency filters. Taking the keys
+where L(·, ·) represents the loss function. Note that all the              Kt as an example, the filter process can be denoted as
+mathematical notations related to the m-th client should be                                                     j
+                                                                                   K̃t = F −1 (F(Kt ) ⊙ Expand(Wfil , |Vm |)),            (6)
+accompanied by the subscript m. However, for simplicity,
+                                                                                    j             datt
+we omit the subscript m in the following if no confusion is                where      ∈ C
+                                                                                   Wfil       represents the j-th row of Wfil ,
+incurred.                                                                  the index j is computed as t mod L. In Eq. (6),
+
+
+                                                                   28948
+                                      Private parameters 𝐖p               Shared parameters 𝐖s
+
+                                      Local nodes                         Proxy nodes
+                                      Correlations within                 Correlations between
+   Predicted traffic data             local traffic network               proxy nodes and local nodes                                          s , ⋯ , 𝐖s → 𝐖
+                                                                                                                                     𝐖1s, ⋯ , 𝐖𝑚        𝑀
+                                                                                                                                                            ഥs
+
+          Predictor                                                                                                                           Server
+
+
+                                                                                                                        𝐖1s    ഥs
+                                                                                                                               𝐖             s
+                                                                                                                                            𝐖𝑚     ഥs
+                                                                                                                                                   𝐖             𝐖𝑀s   ഥs
+                                                                                                                                                                       𝐖
+                                                                                 Linear
+                                                                                                                          p                   p                    p    s
+                                                                                                                        𝐖1     𝐖1s          𝐖𝑚       s
+                                                                                                                                                    𝐖𝑚           𝐖𝑀    𝐖𝑀
+                                                                    Scaled Dot-Product Attention
+            Local                    Global                     𝐐                𝐊             𝐕                                      ⋯                    ⋯
+           Encoder                  Encoder
+                                                                               Time-Shifted Time-Shifted                 Client 1             Client 𝑚            Client 𝑀
+                                                                                  Filter       Filter
+
+                                                                                 Linear        Linear
+
+
+                                                              Global queries
+                               Hidden Global
+                            Components Extractor
+  Historical traffic data
+
+                                     (a) The local training phase                                                         (b) The federated aggregation phase
+
+Figure 1: The framework of our proposed FedHINT. (a) In the training phase within each client, an attention module guided by
+global queries is employed to extract hidden global components from local traffic data and generate proxy nodes with global
+information. Subsequently, the model employs two independent encoders to learn different types of correlations between nodes,
+where global encoder recovers inter-client dependency by learning the correlations between proxy and local nodes. Finally, the
+predictor produces the predictions by leveraging the outputs from both encoders. (b) In the aggregation phase, clients from
+different regions upload shared parameters for aggregation to enhance the capability to leverage global information.
+
+Value
+                                        𝐿 Learnable frequency filters                              sented as
+                                                                                                                                  QK̃⊤
+                                                                                                                   Pt = softmax( √ t )Ṽt ,               (7)
+                                                                                                                                    datt
+                                                                  𝑗 = 𝑡 mod 𝐿
+
+        𝑡−𝑇1 +1   𝑡          Time             𝑗
+                                                                                                   where Pt ∈ RN ×datt is the output of the attention module.
+                                                                                                   Finally, the proxy nodes are projected to the time domain
+                                                                                                   through a linear transformation, which can be represented
+                            DFT                     ⨀ IDFT                                         as
+   Data in time domain        Data in frequency domain          Temporal characteristics
+                                                                                                                        Xproxy
+                                                                                                                          t    = Pt W p ,                 (8)
+                                                                                                   where Wp ∈ Rdatt ×T1 is the learnable weight matrix. By
+Figure 2: Illustration of time-shifted filters. The input data                                     vertically concatenating local nodes Xt and proxy nodes
+are first transformed into the frequency domain via DFT. The                                       Xproxy
+                                                                                                      t      ∈ RN ×T1 , we obtain the traffic data for all
+corresponding filter is then selected based on the time seg-                                       nodes, denoted as Xall         all      all                all
+                                                                                                                          t = [xt−T1 +1 , xt−T1 +2 , · · · , xt ] ∈
+ment of the data to extract temporal characteristics.                                              R (|Vm |+N )×T1
+                                                                                                                   . Furthermore, to enhance the diversity of ex-
+                                                                                                   tracted hidden global components, we introduce a regu-
+                                                                                                   larization loss to enforce orthogonality among the global
+               j                                            j
+Expand(Wfil      , |Vm |) extends the dimension of Wfil        to                                  queries, which can be defined as
+   |Vm |×datt
+C             and ⊙ represents the Hadamard product. The op-                                                                       N X  N
+erations F and F −1 denote DFT and IDFT along the di-                                                                       1     X
+                                                                                                               Ldiv =                      |q⊤ qj |,                         (9)
+mension of each row, respectively. The process of the time-                                                             N (N − 1) i=1 j=i+1 i
+shifted filters is shown in Fig. 2. In this way, the time-shifted
+filters can effectively capture temporal characteristics by se-                                    where qi ∈ Rdatt is the i-th query of global queries Q.
+lecting distinct filters for different time segments. Similarly,
+we can extract the temporal characteristics for values Vt                                          Recovery of Inter-Client Dependency
+and obtain Ṽt through the time-shifted filters. By leveraging                                     Based on the generated proxy nodes, our FedHINT is de-
+these temporal characteristics, global queries guide the at-                                       signed to learn the correlations between proxy nodes and
+tention module to focus on hidden global components within                                         local nodes. During this process, the global information in
+the temporal characteristics and integrate them to generate                                        proxy nodes compensate for the loss of information from
+proxy nodes with global information, which can be repre-                                           cross-regional nodes and recover inter-client dependency.
+
+
+                                                                                           28949
+Here, we adopt AGCRN (Bai et al. 2020) as the backbone                      where Wo ∈ R2h×T2 is a learnable weight matrix. By se-
+of our spatial-temporal encoders, where the adaptive adja-                  lecting the first |Vm | rows of X̂all
+                                                                                                              t , we obtain the prediction
+cency matrix is employed to learn the correlations between                  for the local traffic nodes X̂t = [x̂t+1 , x̂t+2 , · · · , x̂t+T2 ] ∈
+nodes. The adaptive adjacency matrix is defined as
+                                                                            R|Vm |×T2 . By following previous work (Bai et al. 2020), we
+                      Ã = I + σ(EE⊤ ),                     (10)            adopt ℓ1 loss function to optimize the training process. As a
+              (|Vm |+N )×(|Vm |+N )                                         result, the final optimization objective of our method is rep-
+where I ∈ R                       is the identity matrix and                resented as
+σ (·) represents the activation function. In Eq. (10), E ∈                                           T
+R(|Vm |+N )×e is the learnable embedding matrix, where e                                      L=
+                                                                                                   X
+                                                                                                       |x̂t − xt | + λLdiv ,                (14)
+denotes the embedding dimension of each node. The pro-
+                                                                                                    t=1
+cess of AGCRN can be formulated as
+                                                                            where λ is a non-negative hyperparameter assigned to Ldiv .
+        Ut = σ(Ã[xall
+                     t ||Ht−1 ]EWU + EBU ),
+
+        Rt = σ(Ã[xall
+                   t ||Ht−1 ]EWR + EBR ),
+                                                                            Federated Aggregation
+                                                            (11)            Our FedHINT aims to share the parameters for extracting
+   Ct = tanh(Ã[xall
+                 t ||Rt ⊙ Ht−1 ]EWC + EBC ),                                hidden global components and recovering inter-client de-
+        Ht = Ut ⊙ Ht−1 + (1 − Ut ) ⊙ Ct ,                                   pendency, which enhances the capability of the model to
+where Ht ∈ R(|Vm |+N )×h is the output h-dimensional                        leverage global information. However, due to the non-IID
+hidden state at time stamp t and Ut , Rt , and Ct repre-                    nature of traffic data across different regions, directly shar-
+sent the update gate, reset gate, and candidate state, re-                  ing all parameters may lead to suboptimal performance. To
+spectively. In Eq. (11), [xall                                              address this issue, our approach performs model aggregation
+                              t ||·] denotes the column-wise
+                                                                            in a personalized manner, where parameters correspond-
+concatenation, where xallt   is first reshaped to R(|Vm |+N )×1
+                                                                            ing to global information are shared across clients, while
+before concatenation. In addition, WU ∈ Re×(1+h)×h ,                        parameters associated with region-specific information are
+WR ∈ Re×(1+h)×h , WC ∈ Re×(1+h)×h , BU ∈ Re×h ,                             retained locally. The aggregation process is illustrated in
+BR ∈ Re×h , and BC ∈ Re×h are learnable parameters. The                     Fig. 1(b), where each client trains a local model based on
+encoder processes the input data Xall   t sequentially and pro-             the traffic data collected from its respective region. For the
+duces the hidden state Ht = Encoder(Xall      t , Ã) at the last           m-th client, the model parameters can be divided into two
+stamp.                                                                      parts, namely shared parameters Wm      s
+                                                                                                                      (i.e., the parameters of
+   For the correlations between nodes captured in Eq. (11),                 hidden global components extractor and global encoder) and
+each node interacts with all other nodes, including both                    private parameters Wm  p
+                                                                                                      (i.e., the parameters of local encoder
+local and proxy nodes. However, global information con-                     and predictor). The former aims to extract hidden global
+veyed by correlations between proxy and local nodes may                     components and recover inter-client dependency, while the
+conflict with region-specific information within the lo-                    latter focuses on capturing correlations within the local road
+cal road network. How to further convey global informa-                     network and forecasting local traffic conditions. After local
+tion apart from region-specific information remains a chal-                 training on each client, the shared parameters are uploaded
+lenge for the single encoder. Therefore, we propose to                      to the server for aggregation, which can be formulated as
+learn different types of correlations with two independent                                                M
+encoders, namely global encoder and local encoder. For                                              s     X |Vm |      s
+                                                                                                W ←                   Wm .                  (15)
+global encoder, we define a global mask matrix Mglobal ∈                                                        |V|
+                                                                                                          m=1
+{0, 1}(|Vm |+N )×(|Vm |+N ) , where the (i, j)-th element in                                                      s
+Mglobal represents the mask for correlation between the i-                  The aggregated parameters W are then distributed to
+th and the j-th nodes. The mask values for the correlations                 clients for the next round of local training. Through itera-
+between local nodes and proxy nodes are set to 1 and 0                      tive training and aggregation, this personalized aggregation
+otherwise. Similarly, for local encoder, a local mask matrix                strategy enables clients to generate proxy nodes based on
+Mlocal is defined by setting the mask value for the corre-                  the extracted hidden global components and leverage global
+lation to 1 if both nodes are local nodes and 0 otherwise.                  information in proxy nodes to recover the missing inter-
+In this way, global encoder and local encoder focus on two                  client dependency. Meanwhile, the private parameters pre-
+different types of correlations, which mitigate conflicts be-               serve region-specific characteristics and mitigate the impact
+tween global and region-specific information. The processes                 of data heterogeneity.
+of two encoders can be formulated as
+    Hglobal = Encoderglobal (Xall        global                                                      Experiments
+     t                        t , Ã ⊙ M        ),
+                                                            (12)            To demonstrate the effectiveness of our proposed FedHINT,
+      Hlocal
+       t     = Encoderlocal (Xall
+                              t , Ã ⊙ M
+                                         local
+                                               ).                           in this section, we perform a series of experiments on four
+Finally, we concatenate Hglobal    with Hlocal and feed them                real-world highway traffic datasets in FL scenarios.
+                             t            t
+into a linear predictor to obtain the prediction for all nodes
+          (|Vm |+N )×T2                                                     Experimental Setup
+X̂all
+  t ∈R                  , which can be denoted as
+                                                                            Datasets and training details We evaluate the proposed
+                        global
+                X̂all
+                  t = [Ht      ||Hlocal
+                                  t     ]Wo ,               (13)            FedHINT on four popular datasets, including PEMS03,
+
+
+                                                                    28950
+                                                                                                             PEMS03                 PEMS04              PEMS07              PEMS08
+                                                 Method
+                                                                                                        MAE       RMSE          MAE       RMSE      MAE       RMSE       MAE      RMSE
+                    FedGRU (Liu et al. 2020)                                                            20.85      32.39        26.38     40.75     29.28      44.55     21.58     33.59
+              CNFGNN (Meng, Rambhatla, and Liu 2021)                                                    16.89      26.33        22.17     34.14     24.78      38.24     17.47     27.29
+                    CTFL (Zhang et al. 2022)                                                            17.43      26.77        22.90     35.48     24.62      37.48     18.73     29.32
+                    FedGCN (Hu et al. 2024)                                                             15.87      23.78        20.46     30.75     22.50      35.22     16.56     24.91
+                   FedGTP (Yang et al. 2024)                                                            16.30      25.43        19.88     31.30     21.54      34.27     15.90     25.47
+                   FedTPS (Zhou et al. 2024)                                                            15.48      23.92        19.65     31.21     21.63      34.43     16.05     25.73
+                                           FedHINT (ours)                                               11.95      19.12        16.11     26.39     17.19      28.42     12.38    20.52
+
+                                                 Table 1: Overall performance on four datasets. The best results are highlighted in bold.
+
+                                                                                       3
+
+
+
+
+ Communication overhead (MB)
+                                    3
+                                                                                  10                                           enhances the prediction performance and achieves supe-
+                               10
+                                                                                                                               rior performance compared with baseline methods. We ar-
+
+
+                                                            Training time (Sec)
+                               10
+                                    2                                                                                          gue that this strong performance benefits from the effective
+                                                                                  10
+                                                                                       2                                       use of hidden global components, based on which proxy
+                                    1
+                               10                                                                                              nodes are generated to compensate for the loss of informa-
+                                    0
+                                                                                                                               tion from cross-regional nodes so as to recover inter-client
+                               10
+                                                                                       1
+                                                                                                                               dependency. In particular, compared with the second-best
+                                                                                  10
+                                                                                                                               methods, our approach achieves an average decrease of 3.73
+                               FedGRU   CNFGNN    CTFL    FedGCN                           FedGTP   FedTPS   FedHINT           on MAE and 4.81 on RMSE across four datasets.
+                                                                                                                                  We further investigate the resource overhead of our Fed-
+Figure 3: Comparison of the resource overhead of different                                                                     HINT, which is a crucial consideration for practical deploy-
+methods on PEMS03 dataset.                                                                                                     ment in FL scenarios. Fig. 3 reports the communication
+                                                                                                                               overhead and training time per global round of the baseline
+                                                                                                                               methods and our proposed FedHINT on PEMS03 dataset.
+PEMS04, PEMS07, and PEMS08, which contain traffic flow                                                                         Compared with methods that do not consider the inter-client
+data collected by CalTrans Performance Measurement Sys-                                                                        dependency (i.e., FedGRU, CTFL, and FedTPS), the pro-
+tem (PeMS) (Chen 2002). Following previous works (Yang                                                                         posed FedHINT introduces additional parameters to extract
+et al. 2024; Zhou et al. 2024), we split the datasets for train-                                                               hidden global components and recover the missing inter-
+ing, validation, and test with a ratio of 6 : 2 : 2 and employ                                                                 client dependency. Although this results in increased com-
+the METIS (Karypis 1997) algorithm to partition global traf-                                                                   munication overhead and training time, it yields substantial
+fic network into six subgraphs to simulate the FL scenarios.                                                                   improvements in prediction performance. Compared with
+We use the Adam (Kingma and Ba 2015) optimizer with a                                                                          methods that recover the inter-client dependency by upload-
+learning rate of 0.003 and set the batch size to 64. The local                                                                 ing data features (i.e., CNFGNN and FedGTP), our Fed-
+rounds and global rounds are configured as 2 and 200, re-                                                                      HINT extracts hidden global components from local traffic
+spectively. All the experiments in this work are implemented                                                                   data and uploads only model parameters, which significantly
+in PyTorch 1.12.1 with one GeForce RTX-3090 GPU.                                                                               reduces communication overhead. This reduction also de-
+                                                                                                                               creases the proportion of time spent on I/O operations during
+Evaluation metrics Following previous work (Meng,                                                                              training, which further decreases the overall training time.
+Rambhatla, and Liu 2021), we utilize two common metrics
+to reveal the effectiveness of the proposed FedHINT, includ-                                                                   Ablation Study
+ing Mean Absolute Error (MAE) and Root Mean Square Er-
+                                                                                                                               To investigate the effectiveness of different key components
+ror (RMSE). In all experiments, we predict the traffic flow
+                                                                                                                               in our FedHINT, we conduct the following ablative experi-
+for the future 12 time stamps based on the past 12 time
+                                                                                                                               ments, including: 1) we remove the generated proxy nodes,
+stamps. We evaluate the performance of the local model on
+                                                                                                                               denoted as “w/o GPN”; 2) we remove the time-shifted fil-
+each client and then average the metrics across all clients.
+                                                                                                                               ters, denoted as “w/o TSF”; 3) we remove the global encoder
+                                                                                                                               and learn correlations between nodes with a single encoder,
+Main Results                                                                                                                   denoted as “w/o GED”; 4) we remove the personalized ag-
+Here we conduct comprehensive experiments on four traf-                                                                        gregation strategy and share all model parameters, denoted
+fic prediction datasets to evaluate the performance of our                                                                     as “w/o PAS”. Tab. 2 shows the results of ablation studies on
+FedHINT against current federated traffic prediction meth-                                                                     four traffic prediction datasets. We can clearly observe that
+ods, including FedGRU (Liu et al. 2020), CNFGNN (Meng,                                                                         the prediction performance decreases when any component
+Rambhatla, and Liu 2021), CTFL (Zhang et al. 2022),                                                                            is removed, which indicates that each component signifi-
+FedGCN (Hu et al. 2024), FedGTP (Yang et al. 2024), and                                                                        cantly contributes to the final performance. For example, the
+FedTPS (Zhou et al. 2024).                                                                                                     model suffers considerable performance degradation when
+   As shown in Tab. 1, the proposed FedHINT significantly                                                                      the generated proxy nodes are removed. This result indicates
+
+
+                                                                                                                       28951
+                   Results on PEMS03                                        Results on PEMS03                                         Results on PEMS03                                        Results on PEMS03
+      13.4                                     20.9             12.3                                    19.7            12.2                                     20.6               12.2                                     19.3
+
+      12.9                                     20.3             12.1                                    19.5            12.0                                     20.0               12.1                                     19.2
+
+
+MAE   12.4                                        RMSE
+                                               19.7       MAE   11.9                                       RMSE
+                                                                                                        19.3      MAE   11.8                                        RMSE
+                                                                                                                                                                 19.4         MAE   12.0                                        RMSE
+                                                                                                                                                                                                                             19.1
+
+      11.9          MAE                        19.1             11.7          MAE                       19.1            11.6            MAE                      18.8               11.9         MAE                         19.0
+                    RMSE                                                      RMSE                                                      RMSE                                                     RMSE
+      11.4                                     18.5             11.5                                    18.9            11.4                                     18.2               11.8 ¡3                                  18.9
+             1     16      32    64     128                            1        12        144     288                          16        32           64   128                          10     10 ¡2   10 ¡1   10 0   10 1
+                           N                                                         L                                                         datt                                                     ¸
+
+                 (a) Analysis of N                                         (b) Analysis of L                                    (c) Analysis of datt                                          (d) Analysis of λ
+
+Figure 4: Sensitivity analysis of (a) the number of global queries N , (b) the number of frequency filters L, (c) the attention
+dimension datt , and (d) the weight λ in Eq. (14) on PEMS03 dataset.
+
+
+                        PEMS03            PEMS04                       PEMS07               PEMS08
+  Method                                                                                                                                                                                                                        1.0
+                   MAE      RMSE       MAE        RMSE           MAE         RMSE        MAE     RMSE
+ w/o GPN           12.70    20.39      17.11          27.79      18.13       29.89       13.07   21.79
+ w/o TSF           12.11    19.28      16.32          26.58      17.42       28.68       12.49   20.54                                                                                                                          0.8
+ w/o GED           12.52    20.22      17.00          27.66      17.89       29.75       13.15   21.91
+ w/o PAS           12.52    20.19      16.84          27.47      17.88       29.58       13.05   21.71
+ FedHINT           11.95    19.12      16.11          26.39      17.19       28.42       12.38   20.52                                                                                                                          0.6
+                                                                                                                                    Client 1                       Client 2                             Client 3
+
+                    Table 2: The results of ablation studies.                                                                                                                                                                   0.4
+
+
+                                                                                                                                                                                                                                0.2
+that the proxy nodes generated from hidden global compo-
+nents can effectively represent global information, which fa-                                                                                                                                                                   0.0
+cilitates the recovery of missing inter-client dependency and                                                                       Client 4                       Client 5                             Client 6
+improves prediction performance.
+                                                                                                                        Figure 5: Similarity between locally and globally generated
+Parametric Sensitivity                                                                                                  proxy nodes on PEMS03 dataset.
+In our proposed FedHINT, there are four critical hyperpa-
+rameters N , L, datt , and λ that should be pre-tuned man-
+ually. In this section, we analyze the parametric sensitiv-                                                             extract hidden global components that reflect cross-regional
+ity of our method to these parameters on PEMS03 dataset.                                                                traffic changes from local data, which facilitates the genera-
+As illustrated in Fig. 4, we find that these four parameters                                                            tion of proxy nodes that represent global information. This
+are critical for our FedHINT to achieve good performance.                                                               analysis provides further insight into the interpretability of
+To be specific, the model achieves optimal performance on                                                               our FedHINT and demonstrates its ability to extract and uti-
+PEMS03 dataset when N = 64. Note that the optimal value                                                                 lize hidden global components effectively within each client.
+of N is positively correlated with the number of sensors |V|.
+Besides, our model achieves the best performance when the
+number of frequency filters L is set to 288 (i.e., the total
+number of time stamps in a day), as this setting allows the fil-
+                                                                                                                                                             Conclusion
+ters to capture critical temporal characteristics across differ-                                                        In this paper, we propose FedHINT, a novel federated traffic
+ent times of the day. The best results are obtained when datt                                                           prediction method that leverages hidden global components
+is set to 32. Therefore, we adopt such a parameter configura-                                                           within local traffic data to recover the missing inter-client
+tion in our method. Furthermore, our method demonstrates                                                                dependency without compromising data privacy. Different
+stable prediction performance when λ varies from 10−3 to                                                                from previous works that upload data features to model the
+101 , and we set λ = 10−1 in all experiments.                                                                           dependency across clients, the proposed FedHINT extracts
+                                                                                                                        hidden global components that reflect cross-regional traf-
+Case Study                                                                                                              fic changes from local traffic data. Based on the extracted
+To further explore the interpretability and effectiveness of                                                            hidden global components, our FedHINT generates proxy
+the proxy nodes generated based on hidden global compo-                                                                 nodes that represent global information on each client to
+nents, we analyze the cosine similarity between proxy nodes                                                             compensate for the loss of information from cross-regional
+generated from local traffic data and proxy nodes derived                                                               nodes. By learning the correlations between local nodes and
+from global traffic data on PEMS03 dataset. As shown in                                                                 proxy nodes, our FedHINT effectively recovers the miss-
+Fig. 5, the similarity between locally and globally generated                                                           ing inter-client dependency. Experimental evaluations con-
+proxy nodes exhibits clear diagonal dominance, which in-                                                                ducted on four widely used datasets demonstrate that our
+dicates that the proxy nodes generated locally within each                                                              FedHINT significantly outperforms state-of-the-art meth-
+client are closely aligned with those generated from global                                                             ods, with an average decrease of 3.73 and 4.81 on MAE and
+data. This demonstrates that our FedHINT can effectively                                                                RMSE, respectively.
+
+
+                                                                                                           28952
+                  Acknowledgments                                       Karypis, G. 1997. METIS: Unstructured graph partitioning
+This research is supported by NSF of China (Nos:                        and sparse matrix ordering system. Technical Report.
+62336003, 12371510).                                                    Kingma, D. P.; and Ba, J. 2015. Adam: A method for
+                                                                        stochastic optimization. In International Conference on
+                       References                                       Learning Representations.
+Bai, L.; Yao, L.; Li, C.; Wang, X.; and Wang, C. 2020. Adap-            Li, L.; Liu, J.; Cheng, L.; Qiu, S.; Wang, W.; Zhang, X.;
+tive graph convolutional recurrent network for traffic fore-            and Zhang, Z. 2018. CreditCoin: A privacy-preserving
+casting. In Advances in Neural Information Processing Sys-              blockchain-based incentive announcement network for com-
+tems, 17804–17815.                                                      munications of smart vehicles. IEEE Transactions on Intel-
+Chen, C. 2002. Freeway performance measurement system                   ligent Transportation Systems, 19(7): 2204–2220.
+(PeMS). University of California, Berkeley.                             Liang, K.; Zhou, S.; Liu, M.; Liu, Y.; Tu, W.; Zhang, Y.;
+Fu, L.; Deng, B.; Huang, S.; Liao, T.; Pan, S.; and Chen, C.            Fang, L.; Liu, Z.; and Liu, X. 2024. Hawkes-enhanced
+2025a. Less is more: Federated graph learning with allevi-              spatial-temporal hypergraph contrastive learning based on
+ating topology heterogeneity from a causal perspective. In              criminal correlations. In Proceedings of the AAAI Confer-
+International Conference on Machine Learning.                           ence on Artificial Intelligence, 8733–8741.
+Fu, L.; Huang, S.; Lai, Y.; Liao, T.; Zhang, C.; and Chen,              Liu, F.; Zhang, W.; and Liu, H. 2023. Robust spatiotemporal
+C. 2025b. Beyond federated prototype learning: Learnable                traffic forecasting with reinforced dynamic adversarial train-
+semantic anchors with hyperspherical contrast for domain-               ing. In Proceedings of the 29th ACM SIGKDD Conference
+skewed data. In Proceedings of the AAAI Conference on                   on Knowledge Discovery and Data Mining, 1417–1428.
+Artificial Intelligence, 16648–16656.
+                                                                        Liu, L.; Tian, Y.; Chakraborty, C.; Feng, J.; Pei, Q.; Zhen,
+Geng, X.; Li, Y.; Wang, L.; Zhang, L.; Yang, Q.; Ye, J.; and
+                                                                        L.; and Yu, K. 2023. Multilevel federated learning-based
+Liu, Y. 2019. Spatiotemporal multi-graph convolution net-
+                                                                        intelligent traffic flow forecasting for transportation network
+work for ride-hailing demand forecasting. In Proceedings of
+                                                                        management. IEEE Transactions on Network and Service
+the AAAI Conference on Artificial Intelligence, 3656–3663.
+                                                                        Management, 20(2): 1446–1458.
+Guo, S.; Lin, Y.; Feng, N.; Song, C.; and Wan, H. 2019. At-
+tention based spatial-temporal graph convolutional networks             Liu, Y.; James, J.; Kang, J.; Niyato, D.; and Zhang, S. 2020.
+for traffic flow forecasting. In Proceedings of the AAAI Con-           Privacy-preserving traffic flow prediction: A federated learn-
+ference on Artificial Intelligence, 922–929.                            ing approach. IEEE Internet of Things Journal, 7(8): 7751–
+                                                                        7763.
+Hu, N.; Liang, W.; Zhang, D.; Xie, K.; Li, K.; and Zomaya,
+A. Y. 2024. FedGCN: A federated graph convolutional net-                McMahan, B.; Moore, E.; Ramage, D.; Hampson, S.; and
+work for privacy-preserving traffic prediction. IEEE Trans-             y Arcas, B. A. 2017. Communication-efficient learning of
+actions on Sustainable Computing, 9(6): 925–935.                        deep networks from decentralized data. In Artificial Intelli-
+Huang, J.; Huang, Z.; Fang, X.; Feng, S.; Chen, X.; Liu, J.;            gence and Statistics, 1273–1282.
+Yuan, H.; and Wang, H. 2022. DuETA: Traffic congestion                  Meng, C.; Rambhatla, S.; and Liu, Y. 2021. Cross-node fed-
+propagation pattern modeling via efficient graph learning for           erated graph neural network for spatio-temporal data model-
+eta prediction at baidu maps. In Proceedings of the 31st                ing. In Proceedings of the 27th ACM SIGKDD Conference
+ACM International Conference on Information and Knowl-                  on Knowledge Discovery and Data Mining, 1202–1211.
+edge Management, 3172–3181.                                             Meng, L.; Liang, K.; Yu, H.; Liu, Y.; Zhou, S.; Liu, M.; and
+Huang, R.; Huang, C.; Liu, Y.; Dai, G.; and Kong, W. 2021.              Liu, X. 2024. FedEAN: Entity-aware adversarial negative
+LSGCN: Long short-term traffic prediction with graph con-               sampling for federated knowledge graph reasoning. IEEE
+volutional networks. In Proceedings of the Twenty-Ninth                 Transactions on Knowledge and Data Engineering, 36(12):
+International Joint Conference on Artificial Intelligence,              8206–8219.
+2355–2361.
+                                                                        Piao, X.; Chen, Z.; Murayama, T.; Matsubara, Y.; and Saku-
+Huang, S.; Fu, L.; Liao, T.; Deng, B.; Zhang, C.; and Chen,             rai, Y. 2024. Fredformer: Frequency debiased transformer
+C. 2025. FedBG: Proactively mitigating bias in cross-                   for time series forecasting. In Proceedings of the 30th ACM
+domain graph federated learning using background data. In               SIGKDD Conference on Knowledge Discovery and Data
+Proceedings of the Thirty-Fourth International Joint Confer-            Mining, 2400–2410.
+ence on Artificial Intelligence, 5408–5416.
+                                                                        Shi, X.; Chen, Z.; Wang, H.; Yeung, D.-Y.; Wong, W.-K.;
+Jiang, J.; Han, C.; Zhao, W. X.; and Wang, J. 2023a.
+                                                                        and Woo, W.-c. 2015. Convolutional LSTM network: A ma-
+PDFormer: Propagation delay-aware dynamic long-range
+                                                                        chine learning approach for precipitation nowcasting. In Ad-
+transformer for traffic flow prediction. In Proceedings of
+                                                                        vances in Neural Information Processing Systems, 802–810.
+the AAAI Conference on Artificial Intelligence, 4365–4373.
+Jiang, R.; Wang, Z.; Yong, J.; Jeph, P.; Chen, Q.; Kobayashi,           Sutskever, I.; Vinyals, O.; and Le, Q. V. 2014. Sequence
+Y.; Song, X.; Fukushima, S.; and Suzumura, T. 2023b.                    to sequence learning with neural networks. In Advances in
+Spatio-temporal meta-graph learning for traffic forecasting.            Neural Information Processing Systems, 3104–3112.
+In Proceedings of the AAAI Conference on Artificial Intelli-            Wang, H.; Zhang, R.; Cheng, X.; and Yang, L. 2022. Feder-
+gence, 8078–8086.                                                       ated spatio-temporal traffic flow prediction based on graph
+
+
+                                                                28953
+convolutional network. In 2022 14th International Confer-               Zhou, H.; Yu, W.; Wan, S.; Tong, Y.; Gu, T.; and Gong, C.
+ence on Wireless Communications and Signal Processing,                  2024. Traffic pattern sharing for federated traffic flow pre-
+221–225.                                                                diction with personalization. In 2024 IEEE International
+Wu, H.; Hu, T.; Liu, Y.; Zhou, H.; Wang, J.; and Long, M.               Conference on Data Mining, 639–648.
+2023. TimesNet: Temporal 2D-variation modeling for gen-                 Zhou, H.; Yu, W.; Wan, S.; Tong, Y.; Gu, T.; and Gong, C.
+eral time series analysis. In International Conference on               2025. FedTPS: Traffic pattern sharing for personalized fed-
+Learning Representations.                                               erated traffic flow prediction. Knowledge and Information
+Wu, Y.; Shen, C.; Chen, S.; Wu, C.; Li, S.; and Wei, R. 2022.           Systems, 67(7): 5873–5899.
+Intelligent orchestrating of IoT microservices based on rein-           Zhou, T.; Ma, Z.; Wen, Q.; Wang, X.; Sun, L.; and Jin, R.
+forcement learning. Chinese Journal of Electronics, 31(5):              2022. FEDformer: Frequency enhanced decomposed trans-
+930–937.                                                                former for long-term series forecasting. In International
+Wu, Z.; Pan, S.; Long, G.; Jiang, J.; and Zhang, C. 2019.               Conference on Machine Learning, 27268–27286.
+Graph wavenet for deep spatial-temporal graph modeling. In
+Proceedings of the Twenty-Eighth International Joint Con-
+ference on Artificial Intelligence, 1907–1913.
+Yang, L.; Chen, W.; He, X.; Wei, S.; Xu, Y.; Zhou, Z.; and
+Tong, Y. 2024. FedGTP: Exploiting inter-client spatial de-
+pendency in federated graph-based traffic prediction. In Pro-
+ceedings of the 30th ACM SIGKDD Conference on Knowl-
+edge Discovery and Data Mining, 6105–6116.
+Yi, K.; Fei, J.; Zhang, Q.; He, H.; Hao, S.; Lian, D.; and
+Fan, W. 2024. FilterNet: Harnessing frequency filters for
+time series forecasting. In Advances in Neural Information
+Processing Systems, 55115–55140.
+Yu, B.; Yin, H.; and Zhu, Z. 2018. Spatio-temporal graph
+convolutional networks: A deep learning framework for traf-
+fic forecasting. In Proceedings of the Twenty-Seventh Inter-
+national Joint Conference on Artificial Intelligence, 3634–
+3640.
+Yu, W.; Chen, S.; Tong, Y.; Gu, T.; and Gong, C. 2025a.
+Modeling inter-intra heterogeneity for graph federated
+learning. In Proceedings of the AAAI Conference on Arti-
+ficial Intelligence, 22236–22244.
+Yu, W.; Gong, C.; Han, B.; Fan, L.; and Yang, Q. 2025b. In-
+tegrating commonality and individuality for graph federated
+learning: A graph spectrum perspective. Authorea Preprints.
+Yue, S.; Deng, Y.; Wang, G.; Ren, J.; and Zhang, Y. 2024.
+Federated offline reinforcement learning with proximal pol-
+icy evaluation. Chinese Journal of Electronics, 33(6): 1360–
+1372.
+Zhang, C.; Zhang, S.; James, J.; and Yu, S. 2021a. FAST-
+GNN: A topological information protected federated learn-
+ing approach for traffic speed forecasting. IEEE Transac-
+tions on Industrial Informatics, 17(12): 8464–8474.
+Zhang, C.; Zhang, S.; Yu, S.; and Yu, J. J. 2022. Graph-
+based traffic forecasting via communication-efficient feder-
+ated learning. In 2022 IEEE Wireless Communications and
+Networking Conference, 2041–2046.
+Zhang, K.; Yang, C.; Li, X.; Sun, L.; and Yiu, S. M. 2021b.
+Subgraph federated learning with missing neighbor gener-
+ation. In Advances in Neural Information Processing Sys-
+tems, 6671–6682.
+Zheng, C.; Fan, X.; Wang, C.; and Qi, J. 2020. GMAN: A
+graph multi-attention network for traffic prediction. In Pro-
+ceedings of the AAAI Conference on Artificial Intelligence,
+1234–1241.
+
+
+                                                                28954
+

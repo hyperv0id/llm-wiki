@@ -1,0 +1,913 @@
+                                             RIPCN: A Road Impedance Principal Component Network for
+                                                       Probabilistic Traffic Flow Forecasting
+                                                                 Haochen Lv∗                                   Yan Lin∗                                Shengnan Guo†
+                                                 School of Computer Science and                      Department of Computer Science           School of Computer Science and
+                                                           Technology                                      Aalborg University                            Technology
+                                                   Beijing Jiaotong University                             Aalborg, Denmark                      Beijing Jiaotong University
+                                                          Beijing, China                                    lyan@cs.aau.dk                             Beijing, China
+                                                     lvhaochen@bjtu.edu.cn                                                                     Key Laboratory of Big Data &
+                                                                                                                                                  Artificial Intelligence in
+                                                                                                                                            Transportation, Ministry of Education
+
+
+
+
+arXiv:2512.21685v1 [cs.LG] 25 Dec 2025
+                                                                                                                                                       Beijing, China
+                                                                                                                                                    guoshn@bjtu.edu.cn
+
+                                                                                        Xiaowei Mao                              Youfang Lin
+                                                                                         Hong Nie                                Huaiyu Wan
+                                                                                        Letian Gong                    School of Computer Science and
+                                                                            School of Computer Science and                          Technology
+                                                                                      Technology                           Beijing Jiaotong University
+                                                                              Beijing Jiaotong University                         Beijing, China
+                                                                                     Beijing, China                  Beijing Key Laboratory of Traffic Data
+                                                                               maoxiaowei@bjtu.edu.cn                 Mining and Embodied Intelligence
+                                                                                 hongnie@bjtu.edu.cn                              Beijing, China
+                                                                                  gonglt@bjtu.edu.cn                            yflin@bjtu.edu.cn
+                                                                                                                              hywan@bjtu.edu.cn
+
+                                         Abstract                                                                     estimation while also improving point prediction performance. Ex-
+                                         Accurate traffic flow forecasting is crucial for intelligent transporta-     perimental results on real-world datasets show that our approach
+                                         tion services such as navigation and ride-hailing. In such applica-          outperforms existing probabilistic forecasting methods.
+                                         tions, uncertainty estimation in forecasting is important because
+                                         it helps evaluate traffic risk levels, assess forecast reliability, and      CCS Concepts
+                                         provide timely warnings. As a result, probabilistic traffic flow fore-       • Information systems → Spatial-temporal systems; • Applied
+                                         casting (PTFF) has gained significant attention, as it produces both         computing → Transportation; Forecasting.
+                                         point forecasts and uncertainty estimates. However, existing PTFF
+                                         approaches still face two key challenges: (1) how to uncover and             Keywords
+                                         model the causes of traffic flow uncertainty for reliable forecasting,       Traffic Flow forecasting, Uncertainty Estimation, Domain Knowl-
+                                         and (2) how to capture the spatiotemporal correlations of uncer-             edge, Principal Component Analysis
+                                         tainty for accurate prediction.
+                                            To address these challenges, we propose RIPCN, a Road Impedance           1   Introduction
+                                         Principal Component Network that integrates domain-specific trans-
+                                         portation theory with spatiotemporal principal component learn-              Traffic flow forecasting is essential for understanding and managing
+                                         ing for PTFF. RIPCN introduces a dynamic impedance evolution                 traffic, supporting services like navigation [9, 30], ride-hailing [11],
+                                         network that captures directional traffic transfer patterns driven           and logistics delivery [20]. For example, Baidu Maps uses traffic
+                                         by road congestion level and flow variability, revealing the direct          forecasts to help drivers avoid congestion and save time by sug-
+                                         causes of uncertainty and enhancing both reliability and inter-              gesting better routes or transportation modes [38].
+                                         pretability. In addition, a principal component network is designed             However, many works focus on point predictions, which fail to
+                                         to forecast the dominant eigenvectors of future flow covariance,             provide accurate forecasts when faced with unpredictable situa-
+                                         enabling the model to capture spatiotemporal uncertainty corre-              tions. In such cases, reliable uncertainty estimation is crucial, as it
+                                         lations. This design allows for accurate and efficient uncertainty           measures traffic risk levels and model confidence, thus providing
+                                                                                                                      early warnings in advance. In this work, we aim to achieve efficient
+                                         ∗ Equal contribution.                                                        and effective probabilistic traffic flow forecasting, which delivers
+                                         † Corresponding author.                                                      both point predictions and uncertainty quantification.
+                                                                                                                         Traffic flow uncertainty arises from two main factors. One is
+                                         This paper has been accepted for publication at KDD 2026.                    related to inherent traffic patterns, such as during peak hours or on
+,,                                                                                                                               Haochen Lv et al.
+
+
+           (a)                                       Arterial
+                                                     road
+                                                                          distribution over these variables. The spatiotemporal correlations
+                                                     Secondary            of uncertainty characterize how uncertainty propagates across both
+                                  B                  road
+                                                                          time and space. These correlations are reflected in the shape and
+                                               C     Traffic
+                                                     flow                 orientation of the distribution, as shown in Fig. 1(b), revealing the
+                 A
+                                                     Transfer             dominant directions along which uncertainty extends in the joint
+                                                     direction of
+                                                     vehicles             distribution space.
+                                       D
+                                                                             Most existing methods focus solely on estimating marginal vari-
+           Road_13               (b)       Road_13              (c)       ances, typically defined as 𝜎𝑋2 = E[(𝑋 − 𝜇𝑋 ) 2 ], where 𝑋 denotes
+                                                                          the traffic flow on a single road at a specific time step and 𝜇𝑋 is the
+                                                                          expected value. As shown in Fig. 1(b), ignoring the correlations of
+                                                                          uncertainty can lead to overestimated variance. To overcome this
+                        Bivariate                    Principal            issue, we aim to model the covariance 𝜎𝑋𝑌 = E[(𝑋 − 𝜇𝑋 ) (𝑌 − 𝜇𝑌 )]
+                        distribution                 components
+                                                                          between any two traffic flow variables 𝑋 and 𝑌 , which quantifies
+                             Road_7                       Road_7          how their fluctuations co-vary across space and time. However, (1)
+                                                                          in traffic flow forecasting, the underlying correlations are highly
+                                                                          dynamic, making it difficult for a covariance structure derived from
+Figure 1: (a) shows the traffic transfer patterns, influenced             historical data to generalize well to future scenarios. (2) Moreover,
+by traffic flow and road types. (b) shows the distribution of             accurately estimating the full spatiotemporal covariance structure
+traffic flow in the PEMS08 dataset from 18:00 to 21:00. The red           is challenging and computationally expensive due to the high di-
+curve represents the uncertainty estimated by independently               mensionality of traffic data.
+modeling each road. In contrast, the red curve in (c) illustrates            To address these challenges, we propose the Road Impedance
+the uncertainty along the principal components.                           Principal Component Network (RIPCN) for probabilistic traffic
+                                                                          flow forecasting. RIPCN consists of two modules: an impedance evo-
+                                                                          lution network and a principal component network. In the impedance
+key high-traffic road segments, where flow exhibits greater variance,     evolution network, we introduce road impedance theory from the
+i.e., higher uncertainty [19]. The other relates to unpredictable         field of transportation to model the relationship between traffic flow
+risk events, such as traffic accidents, which can suddenly disrupt        and traffic transfer behavior by integrating domain-specific factors
+traffic flow and escalate uncertainty. Both peak hours and traffic        such as road capacity. By dynamically evolving the impedance over
+accidents lead to significant traffic flow fluctuations, which result     time, we construct a time-varying impedance graph that captures
+in uncertainty. Therefore, the direct cause of uncertainty lies in the    the underlying traffic transfer patterns. Guided by this graph, the
+underlying traffic flow fluctuations.                                     principal component network effectively forecasts the eigenvectors
+    To estimate uncertainty, many works focus on probabilistic traf-      of the future covariance structure, referred to as the spatiotemporal
+fic flow forecasting [2, 28, 29, 36]. These methods typically draw        principal components, to model the correlations in uncertainty. This
+samples from probability distributions learned by a model and com-        approach retains the most critical information in the covariance
+pute the mean and variance as point and uncertainty estimates [36].       structure, as illustrated in Fig. 1(c), while significantly reducing
+Despite this progress, two challenges remain unresolved:                  computational costs. Moreover, we theoretically and empirically
+    First, uncovering and modeling the causes of uncertainty              demonstrate that this method can lead to more accurate mean pre-
+for reliable forecasting poses a significant challenge. The di-           dictions. Our main contributions of this work are as follows:
+rect cause of uncertainty is traffic flow fluctuations, as mentioned
+above. These fluctuations primarily occur as vehicles move from
+one road segment to another, transferring their uncertainty across        • We propose RIPCN, a dual-network architecture that integrates
+the road network. Therefore, modeling such traffic transfer pat-            transportation domain knowledge with spatiotemporal principal
+terns is essential for explaining why and how traffic flow fluctu-          component learning for probabilistic traffic flow forecasting.
+ates. However, existing methods are purely data-driven and lack           • RIPCN introduces a dynamic impedance evolution network that
+domain-specific traffic knowledge, making it difficult to model them        captures directional traffic transfer patterns driven by road con-
+effectively. For instance, in Fig. 1(a), vehicles in a busy segment 𝐴       gestion level and flow variability, revealing the underlying causes
+can choose among three connected segments. Although segment                 of uncertainty and enhancing both reliability and interpretability.
+𝐶 currently shows the lowest flow, many vehicles prefer segment           • A principal component forecasting network is developed to pre-
+𝐵 because it has multiple lanes and higher capacity. This example           dict the dominant eigenvectors of future flow covariance, en-
+shows how road capacity shapes traffic transfer patterns and thus           abling compact and structured modeling of spatiotemporal un-
+affects how uncertainty propagates, which is a principle difficult          certainty. This design supports accurate and efficient uncertainty
+for purely data-driven methods to capture.                                  quantification, as well as improved point forecasting perfor-
+    Second, effectively and efficiently modeling the spatiotem-             mance.
+poral correlations of uncertainty remains a key challenge for             • Theoretical analysis and extensive experiments on real-world
+accurate forecasting. Traffic flows across all time steps and road          traffic datasets demonstrate that RIPCN outperforms existing
+segments can be regarded as a multivariate random variable, and             methods in forecasting accuracy, computational efficiency, and
+the goal of probabilistic forecasting is to model the joint probability     model interpretability.
+RIPCN: A Road Impedance Principal Component Network for Probabilistic Traffic Flow Forecasting                                                                  ,,
+
+
+2     Related Work                                                                     deviation 𝝈 by drawing multiple samples:
+                                                                                                                      h                            i
+Traffic forecasting has long been a significant area of research.                           F : (𝑿 𝑡 −𝜏+1:𝑡 , 𝑷, G) −→ 𝝁 𝑿ˆ 𝑡 +1:𝑡 +𝑇 , 𝝈 𝑿ˆ 𝑡 +1:𝑡 +𝑇 ,        (1)
+Early studies typically relied on traditional time-series models, such
+as Historical Average [15], ARIMA [3], and VAR [44], to model                          where 𝑿 𝑡 −𝜏+1:𝑡 ∈ R𝜏 ×𝑁 denotes the traffic flow observed in the
+temporal dependencies.                                                                 past, which will be simplified as 𝑿 𝐻 in the following text. Simi-
+   With the rise of deep learning, many works have adopted Con-                        larly, 𝑿ˆ 𝑡 +1:𝑡 +𝑇 ∈ R𝑇 ×𝑁 represents the predicted future traffic flow,
+volutional Neural Networks (CNNs) for spatial modeling and Recur-                      simplified as 𝑿ˆ 𝑃 .
+rent Neural Networks (RNNs) for temporal dynamics, such as STRes-
+Net [41] and ConvLSTM [39]. To better capture the structure of road                    3.2       Supporting Theoretical Concepts
+networks, Graph Neural Networks (GNNs) have been introduced.
+                                                                                       Road Traffic Impedance Theory. In the field of transportation,
+For instance, DCRNN [21] combines GRU [7] with graph convolu-
+                                                                                       the road traffic impedance, simply referred to as road impedance,
+tion, while STGCN [40] leverages ChebNet [10]. Attention-based
+                                                                                       quantifies the level of congestion on road segments. It is a key factor
+models such as GMAN [42], ASTGNN [14], and PDFormer [18]
+                                                                                       influencing travelers’ route choices, as they typically prefer routes
+further enhance spatiotemporal modeling.
+                                                                                       with lower impedance, which consequently shapes the dynamic
+   Despite the success of these approaches, most traffic flow fore-
+                                                                                       distribution of traffic flows across the road network [16].
+casting models remain deterministic, providing only point esti-
+                                                                                          To study road impedance, the Bureau of Public Roads derived
+mates. To quantify uncertainty, probabilistic forecasting methods
+                                                                                       the BPR function [12, 26, 27]. The BPR function describes road
+have been proposed that generally assume model parameters or
+                                                                                       impedance as road travel time:
+latent representations follow prior probability distributions.                                                           "        𝛽 #
+   Some methods have estimated the mean and variance via multi-                                                                   𝑋
+                                                                                                           𝑇𝑎 (𝑋 ) = 𝑡𝑎 × 1 + 𝛼         ,                  (2)
+ple samples. MC Dropout [36], for example, introduces dropout lay-                                                                𝐶𝑎
+ers and treats each output as a sample from the posterior. DeepAR [29]
+assumes a specific probabilistic form and models the mean and                          where 𝑇𝑎 (𝑋 ) denotes the travel time on road segment 𝑎 and repre-
+variance jointly. Latent ODE [28] leverages ordinary differential                      sents the road impedance. The parameter 𝑡𝑎 denotes the free-flow
+equations to capture latent dynamics under a Gaussian assumption.                      travel time, calculated as the road length divided by the speed limit,
+Alternatively, other approaches have directly estimated variance                       representing travel under uncongested conditions. For simplicity,
+by imposing distributional constraints. For instance, DER [1] and                      roads with similar lengths and speed limits can be assumed to have
+SDER [37] use evidential priors to infer hyperparameters of the                        the same constant 𝑡𝑎 . The terms 𝑋 and 𝐶𝑎 denote the traffic flow
+evidential distribution.                                                               and capacity of road segment 𝑎, respectively. The parameters 𝛼 and
+   More recently, generative models have shown strong potential                        𝛽 are typically non-negative constants set to 0.15 and 4.
+in probabilistic forecasting due to their ability to model complex                     Principal Component Analysis. Principal Component Analysis
+distributions. DiffSTG [42] integrates spatiotemporal GNNs with                        (PCA) is a widely used technique for data dimensionality reduc-
+diffusion models [17] for traffic forecasting, and Nehme et al. [25]                   tion. The core idea of PCA is to identify a new coordinate system
+enhance the efficiency of diffusion processes while explicitly model-                  where the first few dimensions, known as principal components
+ing inter-pixel uncertainty in computer vision. STGNF [2] leverages                    (PCs), capture most of the variance in the original dataset. The
+normalizing flows, using invertible mappings to transform complex                      mathematical formulation of the PCs is given as follows:
+                                                                                                             𝑛
+distributions into tractable ones.                                                                        1 ∑︁ ⊤  2
+   However, most existing methods estimate uncertainty indepen-                           𝒘 𝑘 = arg max          𝒙 𝒘
+                                                                                                    𝒘     𝑛 𝑖=1 𝑖                                         (3)
+dently across time and space, neglecting the spatiotemporal depen-
+dencies in uncertainty that are critical to traffic data, which can lead                     subject to   ∥𝒘 ∥ 2 = 1,   𝒘 ⊤𝒘 𝑗 = 0   for 𝑗 = 1, . . . , 𝑘 − 1
+to overly pessimistic and less informative uncertainty estimates.                      where 𝒙 𝑖 denotes the 𝑖 th centered sample data, obtained by subtract-
+                                                                                       ing the mean from the original data. The quantity 𝑛1 𝑛𝑖=1 (𝒙 𝑖⊤𝒘) 2
+                                                                                                                                                Í
+
+3     Preliminaries                                                                    represents the variance of the data along the direction 𝒘.
+In this section, we provide the necessary background and theoretical
+foundation for our proposed approach.
+                                                                                       4 The RIPCN Model
+                                                                                       4.1 Overview
+3.1     Notations and Problem Definition                                               In this study, we propose RIPCN, a novel architecture for probabilis-
+                                                                                       tic traffic flow forecasting, as illustrated in Fig. 2. RIPCN comprises
+Traffic Network. A traffic network can be modeled as a graph
+                                                                                       two networks: the impedance evolution network and the principal
+G = (V, E, 𝑨), where V is the set of 𝑁 nodes representing road
+                                                                                       component network. The impedance evolution network evolves his-
+segments, E is the set of edges, and 𝑨 is the adjacency matrix.
+                                                                                       torical road impedance 𝑹 𝐻 into future road impedance 𝑹 𝑃 through
+Probabilistic Traffic Flow Forecasting. Let 𝑿 𝑡 ∈ R𝑁 represent                         a temporal attention block, and subsequently generates a dynamic
+the traffic flow on the road network at time step 𝑡. Given historical                  impedance graph 𝑨𝑟 . This graph is then input into the principal
+traffic flow data for 𝜏 time steps and road features 𝑷 ∈ R𝑁 ×𝑀 , our                   component network to guide the model in understanding traffic
+goal is to learn a function F that captures the probability distri-                    transfer patterns. The principal component network predicts spa-
+bution of future traffic flow and outputs the mean 𝝁 and standard                      tiotemporal principal components (PCs) by processing input flows
+,,                                                                                                                                                              Haochen Lv et al.
+
+
+                        Impedance Evolution Network
+                                                                                                                                                …                 Train Loss
+                         Impedance
+                          Function                                                         Temporal                                                             𝓛𝑹 + 𝓛𝑫 + 𝓛𝑽
+                                                                               FC                            FC
+                                                                                           Attention
+                                                                                                                                                                   𝝀𝟏        𝝀𝟐
+
+                                                  𝑹!
+                                                                 …                                                                    %#
+                                                                                                                                      𝑹
+                                                                                                                                                               Impedance   PCA
+                                                                                                         Spatial Difference                                    MSE Loss    Loss
+                        Road Feature 𝑷                                                𝑨𝒓
+               𝑿!
+                                                                                                                                                                  Inference
+                                                                        Impedance                  ×𝑳
+                                                                          GCN                                                                                     $ ! + 𝑡" 𝜎" 𝒘"
+                                                                                                                                                               𝒮= 𝑿
+      Pretrained
+                                                       Encoder       TCN                                        Decoder                         𝒘"
+     Mean Predictor                                                                                                                        ..
+                                                                                                                                            .
+                                                                                                                  Orthogonalization
+          Concat                         %
+                                         𝑿#                      ST-Graph Block
+          Addition     Principal Component Network                                                                                                                         𝝁, 𝝈
+                                                                                                                                                𝒘$
+
+
+Figure 2: The overall architecture of RIPCN. The impedance evolution network takes historical flow to evolve road impedance,
+generating a dynamic impedance graph. The principal component network leverages this graph to predict the PCs.
+
+
+through 𝐿 spatiotemporal graph blocks (ST-Graph Blocks), which                                    Importantly, obtaining road capacity 𝐶𝑎 is challenging because
+combine TCN and GCN with a dynamic impedance graph, followed                                   detailed information, ideally sourced from road construction man-
+by orthogonalization. RIPCN is trained by impedance MSE loss and                               uals, is often unavailable. Transportation studies such as [5, 24]
+PCA loss. In inference, by combining the PCs with 𝑿ˆ 𝑃 , a series of                           typically estimate 𝐶𝑎 using complex models based on headways,
+samples is generated for probabilistic forecasting.                                            traffic counts, and other factors. To ensure our method remains ap-
+   The following sections introduce the impedance evolution and                                plicable in data-scarce scenarios, we propose a simplified estimation
+principal component modules, each with its theoretical framework                               of road capacity:
+and corresponding network implementation.                                                                                                         
+                                                                                                                                 1 𝑠𝑎        𝑜 mean
+                                                                                                              𝐶𝑎 = 𝑋 max × 1 +            +            ,          (5)
+                                                                                                                                 2 𝑠 mean      𝑜𝑎
+4.2        Impedance Evolution Module                                                          where 𝑋 max is the maximum observed traffic flow on road segment
+To uncover and model the causes of traffic flow uncertainty, we                                𝑎, 𝑠𝑎 and 𝑜 𝑎 represent the vehicle speed and occupancy at the time
+incorporate domain-specific knowledge from road impedance the-                                 when 𝑋 max is recorded, and 𝑠 mean and 𝑜 mean denote the average
+ory. By capturing how traffic propagates across road segments, this                            speed and occupancy across all road segments.
+theory characterizes flow fluctuations, which are the direct source                                This formulation suggests that the maximum observed flow can
+of uncertainty. Such guidance enables the model to learn transfer                              serve as a baseline estimate of capacity. If the corresponding speed
+patterns driven by road congestion and flow variability, thereby                               𝑠𝑎 is above the average or the occupancy 𝑜 𝑎 is below the average, it
+improving uncertainty estimation and enhancing interpretability.                               implies that the segment may support a higher capacity than 𝑋 max .
+                                                                                               Conversely, lower speed or higher occupancy indicates the road is
+4.2.1 Road Impedance with Traffic Flow Uncertainty. The BPR func-                              operating near its capacity limit.
+tion (Eq. 2) estimates road impedance based on road capacity and                                   Furthermore, in cases where only historical traffic flow data is
+free-flow travel time. However, it does not consider that the inten-                           available, 𝑋 max alone can serve as a proxy for 𝐶𝑎 . We empirically
+sity of traffic flow fluctuations can also significantly influence actual                      validate the effectiveness of these approximation strategies.
+travel time, in addition to the absolute flow volume. In practice, road
+segments with higher variability in traffic flow tend to experience                            4.2.2 Impedance Evolution Network. Although the impedance func-
+greater uncertainty in travel time. To address this, we introduce a                            tion Eq. 4 incorporates a variation factor, it still remains largely
+flow-based uncertainty factor into the impedance function:                                     static. Therefore, to guide the prediction of future traffic dynamics,
+                                                                                               we propose an Impedance Evolution Network that models the tem-
+                                     "            𝛽 #                                      poral progression of road impedance using historical observations.
+                                          𝑋                    𝜎𝑎
+                     𝑇𝑎 (𝑋 ) = 𝑡𝑎 × 1 + 𝛼                 × 1+      ,               (4)           Specifically, historical road impedance is first computed using
+                                          𝐶𝑎                   𝜇𝑎                              Eq. 4, and subsequently passed through a fully connected encoder
+                                                                                               that transforms the raw sequence into a compact representation
+where 𝑇𝑎 (𝑋 ) denotes the travel time on road segment 𝑎. The term                              suited for modeling its temporal evolution.
+𝜎𝑎 /𝜇𝑎 is the coefficient of variation of the traffic flow over the
+                                                                                                        𝑹 𝐻 = ImpedanceFunc(𝑿 𝐻 , 𝑷 ),              𝑹ℎ𝐻 = Encoder(𝑹 𝐻 ),          (6)
+historical 𝜏 time steps, capturing the relative fluctuations. These
+features 𝑡𝑎 , 𝐶𝑎 , 𝜇𝑎 and 𝜎𝑎 are treated as static or slowly varying                           where 𝑿 𝐻     ∈ R𝜏 ×𝑁 ×1 denotes the historical traffic flow data, 𝑹
+                                                                                                                                                         𝐻 ∈
+attributes associated with each road segment, corresponding to                                 R𝜏 ×𝑁 ×1 represents the corresponding computed road impedance,
+𝑷 ∈ R𝑁 ×4 as defined in Eq. 1.                                                                 and 𝑹ℎ𝐻 ∈ R𝜏 ×𝑁 ×𝐹 is the encoded representation.
+RIPCN: A Road Impedance Principal Component Network for Probabilistic Traffic Flow Forecasting                                                                         ,,
+
+
+   Next, we employ temporal attention [32] to infer future road                        second-order tensor 𝚺 = 𝑿 ⊗ 𝑿 ∈ R𝑇 ×𝑁 ×𝑇 ×𝑁 , where ⊗ denotes
+impedance based on historical values. The attention weights across                     the outer product over both temporal and spatial dimensions. This
+time steps are computed as follows:                                                    formulation captures the spatiotemporal dependencies in traffic
+                          ⊤  𝐾 𝑗                                                  flow fluctuations.
+             exp   W 𝑄 R𝑖𝐻      W R𝐻                    𝑇
+                                                       ∑︁             
+                                                                                          However, (1) in traffic flow forecasting, the underlying corre-
+   𝛼𝑖,𝑗 = Í                                , R𝑖𝑃 =     𝛼𝑖,𝑗 W 𝑉 R𝑖𝐻 , (7)
+           𝑇                   ⊤        𝑗                                             lations are highly dynamic, making it difficult for a covariance
+           𝑡 =1 exp W R𝐻            W 𝐾 R𝐻
+                        𝑄 𝑖
+                                                       𝑗=1
+                                                                                       structure derived from historical data to generalize well to future
+where 𝑾 𝑄 , 𝑾 𝐾 , 𝑾 𝑉 ∈ R𝐹 ×𝐹 are learnable parameters, and 𝑹𝑖𝑃                        scenarios. (2) Moreover, accurately estimating the full spatiotem-
+represents the impedance at the 𝑖-th future time step. The road                        poral covariance tensor is both challenging and computationally
+impedance at all time steps can be expressed as 𝑹 = [𝑹 𝐻 , 𝑹 𝑃 ].                      expensive due to the high dimensionality of traffic data.
+   According to road impedance theory, higher impedance indicates                         As shown in Fig. 3, the covariance of traffic flow varies over
+heavier congestion, making it harder for vehicles to enter a segment                   time and grows quadratically with the prediction horizon 𝑇 and the
+and easier for traffic to exit. Consequently, the impedance difference                 number of segments 𝑁 . Fortunately, we observe that after eigen-
+between segments captures a directional tendency in traffic flow and                   value decomposition, the leading eigenvectors capture the majority
+acts as a driving force for its redistribution [33, 34]. This property                 of the covariance information.
+naturally informs the construction of the road graph, enabling                            Based on the above observation, we propose to predict the spa-
+traffic flow transfer patterns to be effectively captured. Therefore,                  tiotemporal eigenvectors of the covariance tensor, referred to as
+based on actual network connectivity, we compute the impedance                         the spatiotemporal principal components (PCs), which can be lever-
+difference between each road segment and its neighbors at each                         aged to efficiently approximate the underlying covariance structure
+time step to generate a dynamic impedance graph that reflects the                      while effectively suppressing noise and other irrelevant variations:
+temporal evolution of directional flow tendencies:
+                                                                                                                            𝐾
+                                                                                                                           ∑︁
+                      𝑎,𝑏
+                   𝑨ˆ 𝑟 = − [FC(𝑹 𝑎 ) − FC(𝑹𝑏 )] × I𝑨𝑎,𝑏 ,                  (8)                                   𝚺≈             𝜆𝑘 𝒘 𝑘 ⊗ 𝒘 𝑘 ,                       (10)
+                                                                                                                           𝑘=1
+where FC(·) is a fully connected network that decodes the impedance
+representation 𝑹 𝑎 ∈ R (𝜏+𝑇 ) ×𝐹 and 𝑹𝑏 ∈ R (𝜏+𝑇 ) ×𝐹 into impedance                   where 𝒘 𝑘 ∈ R𝑇 ×𝑁 denotes the 𝑘-th principal component, 𝜆𝑘 is
+values, 𝑨𝑎,𝑏 represents the connectivity between road segments 𝑎                       the corresponding eigenvalue, and 𝐾 is the number of retained
+and 𝑏, and I𝑨𝑎,𝑏 is an indicator that returns 1 if 𝑨𝑎,𝑏 is positive, 0                 components.
+otherwise.                                                                                 Unlike traditional PCA which reduces the dimension of the ob-
+   During training, we use a mean squared error (MSE) loss to                          served data, our aim is to predict the PCs of future traffic flow due
+encourage the predicted impedance 𝑹ˆ 𝑃 to approximate the ground                       to the dynamic nature of traffic data. Therefore, we parameterize
+truth impedance 𝑹 𝑃 , which is derived from the actual traffic flow:                   these spatiotemporal PCs by a Principal Component Network, de-
+                                             2                                         tailed in Sec. 4.3.2. The 𝑘-th output of the network is denoted as
+                             L𝑅 = 𝑹 𝑃 − 𝑹ˆ 𝑃 2                              (9)        𝒅 𝑘 (𝑿 𝐻 , 𝑿ˆ 𝑃 ) ∈ R𝑇 ×𝑁 . To ensure that the predicted components
+   In summary, the impedance evolution network learns to gen-                          satisfy the orthogonality and unit norm properties of PCs, we apply
+erate a dynamic impedance graph 𝑨ˆ 𝑟 ∈ R (𝜏+𝑇 ) ×𝑁 ×𝑁 , which is                       the Schmidt orthogonalization procedure. The resulting orthogonal
+subsequently integrated into the principal component network to                        output is denoted as 𝒘 𝑘 , given by:
+inform the modeling of spatiotemporal traffic transfer patterns.
+                                                                                                                 𝑘 −1
+                                                                                                                 ∑︁                                       𝒘˜ 𝑘
+                                                                                                  𝒘˜ 𝑘 = 𝒅 𝑘 −          ⟨𝒅 𝑘 , 𝒘 𝑖 ⟩𝐹 · 𝒘 𝑖 ,    𝒘𝑘 =             ,   (11)
+4.3     Principal Component Module                                                                               𝑖=1
+                                                                                                                                                        ∥𝒘˜ 𝑘 ∥ 𝐹
+As shown in Fig. 1, ignoring spatiotemporal correlations and mod-
+eling uncertainties independently often leads to overly diffuse esti-                  where ⟨·, ·⟩𝐹 denotes the Frobenius inner product, and ∥ · ∥ 𝐹 is the
+mates. To address this, we adopt a PCA-based approach that pre-                        corresponding Frobenius norm.
+dicts the principal components of future uncertainty, providing a                         Based on the property of PCs shown in Eq. 3, we introduce a
+compact representation of the covariance structure. This low-rank                      Directional Constraint Loss to encourage 𝒘 𝑘 to align with the
+approximation captures the dominant spatiotemporal variations,                         direction of greatest variation in the traffic flow:
+reduces the cost and noise of direct covariance estimation, and im-                                                              𝐾
+                                                                                                                                ∑︁
+proves both uncertainty quantification and point forecast accuracy.                                              L𝐷 = −               ⟨𝒘 𝑘 , 𝑿 ⟩ 2𝐹 ,                 (12)
+                                                                                                                                𝑘=1
+4.3.1 Spatiotemporal Principal Component Forecasting. To capture
+the spatiotemporal correlations of traffic flow uncertainty, covari-                  where ⟨𝒘 𝑘 , 𝑿 ⟩ 2𝐹 represents the variance of 𝑋 in the direction of
+ance is introduced. Covariance is a fundamental statistical measure                   𝒘 𝑘 . Building upon this formulation, we further provide a theoret-
+that quantifies the joint variability between two random variables,                   ical justification for its effectiveness by revealing its connection
+characterizing the extent to which they change together.                              to the covariance structure. To enforce the unit norm constraint
+   For the target traffic flow 𝑿 𝑃 ∈ R𝑇 ×𝑁 , we define the centered                   ∥𝒘 𝑘 ∥ 2𝐹 = 1, we introduce the Lagrange multiplier 𝜃 𝑘 and construct
+data as 𝑿 = 𝑿 𝑃 − 𝑿ˆ 𝑃 , where 𝑿ˆ 𝑃 is the mean predicted by a network.               the following Lagrangian:
+This centering process removes bias and highlights the underlying
+fluctuations. The covariance structure is then represented by a                                     L (𝒘 𝑘 , 𝜃 𝑘 ) = −⟨𝒘 𝑘 , 𝑿 ⟩𝐹2 + 𝜃 𝑘 (∥𝒘 𝑘 ∥ 2𝐹 − 1)              (13)
+,,                                                                                                                                   Haochen Lv et al.
+
+
+                                                                               4.3.2 Principal Component Network. In the previous section, we fo-
+                                                                               cus on the loss constraints necessary for predicting spatiotemporal
+                                                                               principal components. Beyond the loss design, a suitable network
+𝑻×𝑵                                                                            architecture is also crucial. To this end, we construct a dedicated
+                                                                               Principal Component Network tailored for traffic flow data.
+                                                                                  In this network, we first deploy a pretrained mean predictor that
+                                                                               forecasts future traffic flow based on historical data. The predicted
+              𝑻×𝑵
+                                                                               mean is then concatenated with the historical traffic flow data and
+                                                                               input into an encoder, which is implemented by a fully connected
+                                                                               layer to extract hidden representations:
+Figure 3: The left figure shows the covariance structure
+among adjacent segments 7, 13, and 41 in the PEMS08 dataset                                      𝑿ˆ 𝑃 = MeanPredictor(𝑿 𝐻 , G),
+                                                                                                                                                 (18)
+from 7:00 to 16:00. The right figure shows the corresponding                                      𝒉𝐶 = Encoder(𝑿 𝐻 || 𝑿ˆ 𝑃 ),
+eigenvalue spectrum, illustrating that most of the variance
+is captured by a few principal components.                                     where 𝑿ˆ 𝑃 ∈ R𝑇 ×𝑁 represents the mean of predicted future traffic
+                                                                               data, and 𝒉𝐶 ∈ R𝑇 ×𝑁 ×𝐹 is the hidden representation of the con-
+                                                                               catenated data. Then 𝐿 spatiotemporal graph blocks (ST Graph
+Taking the derivative of L with respect to 𝒘 𝑘 , we obtain:
+                                                                               Blocks) are implemented to learn traffic transfer patterns under
+                    𝜕L                                                         the guidance of road impedance. Each block leverages a Temporal
+                         = −2⟨𝒘 𝑘 , 𝑿 ⟩𝐹 · 𝑿 + 2𝜃 𝑘 𝒘 𝑘                (14)
+                    𝜕𝒘 𝑘                                                       Convolutional Network (TCN) [4] to model temporal dependencies.
+Setting the gradient to zero, we get the following:                            The TCN is implemented as a 1D causal convolution. This operation
+                                                                               can be represented as:
+            ⟨𝒘 𝑘 , 𝑿 ⟩𝐹 · 𝑿 = (𝑿 ⊗ 𝑿 ) · 𝒘 𝑘 = 𝚺 · 𝒘 𝑘 = 𝜃 𝑘 𝒘 𝑘       (15)
+This confirms that the theoretically optimal solution 𝒘 𝑘 is a spa-                                      𝒉 T = TCN(𝑾 𝑇 , 𝒉𝐶 ),                   (19)
+tiotemporal eigenvector of the covariance structure 𝚺, satisfying
+                                                                                                     ′
+Eq. 10.                                                                        where 𝑾 𝑇 ∈ R𝑘 ×𝐹 ×𝐹 represents convolution kernel with kernel
+                                                                                                         ′
+   While PCs capture the directions of traffic flow variation, we              size 𝑘, and 𝒉 T ∈ R𝑇 ×𝑁 ×𝐹 is the temporal feature representation.
+also need to quantify the level of fluctuations along these directions,        The spatial dependencies are captured by Graph Convolutional
+which is reflected in the variance of the data on each PC. To achieve          Network (GCN) [43] based on dynamic impedance graph 𝑨𝑟 :
+this, we employ a Variance Magnitude Loss that constrains the
+norm of orthogonalized outputs 𝒘˜ 𝑘 to match the variance ⟨𝒘 𝑘 , 𝑿 ⟩𝐹2 ,                            𝒉 G = 𝜎 ((𝑨||𝑨𝑟 )𝒉 T 𝑾 𝐺 ),                  (20)
+via a mean squared error:
+                            𝐾                                                  where 𝑨 is the normalized adjacency matrix of the road network,
+                                                             2                          ′  ′                                           ′
+                                                                               𝑾 𝐺 ∈ R𝐹 ×𝐹 is learnable parameters and 𝒉 G ∈ R𝑇 ×𝑁 ×𝐹 . In addi-
+                           ∑︁
+                    L𝑉 =         ⟨𝒘 𝑘 , 𝑿 ⟩𝐹2 − ∥𝒘˜ 𝑘 ∥ 2𝐹             (16)
+                           𝑘=1                                                 tion to the direct connections between the ST Graph Blocks, skip
+                                                                               connections are employed. The decoder in the Principal Component
+Thus, the predicted variance 𝜎𝑘2 at test time is given by ∥𝒘˜ 𝑘 ∥ 2𝐹 . Note
+                                                                               Network is implemented with TCN and fully connected layers to
+that this reflects variance along the PC, not the overall variance of
+                                                                               output 𝒅 ∈ R𝐾 ×𝑇 ×𝑁 where 𝐾 is the number of principal compo-
+the data.
+                                                                               nents to be predicted. Finally, after the Schmidt orthogonalization
+   Since the PCs capture the dominant directions of joint spatiotem-
+                                                                               procedure, the PCs are obtained as 𝒘 ∈ R𝐾 ×𝑇 ×𝑁 :
+poral variation in the data, they can be used to model the predictive
+uncertainty. To this end, we construct a set of samples by extending
+                                                                                        𝒅 = Decoder(𝒉 G ),      𝒘 = Orthogonalization(𝒅)         (21)
+the predicted mean 𝑿ˆ 𝑃 along each principal direction:
+                  S = 𝑿ˆ 𝑃 + 𝑡𝑘 𝜎𝑘 𝒘 𝑘 𝑘 = 1, . . . , 𝐾 ,
+                       
+                                                                        (17)   4.4    Model Training
+where S denotes the sample set, and 𝑡𝑘 is a scalar coefficient that            To train the RIPCN network, we define the overall loss function as:
+adjusts both the magnitude and direction along 𝒘 𝑘 . This accounts
+for the fact that each 𝒘 𝑘 may either align with or oppose the true                               L = 𝜆1 L𝑅 + 𝜆2 (L𝐷 + L𝑉 ) ,                    (22)
+direction of variation. We determine the value of 𝑡𝑘 using a binary
+search on the validation set. We compute the mean and variance                 where L𝑅 supervises the dynamic impedance, while L𝐷 and L𝑉
+of the samples in S to obtain the final point prediction 𝝁 and the             together constitute the PCA loss, guiding the model to learn the
+associated uncertainty estimate 𝝈.                                             principal components and the variance along those components.
+   Notably, the mean derived from S is often more accurate than 𝑿ˆ 𝑃 .         The coefficients 𝜆1 and 𝜆2 are hyperparameters. During training, we
+This improvement is attributed to the favorable properties of the              first fix 𝜆1 = 1 to prioritize learning the road impedance. Then, 𝜆2
+spatiotemporal principal components and our sampling mechanism.                is gradually increased from 0 to 1 in a linear schedule, encouraging
+We provide both theoretical justification and empirical evidence               the model to capture the principal components and their variances
+for this observation in Sec. 5.6 and Apps. A.                                  under the guidance of impedance learning.
+RIPCN: A Road Impedance Principal Component Network for Probabilistic Traffic Flow Forecasting                                                             ,,
+
+
+5 Experiments                                                                          increase 𝜆2 from 0 to 1 over epochs 20 to 50. The code is available
+                                                                                       at https://github.com/LvHaochenBANG/RIPCN.git.
+5.1 Data Description
+We conduct experiments on four real-world traffic datasets: PEMS03,                    5.3       Performance Comparison
+PEMS04, PEMS08 [6], and Seattle [8, 13]. The PEMS03 dataset con-
+                                                                                       Tab. 2 presents the performance comparison of RIPCN with various
+tains only traffic flow characteristics, while the other three datasets
+                                                                                       probabilistic forecasting models. RIPCN consistently achieves the
+include traffic speed, occupancy, and flow characteristics. Detailed
+                                                                                       best results across all metrics on PEMS04, PEMS08, and Seattle, and
+statistics of these datasets are in Tab. 1.
+                                                                                       ranks among the top two on PEMS03. For DeepAR and Latent ODE,
+                    Table 1: Dataset Description.                                      their modeled distributions can be viewed as low-rank approxi-
+                                                                                       mations of the target distribution, which limits their ability. MC
+                                                                                       dropout introduces stochastic dropouts, which can cause abnormal
+   Properties         PEMS03         PEMS04          PEMS08         Seattle
+                                                                                       variations in the network and lead to poor predictions. Generative
+   Time range         3 months       2 months       2 months        1 year             models like STGNF, CSDI, PriSTI, and DiffSTG typically exhibit
+  Time interval         5 min          5 min          5 min           1h               stronger uncertainty quantification but suffer from biased mean
+   # of nodes            358            307            170           323               predictions due to randomness in their initialization and sampling
+  Mean of flow           179            207            229           879               processes. In contrast, DER and SDER demonstrate high mean pre-
+   Std of flow           143            156            145           525               diction accuracy but produce suboptimal uncertainty estimates due
+                                                                                       to weak supervision uncertainty signals and insufficient capacity
+                                                                                       to model complex distributions.
+                                                                                          In particular, the Seattle dataset yields significantly higher MAE
+5.2     Experimental Settings
+                                                                                       and RMSE across all models. This is because it aggregates traffic
+Baselines and Metrics. We compare our RIPCN with nine ad-                              flow on an hourly basis, resulting in longer prediction intervals and
+vanced probabilistic forecasting methods, which can be categorized                     higher mean and variance, which increase forecasting difficulty.
+into three groups based on their uncertainty modeling paradigms.                       Despite this, RIPCN maintains strong point and uncertainty estima-
+Approximate Bayesian inference methods include MC Dropout [36],                        tion performance, highlighting its robustness. In such challenging
+DeepAR [29], and Latent ODE [28], which introduce stochasticity                        conditions, its advantages become even more evident.
+into models to approximate the posterior via multiple sampling.
+Generative probabilistic models, including STGNF [2], PriSTI [22],                     5.4       Ablation Study
+CSDI [31], and DiffSTG [35], explicitly learn a data generation pro-
+                                                                                       To illustrate the contribution of each component within RIPCN, we
+cess based on diffusion or flow-based frameworks to model complex
+                                                                                       conduct a comparison between RIPCN and its four variants:
+predictive distributions. Distribution parameterization methods,
+such as DER [1] and SDER [37], directly estimate the parameters                        • w/o Impedance: Removes the impedance evolution network,
+of predictive distributions. To evaluate both point prediction ac-                       using only the actual road adjacency matrix.
+curacy and uncertainty estimation, we report MAE, RMSE, and                            • w/o ST-Graph: Replaces the ST-Graph block with a fully con-
+MAPE, along with two standard probabilistic metrics: CRPS [23]                           nected layer.
+and MIS [36]. Detailed descriptions of the metrics are provided in                     • w/o L𝑅 : Removes the impedance MSE loss term L𝑅 from the
+App. B.                                                                                  overall loss in Eq. 22.
+Implementation Details. The proposed model and baselines are                           • w/o L𝐷 : Removes the variance magnitude loss term L𝐷 .
+implemented using PyTorch 2.4.0 and trained on an NVIDIA GeForce                       • w/o L𝑉 : Removes the directional constraint loss term L𝑉 .
+RTX A4000 GPU. For each dataset, baseline hyperparameters are                             Tab. 3 presents the ablation results on the Seattle dataset to eval-
+carefully tuned around recommended and default values to en-                           uate the impact of each component in RIPCN. w/o Impedance results
+sure optimal performance. All datasets are chronologically split                       in noticeable performance degradation across all metrics, highlight-
+into training, validation, and test sets with a 6:2:2 ratio, and Z-                    ing the importance of incorporating traffic transfer patterns into the
+score normalization is applied using statistics from the training set.                 model. When the impedance supervision loss L𝑅 is removed, the
+The model predicts the next 12 time steps of traffic data based on                     model retains the impedance input but lacks explicit guidance. This
+the previous 12 steps. We employ the Adam optimizer for model                          comparison demonstrates that the impedance module itself plays
+training, setting the batch size to 12 and the initial learning rate                   a vital role, while the supervision loss L𝑅 further enhances its ef-
+to 1e-4. For the PEMS03 dataset, the historical maximum traffic                        fectiveness. w/o ST-Graph causes the most significant performance
+flow is used to approximate the road capacity, while for the other                     drop. This demonstrates the critical role of structural modeling in
+datasets, road capacity is calculated according to Eq. 5. For the                      capturing spatiotemporal PCs in traffic data.
+mean predictor, we select PDFormer [18]. Based on the hyper-                              Excluding the loss L𝐷 , which constrains the direction to align
+parameter study, we configure the number of principal compo-                           with the PCs, significantly degrades the quality of uncertainty es-
+nents as K=3 and set the number of ST-Graph Blocks to 16. For the                      timation. In addition, removing the variance loss L𝑉 , which pe-
+temporal attention, the number of heads is 12. The hidden repre-                       nalizes variance along PCs, results in wider prediction intervals,
+sentation dimensions are set to 32 for the PEMS03, PEMS04 and                          as reflected in the increase in MIS. These results collectively show
+PEMS08 datasets, while for the Seattle dataset, the hidden repre-                      that both direction-level and variance-level constraints are essential
+sentation dimension is increased to 64. We fix 𝜆1 = 1, and linearly                    for high-quality probabilistic forecasting. The full model, RIPCN,
+,,                                                                                                                                                                       Haochen Lv et al.
+
+
+     Table 2: Overall forecasting performance comparison. Bold and underlined fonts indicate the best and second-best results.
+
+          Metric     DeepAR        Latent ODE      MC Dropout        STGNF        PriSTI                CSDI              DiffSTG             DER            SDER              RIPCN
+          MAE    25.02±0.26          24.11±1.14      20.54±0.72    19.94±0.97    28.33±1.27    18.92±1.84    18.47±0.59    15.66±0.66    15.77±0.63    15.28±0.43
+
+PEMS03
+          RMSE   40.66±3.72          39.96±6.20      33.79±2.68    29.24±3.02    41.96±3.76    30.28±4.97    32.27±2.31    26.58±2.60    26.79±2.42    26.05±2.08
+          MAPE   26.73±2.75          17.73±2.46      23.98±1.04    24.21±0.52    38.88±4.84    17.45±0.53    28.03±0.06    18.75±0.51    18.51±0.49    12.07±0.35
+          CRPS 0.1449±0.0014       0.1091±0.0010   0.1000±0.0006 0.1117±0.0010 0.1302±0.0004 0.0869±0.0062 0.0997±0.0016 0.1242±0.0012 0.1235±0.0010 0.0778±0.0012
+           MIS 1047.07±86.76       964.42±90.80    335.79±183.41 377.06±42.01 471.23±26.03 224.81±20.67 215.97±17.65 352.53±21.64 411.79±26.71 221.34±11.97
+          MAE    27.46±0.51        28.10±1.07        23.60±0.85    23.51±0.91    28.30±1.13    24.87±1.36    21.90±0.77    21.11±0.70    21.18±0.74    19.03±0.87
+
+PEMS04
+          RMSE   43.07±1.93        43.95±2.49        36.60±1.64    38.64±1.66    40.95±1.94    38.27±2.23    33.99±1.52    32.90±1.44    32.99±1.49    30.19±1.32
+          MAPE   19.46±1.66        19.70±1.57        17.46±1.02    20.20±1.00    23.63±2.20    16.73±0.73    16.54±0.26    13.67±0.38    13.54±0.31    11.06±0.22
+          CRPS 0.1260±0.0037     0.1290±0.0032     0.0912±0.0008 0.0955±0.0021 0.1027±0.0008 0.0890±0.0025 0.0779±0.0004 0.0962±0.0009 0.1103±0.0011 0.0701±0.0010
+           MIS 336.74±24.76      1124.23±98.11     411.93±31.49 319.03±25.77 376.18±20.94 259.98±20.73 257.85±21.02 320.74±22.15 424.33±25.61 219.98±17.88
+          MAE    27.03±0.53          26.08±0.65      17.83±0.19    20.82±0.48    20.37±0.17    19.61±0.17    17.74±0.16    16.66±0.15    16.46±0.13    15.14±0.12
+
+PEMS08
+          RMSE   41.73±0.34          39.60±0.82      27.80±0.39    31.43±0.66    30.03±0.09    30.47±0.09    27.16±0.20    25.79±0.23    25.51±0.20    23.76±0.18
+          MAPE   16.84±0.96          17.71±0.86      13.28±0.43    16.64±0.77    13.27±0.29    12.24±0.14    11.11±0.23    10.43±0.19    10.22±0.17    9.27±0.15
+          CRPS 0.1171±0.0047       0.1129±0.0058   0.0647±0.0022 0.0644±0.0044 0.0692±0.0020 0.0668±0.0020 0.0607±0.0025 0.0743±0.0019 0.0810±0.0021 0.0565±0.0019
+           MIS 261.77±18.97        364.42±43.81    307.29±33.56 221.74±20.18 258.86±21.28 219.80±19.32 215.96±19.24 339.28±21.86 404.21±23.79 206.91±19.03
+          MAE 112.67±16.68 193.59±17.70 144.79±16.85 103.96±16.88 185.59±7.52 158.21±8.65 127.05±17.14 103.94±15.33 101.73±14.28 94.97±14.59
+          RMSE 189.43±30.58 330.67±18.64 224.65±28.89 173.62±19.70 248.15±14.46 223.54±16.24 203.83±23.95 161.79±21.84 156.32±20.67 147.74±23.02
+Seattle   MAPE   24.21±6.56     49.04±7.58     34.12±5.88    30.83±7.32    57.98±4.98    38.77±4.09    27.47±5.87    27.79±5.42    26.45±4.88    18.98±3.76
+          CRPS 0.1331±0.0234 0.2287±0.0276 0.1432±0.0239 0.1103±0.0248 0.1744±0.0133 0.1407±0.0133 0.1048±0.0200 0.1202±0.0181 0.1269±0.0167 0.0955±0.0051
+           MIS 4506.59±187.33 4743.74±201.42 3135.79±200.83 1491.31±87.67 2914.08±98.67 1563.50±82.90 1761.73±90.67 1533.50±88.24 1601.55±91.44 1297.79±77.25
+
+
+                                                                                                                                      0.064                                        0.064
+            Table 3: Ablation study results on Seattle dataset.                                  16.8              MAE                           16.0
+                                                                                                                   CRPS               0.062                                        0.062
+                                                                                           MAE   16.2                                     CRPS
+                                                                                                                                      0.060      15.6                                  CRPS
+                                                                                                                                                                                   0.060
+                                                                                                                                          MAE                 MAE
+                                                                                                 15.6                                 0.058                                        0.058
+           Variant         MAE         RMSE        MAPE       CRPS        MIS                                                                    15.2         CRPS
+                                                                                                 15.0 1        3           5        7
+                                                                                                                                      0.056           4     8      12      16   20
+                                                                                                                                                                                   0.056
+     w/o Impedance        97.05        150.61      19.21     0.0979     1328.53                             The number of PC                          The number of ST-Graph block
+     w/o ST-Graph         104.94       159.38      21.32     0.1141     1954.54                  16.4                                 0.064                                        0.064
+                                                                                                                   MAE                           16.0                   MAE
+        w/o L𝑅            96.47        148.65      19.89     0.0977     1302.30                  16.0              CRPS               0.062                             CRPS       0.062
+                                                                                                                                          CRPS
+        w/o L𝐷            110.70       165.97      21.85     0.1247     2278.86            MAE   15.6                                 0.060
+                                                                                                                                          MAE    15.6                                  CRPS
+                                                                                                                                                                                   0.060
+                                                                                                                                      0.058      15.2                              0.058
+        w/o L𝑉            95.92        148.67      19.60     0.0969     1356.27                  15.2
+                                                                                                        1      3           5        7
+                                                                                                                                      0.056           4        8        12      16
+                                                                                                                                                                                   0.056
+         RIPCN            94.97        147.74      18.98     0.0955     1297.79                             Kernel size of TCN                             Heads of attention
+
+                                                                                           Figure 4: Influence of hyperparameters on PEMS08 dataset.
+
+
+
+achieves the best performance across all metrics, confirming the
+                                                                                           5.6          Case Study
+effectiveness of the overall design.                                                       In this section, we present a case study to demonstrate the inter-
+                                                                                           pretability of our proposed RIPCN model. Fig.5(a) illustrates how
+                                                                                           impedance differences drive traffic flow transfer. For instance, based
+5.5          Hyperparameter Study                                                          on the predicted impedance patterns, segment 154 is expected to
+We conduct hyperparameter experiments for RIPCN on the PEMS08                              exhibit outflow toward surrounding roads, and indeed shows a de-
+dataset, as shown in Fig. 4. The results show that choosing 𝐾 = 3                          crease in actual flow over time. In contrast, segment 9 experiences
+yields the best performance. RIPCN is generally robust to differ-                          stronger inflow forces, resulting in an increase in flow. This demon-
+ent values of 𝐾 because the first few PCs capture the dominant                             strates how road impedance influences flow dynamics. Fig.5(b)(c)
+spatiotemporal uncertainty, with the first component contributing                          further depict temporal variations in impedance, revealing a trend of
+the most variance. Even 𝐾 = 1 provides reasonable uncertainty                              flow shifting from high-impedance roads to nearby low-impedance
+estimates, and additional components offer only limited gains. Us-                         ones.
+ing too many low-variance PCs introduces noise and may cause                                  Fig. 6 shows the forecasting curves during peak periods and sud-
+overfitting. Therefore, selecting 𝐾 ≈ 3 achieves a good balance                            den changes, where deterministic models often deviate markedly
+between accuracy and efficiency. Additionally, we find that the                            from the ground truth. RIPCN still provides more accurate point
+optimal number of ST-Graph Blocks is 16. When both the historical                          estimates and uncertainty predictions that cover the true values,
+and prediction time steps are set to 12, the TCN kernel size is best                       demonstrating its robustness and reliability. In subplot 3, RIPCN
+set to 3, and the optimal number of heads for the temporal attention                       predicts low uncertainty during the steady rise before time step 15,
+is 12.                                                                                     and higher uncertainty following a sharp drop, with the predictive
+RIPCN: A Road Impedance Principal Component Network for Probabilistic Traffic Flow Forecasting                                                                                                                         ,,
+
+
+                                                        0. 282
+    (a)                                                                                                 0.543
+                                                                                                                                     Road             5.7     Efficiency Study
+                                                                 +230                                                                segment
+                                 0.183
+                                                                                                                                     Road
+                                          +92                                                                                        impedance
+                                                                                                                                                      Table 4: Efficiency comparison between RIPCN and the full
+                                                0.343       9                                                                                         spatio-temporal covariance model.
+                                    143                                                                                              Changes in
+                                                                                                        128                          traffic flow
+       0.127                                                                                                   -10
+                         +122                                                                                                                             Dataset   Method GPU (MB) Train Time (s) Infer Time (s)
+                                                                                                                                     Traffic flow
+                                                154                                                          +88                     driven by road
+   0.30                                                                                           0.058                                                PEMS08 Full Cov          8346         287.85          229.94
+                                                      -10                                                                            impedance
+                   167                                                                                                                                 PEMS08 RIPCN             3952         117.84          16.77
+                                                                                                        5
+                                                                                                                                                        Seattle Full Cov       19380         356.48          316.23
+                           2016-08-31 20:40                                        2016-08-31 22:20                                0.30                 Seattle RIPCN           8364         125.64          52.87
+   (b)                      Road impedance                  (c)                     Road impedance                                 0.25
+                                                                                                                                   0.20
+                                                                                                                                   0.15                  We compare RIPCN with a variant that directly supervises the
+                                                                                                                                   0.10               full spatiotemporal covariance of future flow. As shown in Tab. 4,
+                                                                                                                                   0.05
+                                                                                                                                   0.00
+                                                                                                                                                      RIPCN reduces GPU memory consumption by about 50% and accel-
+                                                                                                                                                      erates inference by nearly 80% compared with the full covariance
+                                                                                                                                                      model. This improvement arises from replacing the full O ((𝑇 𝑁 ) 2 )
+Figure 5: (a) shows the road impedance for PEMS08 segments                                                                                            covariance storage and O ((𝑇 𝑁 ) 3 ) decomposition with a low-rank
+over 100 minutes. (b) and (c) display the variations in road                                                                                          PCA representation of complexity O (𝐾𝑇 𝑁 ). Moreover, the full co-
+impedance during this period.                                                                                                                         variance target contains substantial noise and redundancy, resulting
+                                                                                                                                                      in noticeably worse predictive accuracy compared with RIPCN.
+                                                                                                                                                         Fig. 7 shows the efficiency of sampling-based probabilistic fore-
+                                                                                                                                                      casting methods on the PEMS08 dataset. The inference time for
+                                                                                                                                                      RIPCN includes the time for the mean predictor to generate the
+                                                                                                                                                      mean prediction and the time for uncertainty estimation. The re-
+                                                                                                                                                      sults show that STGNF, CSDI, and PriSTI have higher GPU memory
+                                                                                                                                                      usage. Diffusion-based models including CSDI, PriSTI, and Diff-
+                                                                                                                                                      STG have significantly longer inference times. This is because their
+                                                                                                                                                      sampling process requires multiple and time-consuming denoising
+                                                                  t                                                                          t        steps. In contrast, RIPCN demonstrates a significant advantage in
+                                                                                                                                                      inference time while using low GPU memory, thanks to its ability
+                                                                                                                                                      to generate multiple principal components at once and efficiently
+                                                                                                                                                      construct multiple samples.
+
+                                                                                                                                                      6     Conclusion
+                                                                                                                                                      In this paper, we propose the Road Impedance Principal Component
+                                                                  t                                                                          t        Network (RIPCN), a novel framework for probabilistic traffic flow
+                                                                                                                                                      forecasting. By integrating road impedance and principal compo-
+   Figure 6: Traffic flow forecasting curve on Seattle dataset.                                                                                       nents, RIPCN achieves interpretability, more accurate point and
+                                                                                                                                                      uncertainty estimates, and improved computational efficiency.
+
+                         GPU Memory Usage of Different Methods                                              Inference Time of Different Methods       7     Acknowledgments
+               8000             Latent ODE                                                   12000            Latent ODE
+
+
+
+
+                                                                      Inference Time (s/batch)
+                                DeepAR                                                                        DeepAR
+                                MC dropout                                                   10000            MC dropout                              This work was supported by the Beijing Natural Science Foundation
+
+ GPU Memory (MB)
+               6000             STGNF                                                                         STGNF
+                                CSDI                                                             8000         CSDI                                    (Grant Nos. L252034 and 4242029).
+                                PriSTI                                                           6000         PriSTI
+               4000             DiffSTG                                                                       DiffSTG
+                                RIPCN                                                            4000         RIPCN
+               2000
+                                                                                                 2000
+                     0                                                                             0
+
+
+
+          Figure 7: GPU memory and inference time comparison.
+
+
+interval covering the true values. This highlights RIPCN’s ability to
+accurately capture elevated uncertainty while avoiding overestima-
+tion under stable conditions, enabled by its principal component
+module. App. D compares RIPCN’s compact predictive intervals
+with the inflated variances of other models.
+,,                                                                                                                                                               Haochen Lv et al.
+
+
+References                                                                                      (1997), 59–67.
+ [1] Alexander Amini, Wilko Schwarting, Ava Soleimany, and Daniela Rus. 2020.              [25] Elias Nehme, Omer Yair, and Tomer Michaeli. 2023. Uncertainty quantification via
+     Deep evidential regression. Advances in neural information processing systems 33           neural posterior principal components. Advances in Neural Information Processing
+     (2020), 14927–14937.                                                                       Systems 36 (2023), 37128–37141.
+ [2] Yang An, Zhibin Li, Wei Liu, Haoliang Sun, Meng Chen, Wenpeng Lu, and                 [26] Yuyan Pan, Jifu Guo, and Yanyan Chen. 2022. Calibration of dynamic volume-
+     Yongshun Gong. 2024. Spatio-temporal Graph Normalizing Flow for Probabilistic              delay functions: A rolling horizon-based parsimonious modeling perspective.
+     Traffic Prediction. In Proceedings of the 33rd ACM International Conference on             Transportation research record 2676, 2 (2022), 606–620.
+     Information and Knowledge Management. 45–55.                                          [27] Esta Qiu, Navreet Virdi, Hanna Grzybowska, and Travis Waller. 2022. Recalibra-
+ [3] Craig F Ansley and Robert Kohn. 1984. On the estimation of ARIMA models with               tion of the BPR function for the strategic modelling of connected and autonomous
+     missing values. In Time Series Analysis of Irregularly Observed Data: Proceedings          vehicles. Transportmetrica B: transport dynamics 10, 1 (2022), 779–800.
+     of a Symposium held at Texas A & M University, College Station, Texas February        [28] Yulia Rubanova, Ricky TQ Chen, and David K Duvenaud. 2019. Latent ordinary
+     10–13, 1983. Springer, 9–37.                                                               differential equations for irregularly-sampled time series. Advances in neural
+ [4] Shaojie Bai, J Zico Kolter, and Vladlen Koltun. 2018. An empirical evaluation              information processing systems 32 (2019).
+     of generic convolutional and recurrent networks for sequence modeling. arXiv          [29] David Salinas, Valentin Flunkert, Jan Gasthaus, and Tim Januschowski. 2020.
+     preprint arXiv:1803.01271 (2018).                                                          DeepAR: Probabilistic forecasting with autoregressive recurrent networks. Inter-
+ [5] Werner Brilon, Justin Geistefeldt, and Hendrik Zurlinden. 2007. Implementing               national journal of forecasting 36, 3 (2020), 1181–1191.
+     the concept of reliability for highway capacity analysis. Transportation Research     [30] Zekai Shen, Haitao Yuan, Xiaowei Mao, Congkang Lv, Shengnan Guo, Youfang
+     Record 2027, 1 (2007), 1–8.                                                                Lin, and Huaiyu Wan. 2025. Towards An Efficient and Effective En Route Travel
+ [6] Chao Chen, Karl Petty, Alexander Skabardonis, Pravin Varaiya, and Zhanfeng                 Time Estimation Framework. arXiv preprint arXiv:2504.04086 (2025).
+     Jia. 2001. Freeway performance measurement system: mining loop detector data.         [31] Yusuke Tashiro, Jiaming Song, Yang Song, and Stefano Ermon. 2021. Csdi: Con-
+     Transportation research record 1748, 1 (2001), 96–102.                                     ditional score-based diffusion models for probabilistic time series imputation.
+ [7] Junyoung Chung, Caglar Gulcehre, KyungHyun Cho, and Yoshua Bengio. 2014.                   Advances in Neural Information Processing Systems 34 (2021), 24804–24816.
+     Empirical evaluation of gated recurrent neural networks on sequence modeling.         [32] A Vaswani. 2017. Attention is all you need. Advances in Neural Information
+     arXiv preprint arXiv:1412.3555 (2014).                                                     Processing Systems (2017).
+ [8] Zhiyong Cui, Ruimin Ke, Ziyuan Pu, and Yinhai Wang. 2018. Deep bidirectional          [33] Jianwei Wang, Naixuan Zhao, Linghui Xiang, and Chupei Wang. 2023. Abnormal
+     and unidirectional LSTM recurrent neural network for network-wide traffic speed            cascading dynamics based on the perspective of road impedance. Physica A:
+     prediction. arXiv preprint arXiv:1801.02143 (2018).                                        Statistical Mechanics and its Applications 627 (2023), 129128.
+ [9] Rui Dai, Shenkun Xu, Qian Gu, Chenguang Ji, and Kaikui Liu. 2020. Hybrid              [34] John Glen Wardrop. 1952. Road paper. some theoretical aspects of road traffic
+     spatio-temporal graph convolutional network: Improving traffic prediction with             research. Proceedings of the institution of civil engineers 1, 3 (1952), 325–362.
+     navigation data. In Proceedings of the 26th acm sigkdd international conference on    [35] Haomin Wen, Youfang Lin, Yutong Xia, Huaiyu Wan, Qingsong Wen, Roger
+     knowledge discovery & data mining. 3074–3082.                                              Zimmermann, and Yuxuan Liang. 2023. Diffstg: Probabilistic spatio-temporal
+[10] Michaël Defferrard, Xavier Bresson, and Pierre Vandergheynst. 2016. Convolu-               graph forecasting with denoising diffusion models. In Proceedings of the 31st ACM
+     tional neural networks on graphs with fast localized spectral filtering. Advances          International Conference on Advances in Geographic Information Systems. 1–12.
+     in neural information processing systems 29 (2016).                                   [36] Dongxia Wu, Liyao Gao, Matteo Chinazzi, Xinyue Xiong, Alessandro Vespignani,
+[11] Hao Fu, Zhong Wang, Yang Yu, Xianwei Meng, and Guiquan Liu. 2021. Traffic flow             Yi-An Ma, and Rose Yu. 2021. Quantifying uncertainty in deep spatiotemporal
+     driven spatio-temporal graph convolutional network for ride-hailing demand                 forecasting. In Proceedings of the 27th ACM SIGKDD Conference on Knowledge
+     forecasting. In Pacific-Asia Conference on Knowledge Discovery and Data Mining.            Discovery & Data Mining. 1841–1851.
+     Springer, 754–765.                                                                    [37] Yuefei Wu, Bin Shi, Bo Dong, Qinghua Zheng, and Hua Wei. 2024. The evi-
+[12] Ninad Gore, Shriniwas Arkatkar, Gaurang Joshi, and Constantinos Antoniou.                  dence contraction issue in deep evidential regression: Discussion and solution. In
+     2023. Modified bureau of public roads link function. Transportation Research               Proceedings of the AAAI Conference on Artificial Intelligence, Vol. 38. 21726–21734.
+     Record 2677, 5 (2023), 966–990.                                                       [38] Deguo Xia, Xiyan Liu, Wei Zhang, Hui Zhao, Chengzhou Li, Weiming Zhang,
+[13] Shengnan Guo, Youfang Lin, Letian Gong, Chenyu Wang, Zeyu Zhou, Zekai                      Jizhou Huang, and Haifeng Wang. 2022. DuTraffic: Live traffic condition pre-
+     Shen, Yiheng Huang, and Huaiyu Wan. 2023. Self-supervised spatial-temporal                 diction with trajectory data and street views at Baidu maps. In Proceedings of
+     bottleneck attentive network for efficient long-term traffic forecasting. In 2023          the 31st ACM International Conference on Information & Knowledge Management.
+     IEEE 39th International Conference on Data Engineering (ICDE). IEEE, 1585–1596.            3575–3583.
+[14] Shengnan Guo, Youfang Lin, Huaiyu Wan, Xiucheng Li, and Gao Cong. 2021.               [39] Gang Yang, Yunpeng Wang, Haiyang Yu, Yilong Ren, and Jindong Xie. 2018.
+     Learning dynamics and heterogeneity of spatial-temporal graph data for traffic             Short-term traffic state prediction based on the spatiotemporal features of critical
+     forecasting. IEEE Transactions on Knowledge and Data Engineering 34, 11 (2021),            road sections. Sensors 18, 7 (2018), 2287.
+     5415–5428.                                                                            [40] Bing Yu, Haoteng Yin, and Zhanxing Zhu. 2017. Spatio-temporal graph con-
+[15] James D Hamilton. 2020. Time series analysis. Princeton university press.                  volutional networks: A deep learning framework for traffic forecasting. arXiv
+[16] Nan He and Shengchuan Zhao. 2013. Discussion on influencing factors of free-               preprint arXiv:1709.04875 (2017).
+     flow travel time in road traffic impedance function. Procedia-social and behavioral   [41] Junbo Zhang, Yu Zheng, and Dekang Qi. 2017. Deep spatio-temporal residual net-
+     sciences 96 (2013), 90–97.                                                                 works for citywide crowd flows prediction. In Proceedings of the AAAI conference
+[17] Jonathan Ho, Ajay Jain, and Pieter Abbeel. 2020. Denoising diffusion probabilistic         on artificial intelligence, Vol. 31.
+     models. Advances in neural information processing systems 33 (2020), 6840–6851.       [42] Chuanpan Zheng, Xiaoliang Fan, Cheng Wang, and Jianzhong Qi. 2020. Gman: A
+[18] Jiawei Jiang, Chengkai Han, Wayne Xin Zhao, and Jingyuan Wang. 2023.                       graph multi-attention network for traffic prediction. In Proceedings of the AAAI
+     Pdformer: Propagation delay-aware dynamic long-range transformer for traffic               conference on artificial intelligence, Vol. 34. 1234–1241.
+     flow prediction. In Proceedings of the AAAI conference on artificial intelligence,    [43] Jie Zhou, Ganqu Cui, Shengding Hu, Zhengyan Zhang, Cheng Yang, Zhiyuan Liu,
+     Vol. 37. 4365–4373.                                                                        Lifeng Wang, Changcheng Li, and Maosong Sun. 2020. Graph neural networks:
+[19] Xiyuan Jin, Jing Wang, Shengnan Guo, Tonglong Wei, Yiji Zhao, Youfang Lin,                 A review of methods and applications. AI open 1 (2020), 57–81.
+     and Huaiyu Wan. 2024. Spatial–temporal uncertainty-aware graph networks               [44] Eric Zivot and Jiahui Wang. 2006. Vector autoregressive models for multivariate
+     for promoting accuracy and reliability of traffic forecasting. Expert Systems with         time series. Modeling financial time series with S-PLUS® (2006), 385–429.
+     Applications 238 (2024), 122143.
+[20] Valeria Laynes-Fiascunari, Edgar Gutierrez-Franco, Luis Rabelo, Alfonso T
+     Sarmiento, and Gene Lee. 2023. A Framework for Urban Last-Mile Delivery
+     Traffic Forecasting: An In-Depth Review of Social Media Analytics and Deep
+     Learning Techniques. Applied Sciences 13, 10 (2023), 5888.
+[21] Yaguang Li, Rose Yu, Cyrus Shahabi, and Yan Liu. 2018. Diffusion Convolutional
+     Recurrent Neural Network: Data-Driven Traffic Forecasting. In International
+     Conference on Learning Representations.
+[22] Mingzhe Liu, Han Huang, Hao Feng, Leilei Sun, Bowen Du, and Yanjie Fu. 2023.
+     Pristi: A conditional diffusion framework for spatiotemporal imputation. In 2023
+     IEEE 39th International Conference on Data Engineering (ICDE). IEEE, 1927–1939.
+[23] James E Matheson and Robert L Winkler. 1976. Scoring rules for continuous
+     probability distributions. Management science 22, 10 (1976), 1087–1096.
+[24] Michiel M Minderhoud, Hein Botma, and Piet HL Bovy. 1997. Assessment of
+     roadway capacity estimation methods. Transportation research record 1572, 1
+RIPCN: A Road Impedance Principal Component Network for Probabilistic Traffic Flow Forecasting                                                             ,,
+
+
+A     Theoretical Justification of Mean Correction                                     which recovers the target when 𝑡𝑘 = −1:
+      via Spatiotemporal Principal Components                                                                     X̂𝑝 + X = X𝑃 .
+To understand how the spatiotemporal principal components con-
+tribute to improving the predicted mean, we provide a theoretical                         Conclusion. These derivations demonstrate that under ideal
+analysis. Specifically, we show that under ideal conditions, the                       conditions, where the learned principal directions perfectly match
+learned principal directions can be used to correct the prior mean                     the direction between the prior and true values, the sampled cor-
+prediction toward the true value. This refinement process is driven                    rection can exactly recover the ground truth. In practice, since w𝑘
+by the interplay between the PCA-related loss terms and the sam-                       is only an approximation, the correction may not be perfect, but
+pling mechanism, enabling adaptive adjustment along dominant                           the prediction can still be adjusted toward X𝑃 . This confirms that
+directions in the data.                                                                principal components can effectively guide mean correction.
+   Directional alignment via L𝐷 (defined in Eq. 12). Under the                            Moreover, the role of 𝑡𝑘 is crucial. As the principal directions
+unit norm constraint ∥w𝑘 ∥ 2𝐹 = 1, minimizing the loss                                 obtained from L𝐷 may be aligned or anti-aligned with the data, 𝑡𝑘
+                                                                                       must adapt its sign accordingly. In addition, the magnitude of 𝑡𝑘
+                                  ∑︁ 𝐾
+                                     ∑︁                                                can be adjusted in practice to optimize the degree of adjustment
+                        L𝑤 = −               ⟨w𝑘 , X⟩ 2𝐹                               and reflect predictive uncertainty.
+                                  X∈ D 𝑘=1
+
+is equivalent to maximizing ⟨w𝑘 , X⟩ 2𝐹 for each principal component                   B     Details of the baselines and metrics
+w𝑘 and sample X.                                                                       For each dataset, baseline hyperparameters are tuned based on
+    By the matrix Cauchy-Schwarz inequality:                                           recommended and default values to ensure optimal performance.
+                  ⟨w𝑘 , X⟩ 2𝐹 ≤ ∥w𝑘 ∥ 2𝐹 · ∥X∥ 2𝐹 = ∥X∥ 2𝐹 ,                           Since both DER and SDER focus on loss function design for uncer-
+                                                                                       tainty modeling, we unify the backbone architecture by employing
+with equality if and only if w𝑘 and X are aligned. Thus, the theo-
+                                                                                       PDFormer [18] in all settings to ensure a fair and consistent com-
+retical optimal solution is:
+                                                                                       parison.
+                                    X                                                     As for metrics, we use the Continuous Ranked Probability Score
+                           w𝑘∗ = ±       .
+                                   ∥X∥ 𝐹                                               (CRPS) [23] and the Mean Interval Score (MIS) [36].
+                                    X
+We first consider the case w𝑘∗ = ∥X∥  𝐹
+                                        , for which the inner product                     MIS is defined for estimated upper and lower confidence bounds.
+achieves its maximum:                                                                  For a one dimensional random variable 𝑍 ∼ P𝑍 , if the estimated
+                                                                                       upper and lower confidence bounds are 𝑢 and 𝑙, where 𝑢 and 𝑙 are
+                                ⟨X, X⟩ 𝐹 2
+                                         
+                    ∗     2
+                                             = ∥X∥ 2𝐹 .
+                                                                                                𝜌       𝜌
+                   w𝑘 , X 𝐹 =                                                          the (1 − 2 ) and 2 quantiles for the (1 − 𝜌) confidence interval, MIS
+                                 ∥X∥ 𝐹
+                                                                                       is defined using samples 𝑧𝑖 ∼ P𝑍 :
+   Variance consistency via L𝑉 . The variance loss L𝑉 (defined
+                                                                                                                  𝑁 
+in Eq. 16) encourages the predicted variance 𝜎𝑘2 to approximate the                                            1 ∑︁               2
+                                                                                              MIS𝑁 (𝑢, 𝑙; 𝜌) =         (𝑢 − 𝑙) + (𝑧𝑖 − 𝑢)I{𝑧𝑖 > 𝑢}
+actual variance along the direction w𝑘 , given by:                                                             𝑁 𝑖=1              𝜌
+                              𝜎𝑘2 = ⟨w𝑘 , X⟩ 2𝐹 .
+                                                                                                                                                     
+                                                                                                                                  2
+                                                                                                                                + (𝑙 − 𝑧𝑖 )I{𝑧𝑖 < 𝑙 } .
+                                          X
+Substituting the optimal direction w𝑘∗ = ∥X∥ 𝐹
+                                               yields:                                                                            𝜌
+                          2                                                          We use the MIS suggested in [36] for 95% confidence intervals. The
+                   X
+          𝜎𝑘2 =         , X = ∥X∥ 2𝐹 ⇒ 𝜎𝑘∗ = ∥X∥ 𝐹 .                                   upper and lower bounds are determined by the 97.5th percentile
+                  ∥X∥ 𝐹     𝐹                                                          and the 2.5th percentile of the sampled data.
+   Sampling refinement via predicted uncertainty. According                               CRPS is a metric to evaluate the performance of probabilistic
+to the sampling equation (Eq. 17), the predicted target is:                            prediction, which is commonly used to measure the compatibility
+                                                   X                                   of an estimated probability distribution 𝐹 with an observation 𝑥:
+              X̂𝑝 + 𝑡𝑘 𝜎𝑘∗ w𝑘∗ = X̂𝑝 + 𝑡𝑘 ∥X∥ 𝐹 ·                                                                   ∫
+                                                  ∥X∥ 𝐹
+                                                                                                     CRPS(𝐹, 𝑥) = (𝐹 (𝑧) − I{𝑥 ≤ 𝑧}) 2 d𝑧,
+                                  = X̂𝑝 + 𝑡𝑘 X.                                                                       R
+
+Given that X = X𝑃 − X̂𝑝 , we can further write:                                        where I{𝑥 ≤ 𝑧} is an indicator function which equals one if 𝑥 ≤ 𝑧,
+                                                                                       and zero otherwise. Smaller CRPS means better performance. We
+                     X̂𝑝 + 𝑡𝑘 X = X̂𝑝 + 𝑡𝑘 (X𝑃 − X̂𝑝 )                                 uniformly approximate CRPS using a set of fixed quantiles (ranging
+                                 = (1 − 𝑡𝑘 ) X̂𝑝 + 𝑡𝑘 X𝑃 .                             from 0.05 to 0.95 with a step size of 0.05), where the prediction error
+                                                                                       at each quantile is measured by the corresponding pinball loss (i.e.,
+Thus, when 𝑡𝑘 = 1, the sampled prediction exactly recovers the                         quantile loss) to evaluate the discrepancy between the predicted
+ground truth:                                                                          distribution and the ground truth.
+                        X̂𝑝 + X = X𝑃 .                                                    For DER and SDER, we construct predictive distributions from
+   Symmetric case for negative alignment. Now consider the                             the output parameters and sample 50 instances from each to esti-
+              X
+case w𝑘∗ = − ∥X∥ 𝐹
+                   . The analysis is analogous, leading to:                            mate MIS and CRPS. In contrast, other methods inherently produce
+                                                                                       multiple samples during inference, enabling direct computation of
+                        X̂𝑝 + 𝑡𝑘 𝜎𝑘∗ w𝑘∗ = X̂𝑝 − 𝑡𝑘 X,                                 MIS and CRPS via quantile-based approximation.
+,,                                                                                                                                                        Haochen Lv et al.
+
+
+C    Visualization of the predicted principal                               all scenarios, regardless of actual variability. These observations
+     components                                                             highlight the importance of explicitly modeling the spatiotemporal
+                                                                            correlation of uncertainty, which enables more precise and tighter
+Fig. 8 presents the real probability distributions of traffic flow for
+                                                                            uncertainty quantification.
+Roads 9 and 11 in the Seattle dataset alongside the principal compo-
+nents (PCs) predicted by RIPCN. Notably, PC_1 effectively captures                                  Joint Distribution of Road 9 and Road 11                  0.00018
+the main direction of data fluctuation, the dominant axis along                                                                                   PC_1        0.00016
+                                                                                                                                                  PC_2
+which the probability distribution extends, while the other two PCs                                                                               PC_3        0.00014
+
+
+
+
+                                                                                  Flow of Road_11
+                                                                                                                                                              0.00012
+show only slight deviations. This indicates that the first principal
+                                                                                                                                                              0.00010
+component successfully represents the primary mode of variability                                                                                                   Density
+                                                                                                                                                              0.00008
+
+in the data, which is crucial for accurate uncertainty modeling.                                                                                              0.00006
+
+    The left part of Fig. 9 visualizes the relationship among multiple                                                                                        0.00004
+
+                                                                                                                                                              0.00002
+sampled values, the predictive mean, and the true observed val-
+                                                                                                                                                              0.00000
+ues for the DiffSTG model, depicted in a 3D plot for Roads 9, 10,                                               Flow of Road_9
+and 11 across four consecutive time steps. Because DiffSTG does
+not explicitly consider the directionality of data fluctuations nor         Figure 8: The probability distributions of Road 9 and 11 in
+the spatiotemporal correlations inherent in uncertainty, its sam-           Seattle and the PCs predicted by RIPCN.
+pled values appear widely scattered without exhibiting meaningful
+correlation to the true values. This lack of structure results in an
+overestimation of predictive variance and less reliable uncertainty
+quantification.
+    In contrast, the right part of Fig. 9 illustrates our RIPCN approach.
+It displays the mean predictions obtained from the pretrained mean
+predictor, the sampled values modulated by PC_1, and the mean
+of these sampling predictions. Our method clearly captures the
+principal direction of joint fluctuations in the data with markedly
+higher accuracy. The sampled values are not randomly scattered
+but rather extend toward and encompass the true values, effectively
+aligning the uncertainty estimation with the actual joint variability
+observed between spatially and temporally correlated variables.                 Visualization of samples from DiffSTG                 Visualization of samples from RIPCN
+
+This improved representation of uncertainty makes the model’s
+predictions more reliable.
+    Furthermore, by better capturing the direction of fluctuations,         Figure 9: Visualization of samples from DiffSTG and RIPCN.
+the mean of the sampled values is consistently closer to the true
+values compared to the original pretrained mean input to the model.
+This improvement reflects how modeling the principal components
+and their dynamics leads to refined point estimates as well as un-
+certainty quantification.
+    These advantages stem from RIPCN’s unique mechanism: it
+dynamically evolves the impedance graph to model realistic traf-
+fic flow transition patterns, and subsequently outputs principal
+components that encapsulate the spatiotemporal correlations of
+uncertainty. By integrating these domain-specific insights, RIPCN
+                                                                                                                          t                                                   t
+significantly enhances both the interpretability and accuracy of
+probabilistic traffic flow forecasting.
+
+D    The uncertainty of RIPCN vs. the uncertainty
+     of overestimation
+Fig. 10 presents a comparison of the predictive variances produced
+by DiffSTG and RIPCN. DiffSTG exhibits consistently overestimated
+variances, while RIPCN produces compact and accurate variance
+estimates. Specifically, RIPCN assigns minimal variance during sta-                                                      t                                                    t
+ble periods and appropriately larger variance during traffic surges
+and peak hours, effectively covering the true values. This behavior
+is of great practical significance, as it reflects the model’s ability      Figure 10: Comparison of the variances of DiffSTG and
+to adapt its uncertainty based on the underlying traffic dynamics.          RIPCN
+In contrast, DiffSTG maintains high uncertainty estimates across
+

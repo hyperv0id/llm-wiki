@@ -1,0 +1,598 @@
+                                     The Fortieth AAAI Conference on Artificial Intelligence (AAAI-26)
+
+
+
+
+                  Adaptive Frequency Pathways for Spatiotemporal Forecasting
+                   Yanjun Qin1 * , Yuchen Fang2 * , Xinke Jiang2 , Hao Miao3† , Xiaoming Tao1,4
+    1
+        School of Computer Science and Technology, Research Center for Multimodal Information Perception and Intelligent
+                                         Processing, Xinjiang University, Urumqi, China
+                          2
+                            University of Electronic Science and Technology of China, Chengdu, China
+                                   3
+                                     The Hong Kong Polytechnic University, Hongkong, China
+                                               4
+                                                 Tsinghua University, Beijing, China
+                            qinyanjun@xju.edu.cn, fyclmiss@gmail.com, thinkerjiang@foxmail.com
+                                      hao.miao@polyu.edu.hk, taoxm@mail.tsinghua.edu.cn
+
+
+                            Abstract
+  Spatiotemporal forecasting is a fundamental task in areas
+  such as traffic flow prediction, environmental sensing, and
+  urban planning. Recent advances have shown that decom-
+  posing temporal signals into multiple frequencies and mod-
+  eling them jointly with spatial structures can significantly
+  enhance forecasting performance. However, existing multi-
+  frequency forecasting models still face two critical limita-
+  tions. First, the importance of different temporal frequencies
+  evolves over time, yet most models assume fixed or static fre-
+  quency contributions. Second, spatial dependencies are inher-
+  ently frequency-sensitive. For instance, low-frequency com-
+  ponents often align with global spatial patterns, while high-            Figure 1: Spatio-temporal frequency analysis. (a) A repre-
+  frequency components tend to correspond to localized inter-              sentative sensor time series. (b) Varying frequency energy
+  actions. However, current approaches typically use a shared              patterns across time demonstrate the dynamic evolution of
+  spatial information across all frequencies, introducing spa-             temporal frequency importance. (c) Joint analysis of tempo-
+  tiotemporal inconsistency. To address these challenges, we               ral and spatial frequency indices indicates that spatial depen-
+  propose a novel Adaptive Frequency Pathways (AdaFre) for                 dencies are frequency-specific.
+  spatiotemporal forecasting, which adaptively captures both
+  dynamic frequency relevance and frequency-aligned spatial
+  structures. AdaFre employs a multi-frequency routing mech-
+  anism to dynamically select and aggregate the most informa-              monolithic designs tend to overlook the inherent multi-scale
+  tive temporal frequency components, while associating each               nature of spatiotemporal dynamics, limiting their capacity
+  with its corresponding spatial representation derived from               to generalize across varying temporal rhythms and spatial
+  frequency-aware embeddings. Spatiotemporal backbones are                 granularities (Fang et al. 2023b; Liu et al. 2025d).
+  then used to model each path independently before final                     To overcome these limitations, recent studies have pro-
+  aggregation. Extensive experiments on several real-world
+  datasets demonstrate that AdaFre significantly outperforms
+                                                                           posed decomposition-based multi-path models that break
+  state-of-the-art baselines.                                              time series into components at different frequencies, and
+                                                                           then jointly encode spatial dependencies under each tem-
+                                                                           poral scale (Cao et al. 2025). This class of methods has
+                     1    Introduction                                     demonstrated substantial performance gains by allowing
+Spatiotemporal forecasting plays a vital role in real-world                models to capture spatiotemporal dependencies at multi-
+applications such as traffic management, environmental                     ple resolutions. For instance, extracting periodic patterns
+monitoring, and urban planning (Chen et al. 2021; Fang                     from low-frequency trends and detecting transient anoma-
+et al. 2025b; Miao et al. 2024). The core challenge lies                   lies from high-frequency components. By explicitly disen-
+in accurately modeling complex dependencies that evolve                    tangling frequency-specific information, these models have
+across both space and time (Liu et al. 2025a,b,c; Miao et al.              achieved more robust and interpretable forecasting results.
+2025). Traditional approaches often adopt unified modeling                 Despite these improvements, existing frequency-aware spa-
+paradigms, attempting to learn global spatiotemporal pat-                  tiotemporal models still face two fundamental challenges.
+terns from raw observations (Liu et al. 2023). However, such                  Temporal Frequency Dynamics. A critical yet underex-
+   * These authors contributed equally.                                    plored aspect of spatiotemporal forecasting is the dynamic
+   †
+     Corresponding author.                                                 importance of temporal frequency components. Unlike static
+Copyright © 2026, Association for the Advancement of Artificial            signals, real-world time series often exhibit non-stationary
+Intelligence (www.aaai.org). All rights reserved.                          frequency characteristics due to evolving external condi-
+
+
+                                                                   15653
+tions, human behaviors, or event-driven disruptions. For ex-               separately, followed by a learned aggregation across fre-
+ample, in traffic systems, low-frequency components (such                  quencies to produce the final prediction. Extensive experi-
+as morning and evening commute patterns) dominate dur-                     ments on several spatiotemporal datasets demonstrate that
+ing rush hours, while high-frequency components (such as                   AdaFre consistently outperforms state-of-the-art methods.
+sudden traffic accidents or road closures) become more rele-                 In summary, this paper makes following contributions:
+vant during off-peak periods or special events. As illustrated             • We introduce a novel AdaFre with adaptive frequency
+in Figure 1 (b), the frequency energy distribution of a traffic              pathways that dynamically selects most relevant temporal
+sensor in the PeMSD4 dataset varies significantly across dif-                frequency components, allowing the model to adaptively
+ferent times of day. Specifically, low-frequency components                  focus on frequency-specific patterns over time.
+dominate during early morning hours (reflecting stable com-
+muting trends), whereas high-frequency energy spikes in the                • We align spatial dependencies with temporal frequencies,
+evening, possibly reflecting irregular behaviors, congestion,                enabling the model to capture frequency-specific spatial
+or anomalies. This dynamic shift in frequency importance                     structures and mitigate spatiotemporal inconsistency.
+suggests that a fixed-weighted fusion of all frequency com-                • Extensive experiments on multiple real-world spatiotem-
+ponents, as adopted by most existing models, fails to capture                poral datasets demonstrate that our approach achieves sub-
+the changing predictive relevance of each component over                     stantial improvements over state-of-the-art baselines, es-
+time. Instead, what is needed is a mechanism that can adap-                  pecially in scenarios with strong frequency dynamics.
+tively select and weight frequency components based on the
+current temporal context                                                                       2    Preliminaries
+   Frequency-Specific Spatial Dependency. In addition to                   2.1   Spatiotemporal Data
+temporal dynamics, spatial dependencies are not uniform                    The spatiotemporal data is collected from a system of N
+across temporal frequencies. Different temporal frequency                  spatial nodes (e.g., traffic sensors, weather stations, or mon-
+components often correspond to qualitatively different spa-                itoring sites) over T discrete time steps. Let X ∈ RT ×N ×C
+tial interaction patterns (Liu et al. 2025e). For instance, low-           denote the historical observations, where T is the number
+frequency trends—such as periodic weather changes or daily                 of past time steps, N is the number of spatial nodes, C is
+traffic flows—typically reflect broad, globally coherent phe-              the number of features per node (e.g., traffic speed, temper-
+nomena, affecting most locations in a correlated manner.                   ature). Each slice Xt ∈ RN ×C corresponds to the observa-
+In contrast, high-frequency variations—such as local ac-                   tions of all spatial nodes at time step t. To model spatial
+cidents, construction activity, or sensor malfunctions—are                 dependencies among the N nodes, we construct a spatial
+often spatially localized, impacting only small subsets of                 graph G = (V, E), where V = {v1 , v2 , . . . , vN } is the set
+nodes or regions. This phenomenon is evident in Figure 1                   of nodes, E ⊆ V × V is the set of edges representing spatial
+(c), where we analyze the joint distribution of temporal and               connections. The graph structure is encoded by an adjacency
+spatial frequency indices. The visualization reveals that tem-             matrix A ∈ RN ×N , where Aij indicates the strength of spa-
+poral high-frequency components co-occur with higher spa-                  tial dependency between node i and node j. The adjacency
+tial frequency indices, suggesting more fragmented or lo-                  matrix can be defined based on physical distance, functional
+calized spatial influence. Conversely, low-frequency compo-                correlation, or learned adaptively from data (Li et al. 2018).
+nents exhibit smoother spatial propagation, reflected by their
+lower spatial frequency index. However, most existing spa-                 2.2   Spatiotemporal Forecasting
+tiotemporal models rely on a shared or static spatial graph                Given the past T observations X ∈ RT ×N ×C , the goal of
+structure across all temporal components, implicitly assum-
+                                                                           spatiotemporal forecasting is to predict the future T̂ time
+ing that spatial dependencies are independent of temporal
+                                                                           steps of all nodes:
+frequency. This frequency-agnostic spatial prior introduces
+inconsistency: it may enforce global interactions even when                      Y = {XT +1 , XT +2 , . . . , XT +T̂ } ∈ RT̂ ×N ×C ,   (1)
+only local, high-frequency patterns are relevant, or ignore
+long-range influences in low-frequency regimes.                            which can be predicted through a learnd function:
+   To address these limitations, we propose a novel Adap-                                          Ŷ = Fθ (X, A),                     (2)
+tive Frequency Pathways (AdaFre) for spatiotemporal fore-
+casting, which can model frequency-aware temporal dynam-                   where Fθ (·) is a spatiotemporal model that captures both
+ics and spatial structures in an adaptive and unified man-                 temporal dynamics and spatial correlations to produce accu-
+ner. AdaFre first employs a multi-frequency routing mech-                  rate predictions for each node at each future time step.
+anism that adaptively selects the most relevant temporal fre-
+quency components, thereby mitigating the impact of dy-                                            3   Method
+namically irrelevant or noisy frequencies. Then, for each se-              As shown in Figure 2, our Adaptive Frequency Pathway
+lected frequency, AdaFre further associates it with a tai-                 (AdaFre) is composed of two main components: a spa-
+lored spatial embedding, capturing the corresponding spa-                  tiotemporal multi-frequency decomposition and an adaptive
+tial dependency at that frequency level and avoiding con-                  pathway mechanism. The first part aims to capture multi-
+flicts arising from frequency-agnostic spatial graphs. Fi-                 resolution temporal dynamics and corresponding spatial de-
+nally, frequency-specific spatiotemporal backbones are em-                 pendencies. It begins by decomposing the input time se-
+ployed to encode and predict each frequency component                      ries into multiple frequency components using a temporal
+
+
+                                                                   15654
+                                                                         we first apply the Discrete Fourier Transform (DFT) along
+                          …                  Output     𝑌F               the temporal axis:
+
+  (b)                                                                                 X̂ = FFT(X, dim = 0) ∈ CT ×N ×C .                   (3)
+                                                                         The DFT produces a symmetric spectrum of complex-
+                          …                Backbones 𝐹! (D)              valued coefficients that encode temporal periodicity at each
+                                                                         spatial node. Due to Hermitian symmetry for real signals,
+                                                                         only the first T2 + 1 frequency bins are unique and
+            Multi-Frequency Routing                                      meaningful. We denote this as the valid frequency range
+                                                                         X̂[0:⌊ T ⌋+1] . We divide this valid frequency range into P
+                                                                                2
+
+                   IFFT                                                  non-overlapping frequency bands and each frequency band
+                                                                         Ip (for p = 1, . . . , P ) is defined as a contiguous index set:
+                          …                 Spectral   𝒰                          ($                        %       $             %)
+                                                                                     (p − 1)( T2 + 1)                 p( T2 + 1)
+                                                                                                 
+      (a)
+                          …
+                                           Frequency ℋ
+                                                                          Ip =                                ,...,                      , (4)
+                                                                                                P                          P
+                   FFT
+                                                                                                                                      
+                                                                                                                              ⌊ T2 ⌋+1
+                                                                         so that each band covers approximately                   P       fre-
+                      …                      Input     𝑋, 𝐴              quency components. This ensures that the entire frequency
+                                                                         space is evenly divided, with band I1 covering the lowest-
+        Figure 2: The overview of the proposed AdaFre                    frequency (i.e., long-term trend), band IP capturing the
+                                                                         highest-frequency dynamics (e.g., noise or rapid changes),
+                                                                         and intermediate bands modeling medium-range temporal
+transform, followed by generating frequency-specific spec-               fluctuations. For each band p, we zero out the DFT coeffi-
+tral spatial embeddings. The second part focuses on adap-                cients outside Ip , and apply the Inverse FFT to project the
+tively selecting and integrating frequency paths. A learnable            frequency-limited signal back into the time domain:
+routing module dynamically identifies the most informative                                                
+frequencies for a given context, and a weighted fusion mod-                        H (p) = Re IFFT X̂Ip        ∈ RT ×N ×C .       (5)
+ule aggregates their outputs.
+                                                                         Each resulting H (p) is a time-domain sequence that only
+3.1     Spatiotemporal Multi-Frequency Network                           preserves the temporal patterns within the frequency band
+To capture temporal dynamics at multiple resolutions and                 Ip . Collectively, these form a set of band-limited temporal
+their corresponding spatial structures, we first transform               views of the same signal:
+the spatiotemporal data into the frequency domain and ex-                                     n                           o
+tract frequency-specific representations along with matched                             H = H (1) , H (2) , . . . , H (P ) .      (6)
+spectral spatial embeddings. These are then jointly modeled
+through a spatiotemporal backbone.                                       These frequency-specific representations provide diverse
+                                                                         and disentangled temporal features, which are then passed to
+Frequency Decomposition via Temporal Transform.                          downstream adaptive pathway mechanism for dynamic fre-
+Spatiotemporal data often exhibit behaviors at multiple tem-             quency selection and fusion.
+poral scales. These multi-scale temporal dynamics are not
+only informative for forecasting but also heterogeneous, i.e.,           Frequency-Aware Graph Spectral Embeddings. Spa-
+different time scales may require distinct modeling strate-              tiotemporal data often reside on irregular spatial graphs,
+gies. While some recent works attempt to model tempo-                    where node-wise correlations are best captured by the un-
+ral hierarchies through sequential or multi-resolution de-               derlying graph topology. To encode this spatial structure
+signs, they often do so implicitly, without explicitly sepa-             into learning, graph spectral embeddings, typically derived
+rating or exploiting frequency information. To address this,             from the Laplacian eigendecomposition, have been widely
+we adopt the Discrete Fourier Transform (DFT) to decom-                  adopted in spatiotemporal forecasting tasks (Jiang et al.
+pose temporal signals into constituent frequencies, which                2023). These embeddings act as frequency-like bases that re-
+projects time-domain data into the frequency domain us-                  veal multi-scale diffusion patterns and spatial heterogeneity,
+ing a well-defined and invertible basis. Compared to wavelet             greatly benefiting spatial relational modeling. While spec-
+or learned frequency decompositions, DFT separates differ-               tral embeddings are effective, existing approaches typically
+ent components into distinct frequency channels, which can               adopt a single set of graph spectral features for all temporal
+be directly interpreted and manipulated. This design facili-             components, implicitly assuming that spatial patterns are in-
+tates reduced interference between low- and high-frequency               variant across time frequencies. This assumption, however,
+signals and specialized processing of different temporal pat-            is often unrealistic. In real-world scenarios low-frequency
+terns for downstream control (e.g., selective modeling or fu-            temporal trends often reflect global, stable spatial interac-
+sion). Specifically, given an input spatiotemporal sequence,             tions, while high-frequency components may correspond to
+
+
+                                                                 15655
+localized or rapidly changing spatial dependencies. Apply-               Frequency-Specific Spatiotemporal Modeling. Each
+ing a shared spectral embedding across all temporal fre-                           ˜        ˜
+                                                                         pair (H (Ik ) , U (Ik ) ) in top-K frequencies captures temporal
+quency bands introduces an inductive bias mismatch, i.e.,                behavior and corresponding spatial structure at the I˜k -
+the spatial representation may amplify irrelevant correla-
+                                                                         th frequency. We feed each pair into I˜k -th spatiotemporal
+tions or suppress informative local signals and lead to rep-                                       (I˜ )
+resentation inconsistency and noisy error propagation. To                backbone network fθ k . In this paper, we adopt STID (Shao
+bridge this inconsistency, we propose to co-decompose the                et al. 2022) to highlight the improvements introduced by
+graph spectrum into P partitions, aligned with the temporal              our frequency adaptation mechanism, avoiding confounding
+frequency bands. Concretely, given the normalized Lapla-                 effects from overly complex backbones:
+cian matrix L ∈ RN ×N , we compute its eigendecomposi-                                       ˜           (I˜ )            ˜         ˜
+tion:                                                                                    Ŷ (Ik ) = fθ k (H (Ik ) , U (Ik ) ).                (11)
+                         L = U ΛU ⊤ ,                      (7)           Frequency-Aware Fusion. Even among the selected fre-
+               N ×N
+where U ∈ R          contains the eigenvectors (graph Fourier            quency representations, not all contribute equally. For in-
+bases), and Λ ∈ RN ×N is a diagonal matrix of eigenval-                  stance, low-frequency components may reflect long-term
+ues. Then we partition the eigenvectors into P contiguous                trends, while high-frequency ones carry short-term bursts.
+spectral groups:                                                         Therefore, we design a context-aware fusion mechanism that
+                       h    i                                            dynamically weighs selected frequency-specific predictions
+            U (p) = U :, Iˆp , p = 1, 2, . . . , P ,       (8)                                                                       ˜
+                                                                         based on their utility. After obtaining the predictions Ŷ (Ik )
+where each index set Iˆp covers P consecutive eigenvec-
+                                  N                                    from the spatiotemporal backbone for selected frequency in-
+tors. The ordering follows the eigenvalue magnitudes (from               dices I˜k , we perform a weighted aggregation:
+low to high graph frequency), ensuring that U (1) captures                                    ˜
+                                                                                             |I|                               ˜
+                                                                                                                              |I|
+global spatial modes, U (P ) captures high-frequency local                                                   (I˜k )
+                                                                                             X                                X
+                                                                                      Ŷ =         αk · Ŷ            ,             αk = 1.   (12)
+patterns, and intermediate U (p) model meso-scale spatial de-                                k=1                              k=1
+pendencies. This results in a set of graph spectral embed-
+dings U = {U (p) }P                                                      The fusion weights are computed via softmax normaliza-
+                    p=1 , where each is specialized for a par-
+ticular temporal frequency band. Such pairing enables us to              tion. This soft fusion step ensures that the model captures
+inject frequency-specific spatial priors into the model in a             complementary patterns across frequencies while maintain-
+fully disentangled fashion.                                              ing flexibility in how much each contributes.
+
+3.2   Adaptive Pathways                                                  3.3   Training Objective
+Although the multi-frequency representations enable com-                 Supervised Forecasting Loss To guide the backbone to-
+prehensive temporal decomposition, the model so far treats               ward accurate frequency-specific modeling, we apply the
+all frequencies equally, regardless of the specific spatiotem-           mean absolute error (MAE) loss the final fused prediction:
+poral context. However, in real-world systems, the impor-
+                                                                                                  Lpred = ∥Ŷ − Y ∥2 ,                        (13)
+tance of different frequency components often varies de-
+pending on the scenario, e.g., rush hour traffic patterns or             where Y is the ground truth future observation. This loss en-
+seasonal climate shifts. Thus, we propose an adaptive path-              courages each frequency branch to learn effective spatiotem-
+way to dynamically identify and utilize the most relevant                poral representations relevant to its spectral focus.
+frequency components for each input sequence, enhancing
+both efficiency and accuracy.                                            Frequency Balancing Loss Without additional con-
+                                                                         straints, the frequency router may overfit to a few dominant
+Multi-Frequency Routing. Let the input sequence be                       frequencies (e.g., always selecting low-frequency trends),
+X ∈ RT ×N ×C . Given P extracted frequency-specific rep-                 ignoring others even if they are useful in rare but important
+resentations {H (p) }P
+                     p=1 , we compute their relevance scores             cases. To avoid this, we introduce a frequency usage regular-
+of each node via a learned score function gϕ (·), which maps             izer to encourage balanced exploration and utilization of all
+input X into a soft frequency importance distribution:                   frequency paths. Let r̃p be the average selection probability
+                                                                         for the p-th frequency over a mini-batch:
+                   R = gϕ (X) ∈ RN ×P .                   (9)
+                                                                                                              B           N
+Then we apply softmax normalization with temperature                                                     1 X X (i)
+scaling to derive probability. The process for node i can be                                     r̃p =            r̂ ,                        (14)
+                                                                                                         B i=1 j=1 jp
+formulated as:
+                            exp(rip /τ )                                 where B is the batch size. We define the balancing loss as:
+                  r̂ip = PK                 ,           (10)
+                           j=1 exp(rij /τ )                                                        P          2
+                                                                                                 X           1
+                                                                                          Lbal =       r̃p −       .             (15)
+and select the top-K frequency indices I˜ = TopK(R̂, K) on                                                   P
+                                                                                                  p=1
+the frequency dim. This mechanism allows the model to pri-
+oritize frequencies most aligned with the current dynamics,              This term penalizes deviation from uniform frequency usage
+while discarding irrelevant components.                                  across the training set, promoting diverse routing decisions.
+
+
+                                                                 15656
+ Datasets    Nodes       Interval   Length       Time Span                  Metrics To evaluate the predictive accuracy of all mod-
+                                                                            els, we adopt three widely used metrics: Mean Absolute Er-
+ PeMSD3       358        5 mins     26208      09/2018-11/2018
+ PeMSD4       307        5 mins     16992      01/2018-02/2018              ror (MAE), Root Mean Squared Error (RMSE), and Mean
+ PeMSD7       883        5 mins     28224      05/2017-08/2017              Absolute Percentage Error (MAPE). These metrics provide
+ PeMSD8       170        5 mins     17856      07/2016-08/2016              a comprehensive assessment of both absolute and relative
+                                                                            forecasting performance across different datasets.
+                 Table 1: Dataset statistics.                               Implementation Details All models are implemented us-
+                                                                            ing the PyTorch framework and trained with the Adam op-
+                                                                            timizer. Our model is trained for 100 epochs with an initial
+Overall Objective The final objective combines the main                     learning rate of 0.001. The learning rate is halved at the 2nd,
+spatiotemporal prediction loss with the balancing loss:                     50th, and 80th epochs to improve convergence stability. Fol-
+                                                                            lowing previous works, we forecast the next 12 time steps
+                     Ltotal = Lpred + Lbal .                 (16)           (corresponding to 1 hour) but significantly extend the histor-
+                                                                            ical input to 288 steps (i.e., 1 day) to better capture temporal
+                                                                            patterns and highlight the role of frequency decomposition.
+                     4     Experiments                                      For hyperparameter settings, we divide the input time series
+4.1   Experimental Setting                                                  into P = 4 frequency bands and select the top K = 2 bands
+                                                                            in the frequency routing stage, enabling the model to adap-
+Datasets We evaluate our model on four widely used                          tively focus on the most informative frequency components.
+real-world spatiotemporal datasets: PeMSD3, PeMSD4,
+PeMSD7, and PeMSD8, all collected from the Caltrans                         4.2   Main Results
+Performance Measurement System (PeMS) in California.
+                                                                            The main experimental results are summarized in Table 2,
+These datasets cover diverse urban and highway regions
+                                                                            where our model, AdaFre, is compared against 22 base-
+with varying numbers of sensor nodes and temporal spans,
+                                                                            line methods across four real-world spatiotemporal datasets.
+thereby offering a comprehensive benchmark for spatiotem-
+                                                                            From the table, we derive the following key observations:
+poral forecasting. Following previous works (Song et al.
+2020), we split each dataset into 60% training, 20% valida-                 Superiority of Dynamic Modeling. Models that dynam-
+tion, and 20% testing based on chronological order. To sta-                 ically capture the evolving spatiotemporal dependencies
+bilize model training, we apply Z-Score normalization using                 (e.g., STAEFormer, PDFormer, and HimNet) generally out-
+the mean and standard deviation computed from the train-                    perform static counterparts (e.g., GWN and AGCRN). This
+ing set. For spatial structure, the adjacency matrix is con-                confirms the necessity of dynamic modeling, as spatial re-
+structed based on pairwise physical distances between sen-                  lationships often drift over time, making static assumptions
+sor stations, with a Gaussian kernel applied to define edge                 suboptimal for future predictions.
+weights. This setting aligns with widely adopted practices in
+spatiotemporal GNN literature (Li et al. 2018). The detailed                Effectiveness        of     Frequency         Decomposition.
+statistics of each dataset are provided in Table 1.                         Decomposition-based models (e.g., STWave and STDN)
+                                                                            outperform vanilla deep learning models, demonstrating
+Baselines To comprehensively evaluate the effectiveness                     that modeling different temporal components (e.g., trend
+of our proposed AdaFre, we compare it against 22 baseline                   and seasonal) separately can reduce interference among
+models spanning a wide range of modeling paradigms. We                      them and yield more accurate predictions. This aligns with
+first include traditional non-deep learning approaches such                 the intrinsic hierarchical nature of time series data.
+as HA (Pan, Demiryurek, and Shahabi 2012), ARIMA (Ku-
+mar and Vanajakshi 2015), VAR (Chandra and Al-Deek                          Consistent Superiority of AdaFre. Our model outper-
+2009), and SVR (Castro-Neto et al. 2009). We then con-                      forms all baselines across all metrics and datasets, showing
+sider deep learning models that focus purely on temporal                    not only strong accuracy but also robustness across diverse
+modeling, including LSTM (Zhao et al. 2017) and TCN (Bi                     settings. We attribute this consistent advantage to the com-
+et al. 2021). For static spatiotemporal deep models, we                     bination of both dynamic modeling and multi-frequency de-
+adopt STGCN (Yu, Yin, and Zhu 2018), DCRNN (Li et al.                       composition, as well as our novel design that incorporates
+2018), GWN (Wu et al. 2019), STSGCN (Song et al.                            spatial hierarchy through frequency-aligned spectral embed-
+2020), AGCRN (Bai et al. 2020), STNorm (Deng et al.                         dings. This allows AdaFre to fully capture the complex and
+2021), STFGNN (Li and Zhu 2021), STGODE (Fang et al.                        evolving spatiotemporal structures of the data.
+2021), and STID (Shao et al. 2022). To capture dynam-
+ically changing spatiotemporal patterns, we also evaluate                   4.3   Ablation Study
+dynamic modeling baselines such as ASTGCN (Guo et al.                       To assess the effectiveness of each major component in
+2019), PDFormer (Jiang et al. 2023), STAEFormer (Liu                        AdaFre, we conduct ablation studies by evaluating the fol-
+et al. 2023), and HimNet (Dong et al. 2024). In addition,                   lowing three variants: w/o FD: Removing frequency decom-
+to verify the contribution of frequency-aware modeling, we                  position, where the input is routed directly without band sep-
+include decomposition-based models STWave (Fang et al.                      aration. w/o FSE: Removing frequency-aware spectral em-
+2023b) and STDN (Cao et al. 2025).                                          beddings, by sharing the same spectral embedding across all
+
+
+                                                                    15657
+                         PeMSD3                      PeMSD4                           PeMSD7                        PeMSD8
+    Methods
+                 MAE     RMSE      MAPE      MAE     RMSE         MAPE        MAE      RMSE      MAPE      MAE      RMSE      MAPE
+      HA         31.58    52.39    33.78%    38.03    59.24      27.88%       45.12    65.64    24.51%     34.86    59.24     27.88%
+    ARIMA        35.41    47.59    33.78%    33.73    48.80      24.18%       38.17    59.27    19.46%     31.09    44.32     22.73%
+      VAR        23.65    38.26    24.51%    24.54    38.61      17.24%       50.22    75.63    32.22%     19.19    29.81     13.10%
+      SVR        21.97    35.29    21.51%    28.70    44.56      19.20%       32.49    50.22    14.26%     23.25    36.16     14.64%
+     LSTM        21.33    35.11    23.33%    26.77    40.65      18.23%       29.98    45.94    13.20%     23.09    35.17     14.99%
+      TCN        19.32    33.55    19.93%    23.22    37.26      15.59%       32.72    42.23    14.26%     22.72    35.79     14.03%
+    STGCN        17.55    30.42    17.34%    21.16    34.89      13.83%       25.33    39.34    11.21%     17.50    27.09     11.29%
+    DCRNN        17.99    30.31    18.34%    21.22    33.44      14.17%       25.22    38.61    11.82%     16.82    26.36     10.92%
+     GWN         19.12    32.77    18.89%    24.89    39.66      17.29%       26.39    41.50    11.97%     18.28    30.05     12.15%
+   ASTGCN        17.34    29.56    17.21%    22.93    35.22      16.56%       24.01    37.87    10.73%     18.25    28.06     11.64%
+   STSGCN        17.48    29.21    16.78%    21.19    33.65      13.90%       24.26    39.03    10.21%     17.13    26.80     10.96%
+    AGCRN        15.98    28.25    15.23%    19.83    32.26      12.97%       22.37    36.55    9.12%      15.95    25.22     10.09%
+    STNorm       15.32    25.93    14.37%    18.96    30.98      12.69%       20.50    34.66    8.75%      15.41    24.77      9.76%
+   STFGNN        16.77    28.34    16.30%    20.48    32.51      16.77%       23.46    36.60    9.21%      16.94    26.25     10.60%
+   STGODE        16.50    27.84    16.69%    20.84    32.82      13.77%       22.59    37.54    10.14%     16.81    25.97     10.62%
+     STID        15.33    27.40    16.40%    18.38    29.95      12.04%       19.61    32.79    8.30%      14.21    23.28      9.27%
+    STWave       14.93    26.50    15.05%    18.50    30.39      12.43%       19.94    33.88    8.38%      13.42    23.40     8.90%
+   PDFormer      14.94    25.39    15.82%    18.36    30.03      12.00%       19.97    32.95    8.55%      13.58    23.41     9.05%
+  STAEFormer     15.35    27.55    15.18%    18.22    30.18      11.98 %      19.14    32.60    8.01%      13.46    23.25     8.88%
+    HimNet       15.11    26.56    15.49%    18.14    29.88      12.00%       19.21    32.75    8.03%      13.57    23.22     8.98%
+     STDN        14.89    25.66    15.68%    18.40    30.41      12.21%       20.08    33.73     9.29%     13.67    23.49      9.22%
+    AdaFre       14.27    24.22    15.04%    17.89    29.76      11.97%       18.58    31.55     7.85%     12.99    22.32     8.88%
+    w/o FD       14.51    24.36    16.24%    18.35    30.13      12.18%       19.05    31.86     8.42%     13.50    22.46     9.45%
+    w/o FSE      14.44    24.34    16.19%    18.14    30.12      12.06%       18.78    31.68     7.96%     13.26    22.39     9.23%
+    w/o AP       14.37    24.31    15.55%    18.28    29.99      12.79%       18.70    31.58     7.93%     13.41    22.42     9.44%
+
+       Table 2: Performance comparison of AdaFre and baselines on four datasets. Bold: Best, underline: Second best.
+
+
+routing branches. w/o AP: Removing adaptive path selec-                 4.4   Hyperparameter Analysis
+tion and importance-based weighting. The results in Table 2
+reveal several key insights:                                            We conduct a systematic study on three key hyperparameters
+                                                                        in AdaFreas shown in Figure 3: the historical input length
+                                                                        T , the number of frequency bands P , and the number of
+Benefit of Frequency Decomposition. Without decom-                      selected frequency bands K in the adaptive routing phase.
+position, the model’s performance degrades significantly.
+This suggests that improvements are not merely due to in-               Input length T . We evaluate four settings: 144 (half day),
+creased parameters, but from explicitly separating temporal             288 (one day), 576 (two days), and 864 (three days). The
+components to reduce interference.                                      results show that using 288 achieves the best performance.
+                                                                        A shorter input fails to capture sufficient periodicity, while a
+                                                                        longer input introduces redundant or noisy information that
+Importance of Spectral Coordination. Using shared                       may not contribute to immediate prediction.
+spectral embeddings across all routes leads to a noticeable
+performance drop. This highlights the necessity of aligning             Number of frequency bands P . We vary P from 2 to 5
+temporal frequency content with spatial patterns, i.e., when            with K = 2. The best performance is achieved at P = 4,
+spectral embeddings do not reflect the localized temporal se-           indicating that the temporal signals benefit from being de-
+mantics of each band, the model fails to capture the joint              composed into a moderate number of frequency bands. Too
+spatiotemporal structure effectively.                                   few bands result in coarse granularity and mixed semantics
+                                                                        and too many lead to data fragmentation and insufficient in-
+                                                                        formation in each sub-band.
+Effectiveness of Adaptive Pathway. Simply aggregating
+all routing outputs without selective weighting results in              4.5   Efficiency Analysis
+suboptimal predictions. This demonstrates that the impor-
+tance of different frequency bands is dynamically varying               We compare the training time and GPU memory consump-
+across both time and space, and a static aggregation cannot             tion of AdaFre with a wide range of baselines. As shown in
+adapt to these changes. The adaptive selection mechanism is             Table 3, our method achieves a favorable balance between
+essential for exploiting the most relevant pathways at each             accuracy and efficiency. Specifically, AdaFre’s training time
+timestep and location.                                                  and memory usage are only slightly higher than STID, a
+
+
+                                                                15658
+                                                                        ing capabilities but require extensive feature engineering and
+                                                                        generally fail to represent spatial relations explicitly. With
+                                                                        the rise of deep learning, static GNN-based spatiotempo-
+                                                                        ral frameworks became mainstream (Fang et al. 2021; Deng
+                                                                        et al. 2021; Shao et al. 2022). These models represent sen-
+                                                                        sors or spatial units as graph nodes and use graph convolu-
+                                                                        tion layers to capture spatial dependencies, combined with
+                                                                        sequential temporal modules such as RNNs or 1D CNNs for
+                                                                        time modeling (Li et al. 2018; Yu, Yin, and Zhu 2018; Wu
+        (a) T on PeMSD4                 (b) T on PeMSD8                 et al. 2019; Bai et al. 2020). More recent works leverage spa-
+                                                                        tiotemporal Transformer architectures to model long-range
+                                                                        dependencies and dynamic interaction patterns (Guo et al.
+                                                                        2019; Jiang et al. 2023; Liu et al. 2023; Dong et al. 2024;
+                                                                        Cao et al. 2025; Yi et al. 2024; Zhou et al. 2025; Fang et al.
+                                                                        2025a). These Transformer variants dynamically model in-
+                                                                        teractions over time and space but typically assume fixed
+                                                                        temporal decomposition.
+
+                                                                        5.2   Spatiotemporal Decomposition
+                                                                        To handle signals of different temporal scales, several works
+        (c) P on PeMSD4                 (d) P on PeMSD8                 decompose time series into trend, seasonal, and residual
+                                                                        components (via Fourier, wavelet, VMD or SSA meth-
+Figure 3: The influence of input length and frequency bands.            ods) and model each separately. For example, TFD (Yang,
+                                                                        Cheng, and Li 2022) extracts interpretable modes for down-
+ Methods     #Params     Time/Batch   Time/Epoch   Mem Usage            stream forecasting through variational mode decomposition.
+  STID        123K         10ms           15s       1679MB              StemGNN (Cao et al. 2020) jointly transforms temporal
+  GWN         309K         48ms           69s       2046MB              and spatial signals into the spectral domain using DFT and
+ AGCRN        763K         63ms          102s       2679MB              Graph Fourier Transform to model temporal and spatial cor-
+ HimNet        11B         103ms         189s       6784MB              relations in unified spectral space. Other systems such as
+  STDN          3B          73ms         118s       3533MB              STWave (Fang et al. 2023a) and DSTAGNN (Lan et al.
+  AdaFre      337K         14ms          23s        2137MB              2022) apply wavelet-based multi-scale decomposition fol-
+                                                                        lowed by graph-based attention modules to capture inter-
+      Table 3: Efficiency comparison on PeMSD4 dataset.                 actions across time scales. Independent of decomposition,
+                                                                        some studies design multi-scale spatial graphs, either hierar-
+                                                                        chical or multiresolution, to capture local and global struc-
+lightweight fully-connected model known for its simplic-                tural dependencies. These methods build multiple graphs
+ity. Compared to more sophisticated architectures such as               ranging from local neighborhoods to global connectivity and
+STAEFormer, PDFFormer, and STFGNN, our method re-                       fuse information across graph views to enrich spatial mod-
+quires significantly less computational resources. This effi-           eling (Wang et al. 2021, 2022; Fang et al. 2023b; Tian et al.
+ciency arises from the sparse selection strategy where only             2023). Such multi-graph strategies enable richer spatial rep-
+the most relevant K frequency paths (out of P ) are activated           resentation but often remain agnostic to temporal frequency
+per sample. This avoids unnecessary computation on unin-                components.
+formative branches and effectively reduces model overhead.
+Moreover, rather than using complex global spatiotemporal                                    6   Conclusion
+attention or full-graph propagation (which are both costly),            In this paper, we propose AdaFre, a novel spatiotemporal
+we divide the problem into localized frequency subspaces.               forecasting model that adaptively routes input signals across
+                                                                        frequency-specific pathways. By explicitly decomposing
+                     5    Related Work                                  time series into multiple frequency bands, AdaFre captures
+                                                                        latent hierarchical structures across both temporal and spa-
+5.1     Spatiotemporal Forecasting                                      tial dimensions. The model further enhances flexibility by
+Early spatiotemporal forecasting relied heavily on statis-              dynamically selecting the most relevant frequency compo-
+tical and classical machine learning techniques, including              nents through a sparse routing mechanism, allowing it to
+ARIMA (Kumar and Vanajakshi 2015), Kalman filters (Ku-                  adjust to the evolving importance of different signals over
+mar 2017), and Gaussian processes (Zhao and Sun 2016).                  time and space. Extensive experiments on four real-world
+These models typically assume stationarity and linearity and            datasets demonstrate that AdaFre achieves consistent state-
+are limited in capturing nonlinear temporal dynamics or in-             of-the-art performance across all benchmarks. We believe
+tricate spatial interactions. Machine learning methods such             AdaFre offers a generalizable paradigm that can benefit
+as SVMs (Feng et al. 2018) and random forests (Evans, Wa-               a wide range of time-series forecasting tasks beyond spa-
+terson, and Hamilton 2019) improve on nonlinear model-                  tiotemporal prediction in the future.
+
+
+                                                                15659
+                  Acknowledgments                                        the Pipeline Lens: A Comprehensive Review. arXiv preprint
+Supported by the National Natural Science Foundation                     arXiv:2506.01364.
+of China Nos.62306164; ”Tianchi Yingcai” Introduction                    Fang, Y.; Qin, Y.; Luo, H.; Zhao, F.; Xu, B.; Zeng, L.; and
+Program; Basic Research Project of the Autonomous                        Wang, C. 2023a. When spatio-temporal meet wavelets: Dis-
+Region’s Universities’ Basic Research Operating Funds                    entangled traffic forecasting via efficient spectral graph at-
+(XJEDU2025J001); Open Research Fund Program of Bei-                      tention networks. In ICDE, 517–529.
+jing National Research Center for Information Science and                Fang, Y.; Qin, Y.; Luo, H.; Zhao, F.; and Zheng, K. 2023b.
+Technology; Key Research and Development Project of the                  STWave+: A Multi-Scale Efficient Spectral Graph Attention
+Autonomous Region (2024B03028).                                          Network With Long-Term Trends for Disentangled Traffic
+                                                                         Flow Forecasting. IEEE Transactions on Knowledge and
+                       References                                        Data Engineering, 2671–2685.
+Bai, L.; Yao, L.; Li, C.; Wang, X.; and Wang, C. 2020. Adap-             Fang, Z.; Long, Q.; Song, G.; and Xie, K. 2021. Spatial-
+tive graph convolutional recurrent network for traffic fore-             temporal graph ode networks for traffic flow forecasting. In
+casting. In NeurIPS, 17804–17815.                                        SIGKDD, 364–373.
+Bi, J.; Zhang, X.; Yuan, H.; Zhang, J.; and Zhou, M. 2021.
+                                                                         Feng, X.; Ling, X.; Zheng, H.; Chen, Z.; and Xu, Y. 2018.
+A hybrid prediction method for realistic network traffic with
+                                                                         Adaptive multi-kernel SVM with spatial–temporal correla-
+temporal convolutional network and LSTM. IEEE Transac-
+                                                                         tion for short-term traffic flow prediction. IEEE Transac-
+tions on Automation Science and Engineering, 1869–1879.
+                                                                         tions on Intelligent Transportation Systems, 2001–2013.
+Cao, D.; Wang, Y.; Duan, J.; Zhang, C.; Zhu, X.; Huang,
+C.; Tong, Y.; Xu, B.; Bai, J.; Tong, J.; et al. 2020. Spectral           Guo, S.; Lin, Y.; Feng, N.; Song, C.; and Wan, H. 2019. At-
+temporal graph neural network for multivariate time-series               tention based spatial-temporal graph convolutional networks
+forecasting. In NeurIPS, 17766–17778.                                    for traffic flow forecasting. In AAAI, 922–929.
+Cao, L.; Wang, B.; Jiang, G.; Yu, Y.; and Dong, J.                       Jiang, J.; Han, C.; Zhao, W. X.; and Wang, J. 2023.
+2025. Spatiotemporal-aware Trend-Seasonality Decomposi-                  Pdformer: Propagation delay-aware dynamic long-range
+tion Network for Traffic Flow Forecasting. In AAAI, 11463–               transformer for traffic flow prediction. In AAAI, 4365–4373.
+11471.                                                                   Kumar, S. V. 2017. Traffic flow prediction using Kalman
+Castro-Neto, M.; Jeong, Y.-S.; Jeong, M.-K.; and Han, L. D.              filtering technique. Procedia Engineering, 582–587.
+2009. Online-SVR for short-term traffic flow prediction un-              Kumar, S. V.; and Vanajakshi, L. 2015. Short-term traffic
+der typical and atypical traffic conditions. Expert systems              flow prediction using seasonal ARIMA model with limited
+with applications, 6164–6173.                                            input data. European Transport Research Review, 21.
+Chandra, S. R.; and Al-Deek, H. 2009. Predictions of free-               Lan, S.; Ma, Y.; Huang, W.; Wang, W.; Yang, H.; and Li,
+way traffic speeds and volumes using vector autoregressive               P. 2022. Dstagnn: Dynamic spatial-temporal aware graph
+models. Journal of Intelligent Transportation Systems, 53–               neural network for traffic flow forecasting. In ICML, 11906–
+72.                                                                      11917.
+Chen, Y.; Li, X.; Cong, G.; Bao, Z.; Long, C.; Liu, Y.; Chan-            Li, M.; and Zhu, Z. 2021. Spatial-temporal fusion graph
+dran, A. K.; and Ellison, R. 2021. Robust road network rep-              neural networks for traffic flow forecasting. In AAAI, 4189–
+resentation learning: When traffic patterns meet traveling se-           4196.
+mantics. In CIKM, 211–220.
+                                                                         Li, Y.; Yu, R.; Shahabi, C.; and Liu, Y. 2018. Diffusion Con-
+Deng, J.; Chen, X.; Jiang, R.; Song, X.; and Tsang, I. W.
+                                                                         volutional Recurrent Neural Network: Data-Driven Traffic
+2021. St-norm: Spatial and temporal normalization for
+                                                                         Forecasting. In ICLR.
+multi-variate time series forecasting. In SIGKDD, 269–278.
+Dong, Z.; Jiang, R.; Gao, H.; Liu, H.; Deng, J.; Wen, Q.;                Liu, C.; Miao, H.; Xu, Q.; Zhou, S.; Long, C.; Zhao, Y.;
+and Song, X. 2024. Heterogeneity-informed meta-parameter                 Li, Z.; and Zhao, R. 2025a. Efficient Multivariate Time Se-
+learning for spatiotemporal time series forecasting. In                  ries Forecasting via Calibrated Language Models with Priv-
+SIGKDD, 631–641.                                                         ileged Knowledge Distillation. In ICDE, 3165–3178.
+Evans, J.; Waterson, B.; and Hamilton, A. 2019. Forecasting              Liu, C.; Xu, Q.; Miao, H.; Yang, S.; Zhang, L.; Long, C.; Li,
+road traffic conditions using a context-based random forest              Z.; and Zhao, R. 2025b. Timecma: Towards llm-empowered
+algorithm. Transportation planning and technology, 554–                  multivariate time series forecasting via cross-modality align-
+572.                                                                     ment. In AAAI, 18780–18788.
+Fang, Y.; Liang, Y.; Hui, B.; Shao, Z.; Deng, L.; Liu, X.;               Liu, C.; Zhou, S.; Xu, Q.; Miao, H.; Long, C.; Li, Z.; and
+Jiang, X.; and Zheng, K. 2025a. Efficient large-scale traffic            Zhao, R. 2025c. Towards Cross-Modality Modeling for
+forecasting with transformers: A spatial data management                 Time Series Analytics: A Survey in the LLM Era. In IJCAI.
+perspective. In SIGKDD, 307–317.                                         Liu, H.; Dong, Z.; Jiang, R.; Deng, J.; Deng, J.; Chen, Q.;
+Fang, Y.; Miao, H.; Liang, Y.; Deng, L.; Cui, Y.; Zeng,                  and Song, X. 2023. Spatio-temporal adaptive embedding
+X.; Xia, Y.; Zhao, Y.; Pedersen, T. B.; Jensen, C. S.; et al.            makes vanilla transformer sota for traffic forecasting. In
+2025b. Unraveling Spatio-Temporal Foundation Models via                  CIKM, 4125–4129.
+
+
+                                                                 15660
+Liu, J.; Yi, Z.; Zhou, Z.; Huang, Q.; Yang, K.; Wang, X.; and             Zhao, Z.; Chen, W.; Wu, X.; Chen, P. C.; and Liu, J. 2017.
+Wang, Y. 2025d. SynEVO: A neuro-inspired spatiotempo-                     LSTM network: a deep learning approach for short-term
+ral evolutional framework for cross-domain adaptation. In                 traffic forecast. IET intelligent transport systems, 68–75.
+ICML.                                                                     Zhou, Z.; Huang, Q.; Wang, B.; Hou, J.; Yang, K.; Liang,
+Liu, S.; Cao, N.; Chen, Y.; Jiang, Y.; and Cong, G. 2025e.                Y.; Zheng, Y.; and Wang, Y. 2025. Coms2t: A complemen-
+Mixture-of-Experts for Personalized and Semantic-Aware                    tary spatiotemporal learning system for data-adaptive model
+Next Location Prediction. arXiv preprint arXiv:2505.24597.                evolution. TPAMI.
+Miao, H.; Liu, Z.; Zhao, Y.; Guo, C.; Yang, B.; Zheng, K.;
+and Jensen, C. S. 2024. Less is more: Efficient time series
+dataset condensation via two-fold modal matching. VLDB,
+226–238.
+Miao, H.; Xu, R.; Zhao, Y.; Wang, S.; Wang, J.; Yu, P. S.;
+and Jensen, C. S. 2025. A parameter-efficient federated
+framework for streaming time series anomaly detection via
+lightweight adaptation. TMC.
+Pan, B.; Demiryurek, U.; and Shahabi, C. 2012. Utilizing
+real-world transportation data for accurate traffic prediction.
+In ICDM, 595–604.
+Shao, Z.; Zhang, Z.; Wang, F.; Wei, W.; and Xu, Y. 2022.
+Spatial-temporal identity: A simple yet effective baseline for
+multivariate time series forecasting. In CIKM, 4454–4458.
+Song, C.; Lin, Y.; Guo, S.; and Wan, H. 2020. Spatial-
+temporal synchronous graph convolutional networks: A new
+framework for spatial-temporal network data forecasting. In
+AAAI, 914–921.
+Tian, R.; Wang, C.; Hu, J.; and Ma, Z. 2023. Multi-scale
+spatial-temporal aware transformer for traffic prediction. In-
+formation Sciences, 119557.
+Wang, S.; Zhang, M.; Miao, H.; Peng, Z.; and Yu, P. S. 2022.
+Multivariate correlation-aware spatio-temporal graph con-
+volutional networks for multi-scale traffic prediction. ACM
+Transactions on Intelligent Systems and Technology (TIST),
+1–22.
+Wang, S.; Zhang, M.; Miao, H.; and Yu, P. S. 2021. Mt-
+stnets: Multi-task spatial-temporal networks for multi-scale
+traffic prediction. In SDM, 504–512.
+Wu, Z.; Pan, S.; Long, G.; Jiang, J.; and Zhang, C. 2019.
+Graph wavenet for deep spatial-temporal graph modeling.
+In IJCAI, 1907–1913.
+Yang, H.; Cheng, Y.; and Li, G. 2022. A new traffic flow pre-
+diction model based on cosine similarity variational mode
+decomposition, extreme learning machine and iterative error
+compensation strategy. Engineering Applications of Artifi-
+cial Intelligence, 105234.
+Yi, Z.; Zhou, Z.; Huang, Q.; Chen, Y.; Yu, L.; Wang, X.;
+and Wang, Y. 2024. Get rid of isolation: A continuous
+multi-task spatio-temporal learning framework. NeurIPS,
+136701–136726.
+Yu, B.; Yin, H.; and Zhu, Z. 2018. Spatio-Temporal Graph
+Convolutional Networks: A Deep Learning Framework for
+Traffic Forecasting. In IJCAI, 3634–3640.
+Zhao, J.; and Sun, S. 2016. High-order Gaussian process
+dynamical models for traffic flow prediction. IEEE Trans-
+actions on Intelligent Transportation Systems, 2014–2019.
+
+
+                                                                  15661
+

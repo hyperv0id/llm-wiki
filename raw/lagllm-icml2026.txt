@@ -1,0 +1,810 @@
+LagLLM: LLM-empowered lead–lag dependency learning for spatial-temporal
+                     time series forecasting
+
+
+                            Binqing Wu 1 2 Jian Zhou 1 2 Zongjiang Shang 1 2 Ling Chen 1 2
+
+
+                         Abstract                                      spatial and temporal dependencies, the task remains highly
+                                                                       challenging.
+     Spatial-temporal time series forecasting is chal-
+     lenging due to complex lead-lag dependencies,                     Recent advances attempt to address this challenge using
+     which are often ignored or inadequately modeled                   deep neural frameworks, including convolutional networks
+     by existing methods. Thus, we propose LagLLM,                     (Hu et al., 2023; Liu et al., 2022; Wu et al., 2023b), recurrent
+     the first LLM-empowered framework that explic-                    architectures (Lin et al., 2023; Huang et al., 2024), graph
+     itly models lead–lag dependencies by unifying                     neural networks (GNNs) (Shang et al., 2024; Wu et al.,
+     data-driven dynamics modeling and knowledge-                      2025b;a), transformer-based models (Qiu et al., 2024; Liu
+     driven semantic reasoning. Specifically, LagLLM                   et al., 2024c; Qiu et al., 2025), and MLP mixers (Wang
+     constructs a lead-lag graph by integrating learn-                 et al., 2024a; Zhang et al., 2025b). More recently, large
+     able embeddings, spatial proximity, and prompt-                   language models (LLMs) have shown strong potential for
+     guided reasoning from a frozen LLM, which can                     time series forecasting by designing task-specific prompts
+     capture lead-lag dependencies informed by the un-                 and converting time series into language-augmented or tok-
+     derlying data structure and semantic knowledge.                   enized sequences (Zhou et al., 2023; Rasul et al., 2023; Liu
+     In addition, LagLLM introduces structural token                   et al., 2025b). A few LLM-based methods further enhance
+     sorting based on the graph, which can make a fine-                spatial awareness by incorporating static spatial structures
+     tuned LLM explicitly perceive directional and                     or high-level geographic semantics (Liu et al., 2024a; Li
+     delayed interactions. Experiments on eight real-                  et al., 2024; Huang et al., 2025). However, most existing
+     world datasets show that LagLLM achieves the                      methods treat spatial and temporal dependencies as sep-
+     state-of-the-art performance with improved accu-                  arate components, which prevents them from identifying
+     racy, robustness, and interpretability. The code is               dependencies crossing spatial and temporal dimensions. For
+     available at https://github.com/w2obin/LagLLM-                    example, temporal variations at one location may influence
+     2026.                                                             others with different time delays (Zhao & Shen, 2024; Wu
+                                                                       et al., 2025b). We refer to the dependencies across space
+                                                                       and time as lead–lag dependencies. Ignoring such depen-
+1. Introduction                                                        dencies may lead to an inaccurate estimation of dependency
+                                                                       strength and direction, weakening the model’s ability to
+Spatial–temporal time series forecasting is fundamental to             interpret dynamic evolution.
+many real-world applications (Jin et al., 2024a), e.g., traffic
+control (Jiang et al., 2023b; Wu et al., 2023a), environment           Some studies try to capture lead–lag dependencies, which
+monitoring (Wu et al., 2024; 2026). These data evolve over             mainly fall into three categories: (a) Statistical methods
+time while interacting across spatial structures, e.g., road           analyze such dependencies via Granger causality, cross-
+networks or lat–lon grids (Liang et al., 2024). Accurate               correlation, transfer entropy, etc (Geweke, 1984; Zhou &
+forecasting is critical for understanding spatial-temporal             Sornette, 2007). Although interpretable, they rely on lin-
+system behaviors and enabling proactive decision-making.               earity or stationarity assumptions, limiting their compre-
+Despite its practical importance, due to inherently complex            hensiveness. (b) Domain-specific methods design hand-
+                                                                       crafted indicators using expert knowledge (Lehalle & Laru-
+    1
+      State Key Laboratory of Blockchain and Data Security, Zhe-       elle, 2018; Parsons et al., 2020), e.g., price–volume curves
+jiang University, Hangzhou, China 2 College of Computer Science        or microstructure signals in quantitative finance. While
+and Technology, Zhejiang University, Hangzhou, China. Corre-           providing strong priors, they often require heavy manual
+spondence to: Ling Chen <lingchen@cs.zju.edu.cn>.
+                                                                       engineering and fail to generalize beyond specific applica-
+Proceedings of the 43 rd International Conference on Machine           tions. (c) Recent deep models learn lead–lag dependencies
+Learning, Seoul, South Korea. PMLR 306, 2026. Copyright 2026           via memory banks (Jiang et al., 2023c;a), attentions (Yang
+by the author(s).
+
+                                                                   1
+            LagLLM: LLM-empowered lead–lag dependency learning for spatial-temporal time series forecasting
+
+et al., 2024; Zhao & Shen, 2024), and graphs (Wang et al.,            2. Related Work
+2024b; Wu et al., 2025b). They can capture complex lead-
+lag dependencies, but their purely data-driven nature makes           2.1. Lead-Lag Dependency Modeling for Time Series
+them sensitive to noise and prone to spurious patterns.               Lead–lag dependencies are crucial in many spatial-temporal
+Since LLMs are pre-trained on large and diverse corpora,              systems, e.g., biological, energy, and urban systems (Zhu
+they possess broad contextual and cross-domain knowledge.             et al., 2024; Mu et al., 2025; Zhang et al., 2025a). Early
+Leveraging such knowledge may better distinguish lead–lag             works mainly rely on statistical analysis (Geweke, 1984;
+dependencies from noise or random fluctuations, improv-               Granger, 1969) and expert knowledge (Lehalle & Laruelle,
+ing generalizability and reducing overfitting. Despite this           2018; Parsons et al., 2020), but these often lack comprehen-
+promise, effectively applying LLMs to model lead–lag de-              siveness and generalization, motivating recent shifts toward
+pendencies remains non-trivial. (1) Scarce lead–lag pri-              data-driven modeling. Some methods capture lead–lag de-
+ors: textual descriptions that explicitly characterize lead–lag       pendencies implicitly, where methods do not identify lag
+dependencies are scarce. Spatial-temporal datasets rarely             structures but consider their effects through spatial-temporal
+come with textual annotations or semantic labels describ-             modeling (Jiang et al., 2023b; Cao et al., 2025). For in-
+ing which variate leads or lags another, making it difficult          stance, GCRN-style models, e.g., AGCRN (Bai et al., 2020)
+for LLMs to directly infer such dependencies. (2) Limited             and DGCRN (Li et al., 2023), interleave graph convolu-
+topological awareness: LLMs are pretrained on text and                tions within recurrent units to propagate spatial information
+lack an understanding of spatial structure or directional prop-       across time. Memory-based models, e.g., PDFormer (Jiang
+agation. However, in many real-world scenarios, lead–lag              et al., 2023a) and MegaCRN (Jiang et al., 2023c), quantify
+effects are tightly coupled with the underlying topology. For         delayed effects through prototype matching or learnable
+example, in a traffic system, traffic signals propagate along         memory embeddings. Other methods model lead–lag de-
+directed road networks (e.g., upstream to downstream road             pendencies explicitly by identifying lag structures. For
+segments) and exhibit delayed temporal responses.                     example, some methods connect all locations and time steps
+                                                                      via attentions and adaptive GNNs, e.g., TraverseNet (Wu
+To this end, we propose LagLLM, the first LLM-empowered               et al., 2022) and FCSTGNN (Wang et al., 2024b), to learn
+framework to model lead–lag dependencies for spatial-                 global lead–lag dependencies; others construct spliced spa-
+temporal time series forecasting. LagLLM bridges data-                tial–temporal graphs, e.g., STSGCN (Song et al., 2020) and
+driven dynamics modeling with knowledge-driven semantic               DSTCGCN (Wu et al., 2023a), to capture local lead–lag de-
+reasoning, enabling LLMs to explicitly perceive how infor-            pendencies (Li & Zhu, 2021; Chen et al., 2022; Zheng et al.,
+mation propagates over time following spatial structures.             2023). More recent methods combine pre-computed cross-
+The main contributions are as follows:                                correlation coefficients and neural networks, e.g., LIFT
+                                                                      (Zhao & Shen, 2024) and MillGNN (Wu et al., 2025b),
+   • We introduce the Hybrid Lead-Lag Graph Construc-                 to flexibly model lead–lag dependencies while retaining
+     tion Module that parametrizes the lead-lag graph using           statistical interpretability (Long et al., 2024; Yang et al.,
+     spatial and temporal embeddings and refines the graph            2024). Despite these advances, these deep learning works
+     through spatial proximity and a frozen LLM, guided               are purely data-driven, making them sensitive to noise and
+     by a prompt that combines predefined templates with              vulnerable to spurious lead-lag patterns.
+     learnable features. This module can infer interpretable
+     lead-lag dependencies considering the underlying data            2.2. LLM-Based Models for Time Series Forecasting
+     structure and the semantic knowledge.
+                                                                      Driven by the strong generalization and contextual reasoning
+                                                                      abilities of LLMs, recent studies use LLMs for time series
+   • We introduce the Structural Token Sorting Module that
+                                                                      forecasting (Liang et al., 2024; 2025). They are mainly in
+     arranges lead tokens before lag tokens based on the
+                                                                      three directions: (1) Direct adaptation, which transforms
+     lead-lag graph, temporal positions, and spatial cen-
+                                                                      time series into LLM-compatible inputs through patching,
+     trality. This module can adapt the LLM to explicitly
+                                                                      grouping, embedding, and tokenization (Zhou et al., 2023;
+     perceive directional and time-delayed interactions cou-
+                                                                      Bian et al., 2024; Huang et al., 2025) and then feeds them di-
+     pled with the topology.
+                                                                      rectly into LLMs. For example, STLLM (Liu et al., 2024a)
+                                                                      encodes time series through spatial-temporal embedding
+   • Extensive experimental results on eight real-world
+                                                                      and fusion, then inputs them into the LLM backbone for
+     datasets demonstrate that LagLLM effectively captures
+                                                                      forecasting. STD-PLM (Huang et al., 2025) further captures
+     complex lead–lag dependencies and achieves state-of-
+                                                                      higher-order inter-series correlations and tokenizes them
+     the-art (SOTA) performance in accuracy, robustness,
+                                                                      for input to the LLM, enabling effective forecasting and
+     and interpretability.
+                                                                      imputation. (2) Prompt engineering, which designs natural-
+
+
+                                                                  2
+             LagLLM: LLM-empowered lead–lag dependency learning for spatial-temporal time series forecasting
+
+
+
+
+                                                 Figure 1. Overview of LagLLM.
+
+
+language or soft prompts to guide frozen or lightly tuned              network F parameterized by Θ. The network is trained to
+LLMs (Shang et al., 2026; Jiang et al., 2025; Li et al., 2024).        minimize the loss L between predictions and ground truth,
+For instance, UrbanGPT (Li et al., 2024) uses task descrip-            formulated as:
+tions and point-of-interest (POI) information as prompts for
+spatial–temporal time series forecasting; (3) Cross-modal                 Θ∗ = arg min L(F(X 1:T , AS ; Θ), X T +1:T +P ).        (1)
+alignment, which maps time-series embeddings to seman-                                 Θ
+
+tic spaces through attention or contrastive objectives (Liu
+et al., 2025b; Jin et al., 2024b; Pan et al., 2024). For exam-         Lead-Lag Dependency. It refers to the relationship be-
+ple, TimeCMA (Liu et al., 2025b) employs cross-attention               tween observations of different time steps and locations.
+for dual-modality encoding. These methods experimen-                   Formally, location i at time step t1 and location j at time
+tally highlight the promise of leveraging LLMs’ knowledge              step t2 exist a lead-lag dependency if X ti1 depends on X tj2 ,
+and reasoning for time series forecasting. However, they
+                                                                       i.e., P X ti1 | X tj2 ̸= P X ti1 . The time lag related to
+                                                                                                       
+primarily focus on temporal representation alignment and
+                                                                       this lead-lag dependency is defined as τij = |t1 − t2 |. In
+semantic enhancement, while giving limited attention to
+                                                                       this sense, spatial dependencies (i.e., t1 = t2 ) and tempo-
+learning inherent dependencies.
+                                                                       ral dependencies (i.e., i = j) can be viewed as degenerate
+Therefore, we propose LagLLM, the first work to leverage               forms of lead–lag dependencies, where their information
+LLMs for learning lead–lag dependencies and improving                  propagation occurs only along one dimension.
+their ability to perceive how spatial information propagates
+over time.                                                             4. Methodology
+                                                                       4.1. Overview
+3. Preliminaries
+                                                                       The overview of LagLLM is illustrated in Fig. 1. First,
+Spatial-Temporal Time Series Forecasting. Spatial-
+                                                                       the Spatial-Temporal Tokenizer segments time series into
+temporal time series are observations indexed by both space
+                                                                       patches and clusters them based on spatial structure, en-
+and time, represented as X 1:T ∈ RN ×T , where N and T
+                                                                       riching the tokenization context. Next, the Hybrid Lead-
+are the number of locations and time steps, respectively. For
+                                                                       Lag Graph Construction Module learns and refines a
+location i, X 1:T
+              i   ∈ R1×T is a time series, and for time step
+      t                                                                lead-lag graph using learnable embeddings and a frozen
+t, X ∈ R   N ×1
+                is a spatial field. In graph-based settings, X t
+                                                                       LLM with task-specific prompts, combining data-driven and
+can be seen as a graph signal on a graph G, with locations as
+                                                                       knowledge-driven elements to capture interpretable depen-
+nodes and an adjacency matrix AS ∈ RN ×N encoding spa-
+                                                                       dencies. After that, the Structural Token Sorting Module
+tial dependencies. AS can be constructed based on criteria,
+                                                                       organizes tokens based on the lead-lag graph, temporal po-
+e.g., geographic distance and transportation connectivity.
+                                                                       sition, and spatial centrality, considering the causal nature
+Given X 1:T and adjacency matrix AS , the forecasting task             and spatial topology. These tokens are processed through
+aims to predict future time series X T +1:T +P using a neural          an LLM backbone with LoRA fine-tuning and passed to the
+                                                                       Output Projection Module for final forecasts.
+
+                                                                   3
+            LagLLM: LLM-empowered lead–lag dependency learning for spatial-temporal time series forecasting
+
+4.2. Spatial-Temporal Tokenizer
+                                                                                    - Role: You are an expert in time-series lead–lag dependency
+                                                                                    analysis.
+Since lead–lag dependencies arise from interactions span-                           - Objective: Determine whether two time series exhibit a
+                                                                           Task     stable and interpretable lead–lag dependency.
+ning time and space, modeling them requires enriching the               Instruction - Output Format: Return "yes" if a stable and interpretable
+temporal context of each node and the spatial context pro-                          lead–lag dependency exists. Return "no" if the evidence is
+                                                                                    weak, unstable, contradictory, or ambiguous. Do not include
+vided by its neighbors. Here, each node corresponds to one                          any explanations or extra text.
+
+location associated with a time series.                                               - First time series: Observations: [value11, value12, ...,
+                                                                           Time       value1n]; Minimum: [min1]; Maximum: [max1]; Mean:
+                                                                          Series      [mean1]; Standard Deviation: [std1]; Trend: [trend1]
+To tokenize the temporal context, we segment the time series             Statistics   - Second time series: Observations: [value21, value22, ...,
+                                                                                      value2n]; Minimum: [min2]; Maximum: [max2]; Mean:
+at each node into patches. Each patch serves as a semantic                            [mean2]; Standard Deviation: [std2]; Trend: [trend2]
+unit that summarizes short-term dynamics and provides a                           - Geographical connectivity: [Spatial12]
+                                                                        Lead-Lag - Lead-lag weights: [LeadLag12]
+more informative representation for dependency modeling                  Criteria - Consider: cross-correlation, Granger causality,
+                                                                                  stability, interpretability
+than an individual time step. The representations of each
+                                                                                  Based on the provided time-series statistics and lead–lag
+node can be formulated as:                                               Question dependency   evidence, determine whether a stable and
+                                                                                  interpretable lead–lag dependency exists. Answer with "yes" or
+                                                                                  "no" only.
+            H Node = MLP(Patchify(X 1:T )),               (2)
+
+where H Node ∈ RN ×Np ×d is the learned representations.                          Figure 2. Illustration of a lead-lag prompt.
+N, Np , d are the number of nodes, patches, and embedding
+dimension, respectively.
+                                                                     to capture the appropriate directionality without inductive
+To tokenize the spatial context, we adopt a learnable as-            bias and faces a risk of over-fitting. Therefore, we learn
+signment matrix S ∈ RNg ×N to cluster nodes. We first                the lead–lag graph by integrating data-driven modeling with
+randomly initialize the representations of the Ng groups,            knowledge-driven reasoning.
+denoted as H Group . Then, the assignment between groups
+                                                                     Data-Driven Modeling. Inspired by adaptive graph learn-
+and nodes is determined via attention scores, which are
+                                                                     ing (Bai et al., 2020; Wu et al., 2025b), we use learnable
+computed as:
+                                                                     embeddings to parameterize the adjacency matrix, with
+              S = softmax(QK ⊤ / ds ),
+                                     p
+                                                      (3)            their inner-product similarity forming a data-driven graph
+                                                                     that reflects the underlying structure. Building on this
+where Q and K are the linear projection of H Group and               embedding-based formulation, we introduce a spatial em-
+H Node , respectively. S is optimized during training, assign-       bedding E S ∈ RNg ×de to represent the spatial characteris-
+ing each node a soft membership over groups and allowing             tics of each group, and a temporal embedding E T ∈ RNp ×de
+the network to discover region-level structure without rely-         to represent temporal characteristics at each patch position.
+ing on predefined partitions. Since nodes within the same            We combine these embeddings as:
+group are expected to share similar regional characteris-
+tics, we further introduce a grouping loss to enhance spatial                  E F = E S ⊕ E T , AD = softmax(E F E TF ),                           (5)
+awareness, as defined in Eq. 12.
+                                                                     where ⊕ denotes element-wise addition after broadcasting to
+The series, enriched with spatial and temporal context, is           matching dimensions. E F ∈ RNg ×NP ×de encodes inherent
+then tokenized as:                                                   characteristics of each patch. AD ∈ RNg ×Ng ×Np ×Np is the
+                                                                     initial lead-lag graph.
+              H Token = S · Linear(H Node ),              (4)
+                                                                     Knowledge-Driven Reasoning. Knowledge-driven lead–
+where H Token ∈ RNg ×Np ×d represents patch tokens for all           lag dependencies are typically sparse and stable in the real
+groups, where Ng , Np , d are the number of groups, patches,         world (Löwe et al., 2022; Zhao & Shen, 2024), thus we
+and embedding dimension, respectively.                               focus on the top correlated neighbors of each patch and
+                                                                     refine the initial lead–lag graph by incorporating explicit
+4.3. Hybrid Lead-Lag Graph Construction Module                       structural priors derived from the spatial structure, together
+                                                                     with implicit parametric knowledge encoded in an LLM.
+To learn the lead-lag dependencies between all patches, we
+introduce a lead-lag graph, whose structure can be encoded           Spatial Mask. Since lead–lag dependencies strongly de-
+by a weighted adjacency matrix AL ∈ RNg ×Ng ×Np ×Np .                pend on the spatial structure, we derive a spatial mask to
+Each element in AL quantifies the strength of lead-lag de-           strengthen lead–lag dependencies among groups that are
+pendencies, where Aij,nm ̸= 0 represents a lead-lag de-              spatially proximate and strongly connected while mitigating
+pendency from the patch n of group i (lead) to the patch             irrelevant ones. The spatial mask is formulated as:
+m of group j (lag). However, learning such a matrix di-
+rectly is challenging, as a dense parameterization struggles                                       M S = SAS S ⊤ ,                                  (6)
+
+                                                                 4
+            LagLLM: LLM-empowered lead–lag dependency learning for spatial-temporal time series forecasting
+
+where AS is the spatial structure between nodes (e.g., dis-           tokens that lead more and occupy more central positions in
+tance matrix). M gS ∈ RNg ×Ng represents the strength of              the graph are assigned higher importance. By placing these
+group connectivity.                                                   more important patch tokens earlier in the input sequence,
+                                                                      they can serve as a richer context for all subsequent tokens,
+Semantic Mask. To leverage the knowledge encoded in the
+                                                                      thereby maximizing their influence within the LLM’s au-
+parameters of the LLM for lead-lag modeling, we design
+                                                                      toregressive attention mechanism.
+a lead–lag prompt combining predefined templates with
+learnable features. Based on prior work on prompt designing           We initialize the importance of each patch token based on the
+for graphs and time series (Zhang et al., 2024; Jin et al.,           centrality of groups and the temporal positions of patches.
+2024b), the lead–lag prompt consists of four components:              For each group, we first encode each node’s spatial cen-
+(1) Task Instruction, (2) Time Series Statistics, (3) Lead–Lag        trality based on the eigenvector of the spatial structure V N ,
+Criteria, and (4) Question. Notably, the Lead–Lag Criteria            and then cluster them into groups based on the assignment
+mainly include two parts: (i) the learnable part, i.e., the           matrix, i.e., B G = S · MLP(V N ), where B G ∈ RNg ×d
+group connectivity from M S and lead-lag weights from AD ;            denotes the spatial centrality of groups. For each patch of
+and (ii) the predefined part, i.e., cross-correlation, Granger        group, we embed its temporal positions based on times-
+causality, stability, and interpretability, which is not pre-         tamps within the patch T p , i.e., B T = MLP(T p ) ∈ RNp ×d .
+computed but simply mentioned to guide the LLM during                 By broadcasting them, we get the initial importance of each
+reasoning. The prompt is passed to a frozen LLM to evaluate           patch token, formulated as:
+whether a lead–lag dependency exists, which allows the
+LLM to leverage its parametric knowledge effectively. A                          B (0) = softmax(MLP(B G ⊕ B T )),               (8)
+prompt is shown in the Fig. 2.
+                                                                      where B (0) ∈ RNg ×Np indicates the importance scores. We
+To reduce redundant LLM calls, for each group we select the           use message-passing layers (Rozemberczki et al., 2021) over
+Top-K most correlated neighboring groups based on M S ,               the lead–lag graph, so that the updated importance of each
+such that each group is associated with exactly K neighbors.          patch token reflects both its initial score and the weighted
+We then batch the prompts corresponding to each pair of               influence of its predecessors. The process is formulated as:
+neighboring groups, enabling efficient parallel processing
+by the LLM. Given the resulting hidden states, the outputs                      B (l+1) = MessagePassing(AL , B (l) ),           (9)
+are decoded using a soft classifier head, implemented as a
+linear layer followed by a softmax function. Finally, we              where B (l+1) is the updated importance scores. After L
+obtain a semantic mask M K ∈ [0, 1]Ng ×Ng , where values              layers, sorting tokens by B L yields the order from most
+closer to 1 indicate a higher likelihood of the presence of a         leading to most lagging, formulated as:
+lead–lag dependency. This mask is data-adaptive, dynami-
+cally evolving in response to shifting input samples.                              Ĥ Token = Sorting(H Token , B L ),          (10)
+The final lead-lag graph, refined by spatial and semantic
+masks, is formulated as:                                              where Ĥ Token is the sorted tokens.
+
+                AL = AD ⊗ (M S + M K ),                     (7)       4.5. LLM Fine-Tuning
+
+where ⊗ denotes element-wise multiplication after broad-              We use an LLM (i.e., GPT-2) as the backbone. Since
+casting to compatible dimensions. AL ∈ RNg ×Ng ×Np ×Np                layer normalization and positional embeddings in LLMs
+captures the directionality and strength of lead–lag depen-           are highly sensitive to distribution (Zhou et al., 2023; Liu
+dencies, bridging data-driven and knowledge-driven reason-            et al., 2025a), we fine-tune these components for adapta-
+ing.                                                                  tion. Due to their small parameter footprints, they are fully
+                                                                      updated to align the LLM with the statistics of inputs. In
+                                                                      addition, when training resources are sufficient, the attention
+4.4. Structural Token Sorting Module
+                                                                      layers are updated with LoRA (Hu et al., 2022) to model
+By sorting patch tokens according to the lead–lag graph, we           the data structure. Due to the large number of parameters of
+transform graph-based dependencies into an explicit sequen-           feed-forward networks, they are frozen.
+tial order that aligns with the sequential modeling paradigm
+                                                                      Since the tokens and their ordering are dynamic, we intro-
+of LLMs. This design enables the LLM to directly capture
+                                                                      duce a learnable set of prefix tokens P ∈ RM ×dp that act as
+lead–lag dependencies through token ordering, rather than
+                                                                      global information aggregation slots to stabilize represen-
+inferring them implicitly.
+                                                                      tations for forecasting. These prefix tokens are constructed
+Given the lead–lag graph, we evaluate each patch token                by encoding timestamps and the original time-series values
+based on its intrinsic characteristics and its neighbors. Patch       into representations of overall states and trends, following
+
+                                                                  5
+              LagLLM: LLM-empowered lead–lag dependency learning for spatial-temporal time series forecasting
+
+                      Table 1. Dataset statistics.                                  2023). The statistics of these datasets are summarized in
+   Datasets   #Nodes           Time range         Granularity       Type
+                                                                                    Table 1. We follow the established preprocessing protocols
+  PEMS03        358      9/1/2018 - 11/30/2018      5 min       Traffic Flow
+                                                                                    from the original dataset studies.
+  PEMS04        307      1/1/2018 - 2/28/2018       5 min       Traffic Flow
+  PEMS07        883      5/1/2017 - 8/31/2017       5 min       Traffic Flow
+                                                                                    Baselines. We compare LagLLM with competitive base-
+  PEMS08        170      7/1/2016 - 8/31/2016       5 min       Traffic Flow        lines over 2 groups, including (1) STGNNs/Attentions:
+ METR-LA        207      3/1/2012 - 6/30/2012       5 min       Traffic Speed       STGCN (Yu et al., 2018), ASTGCN (Guo et al., 2019),
+ PEMS-BAY       325      1/1/2017 - 5/31/2017       5 min       Traffic Speed
+  NYCTaxi       266      4/1/2016 - 6/30/2016       30 min      Taxi Demand         GraphWaveNet (Wu et al., 2019), AGCRN(Bai et al., 2020),
+  ChinaAQI      209      1/1/2017 - 4/30/2019         1h         Air Quality        MTGNN (Wu et al., 2020), STSGCN (Song et al., 2020),
+                                                                                    STFGNN (Li & Zhu, 2021), TraverseNet (Wu et al., 2022),
+                                                                                    DGCRN (Li et al., 2023), PDFormer (Jiang et al., 2023a),
+prior work (Huang et al., 2025). The input to our back-                             MegaCRN (Jiang et al., 2023c), LIFT (Zhao & Shen, 2024),
+bone LLM is then constructed by concatenating P with                                VCformer (Yang et al., 2024), STSDN (Cao et al., 2025),
+the sorted tokens, i.e., cat(P ||Ĥ Token ). Passing the input                      and MillGNN (Wu et al., 2025b). (2) Pre-trained model-
+through the fine-tuned LLM yields output representations                            based methods: LagLLaMA (Rasul et al., 2023), STGLLM
+O g ∈ RNg ×Np ×d .                                                                  (Liu et al., 2024b), STLLM (Liu et al., 2024a), TimeCMA
+                                                                                    (Liu et al., 2025b), CrossST (Liu & Zhang, 2025), STLLM+
+4.6. Output Projection                                                              (Liu et al., 2025a), and STD-PLM (Huang et al., 2025). Tra-
+                                                                                    verseNet, LIFT, VCformer, MillGNN, and LagLLaMA ex-
+Given O g , we map the features of Ng groups into N                                 plicitly model lead-lag dependencies. Notably, LagLLaMA,
+nodes using the assignment matrix S ∈ RNg ×N . For each                             a univariate probabilistic model pre-trained on extensive
+node, the patch-wise features are flattened into a (Np · d)-                        time-series data with a LLaMA-like architecture, captures
+dimensional vector and projected to the prediction horizon                          only lag dependencies within univariate time series. We
+via a linear layer. The process is formulated as:                                   compare its results using the most probable prediction as
+                              T +1:T +P                                             the forecast value.
+  On = S ⊤ · Og ,        X̂    = MLP(Flatten(O n )),
+                                                  (11)                              Settings. All experiments are conducted on two NVIDIA
+         T +1:T +P   N ×P                                                           A100 80GB GPUs. We use the Adam optimizer with ini-
+where X̂           ∈R     is the final forecasts.
+                                                                                    tial learning rates of {10−2 , 10−3 , 5 × 10−4 , 10−4 }. The
+The training loss combines a grouping loss and a predic-                            batch size is set to 32, and the number of training epochs
+tion loss. The grouping loss promotes spatial coherence,                            is set to 200 with an early stopping tolerance of 20. The
+whereas the prediction loss penalizes discrepancies between                         input and prediction lengths are uniformly set to 12 for
+predictions and ground-truth targets. The loss is formulated                        PEMS03, PEMS04, PEMS07, PEMS08, METR-LA, PEMS-
+as:                                                                                 BAY, and NYCTaxi. For ChinaAQI, the input length is 96
+                                                                                    and the prediction length is 24. To tune hyperparameters, we
+ Ltotal = α · Lgroup + Lpred ,                                                      leverage the open-source AutoML toolkit NNI (Microsoft,
+                                                 TX
+                                                  +P                                2021) with its built-in Bayesian optimization to automati-
+                                                                      t
+Lgroup = ||AS − S ⊤ S||F ,          Lpred =               X t − X̂         ,        cally search for optimal configurations while significantly
+                                                 t=T +1                             reducing computational cost.
+                                                          (12)
+where α is a coefficient. || · ||F denotes the Frobenius norm,
+                                                                                    5.2. Overall Performance
+which encourages the group assignments to align with the
+                      t
+spatial structure. X̂ and X t denote the predictions and                            Table 2 and Table 3 summarize the forecasting results of
+ground-truth at time step t.                                                        LagLLM and baselines. Bold and Underline denote the best
+                                                                                    and second best performance, respectively. The results with
+                                                                                    ∗ are rerun by us to meet our settings using their official
+5. Experiments                                                                      codes. Those without ∗ are cited from the respective orig-
+5.1. Experimental Settings                                                          inal papers or peer works (Huang et al., 2025; Wu et al.,
+                                                                                    2025b). From the results, we can find that: (1) LagLLM
+Datasets. We evaluate LagLLM on eight open-source                                   achieves the best performance in 22 out of 27 cases and
+datasets, covering four types of spatial-temporal forecasting                       outperforms the strongest baseline (i.e., STD-PLM) by an
+tasks: (1) traffic flow forecasting on PEMS03, PEMS04,                              average of 1.76% in MAE across eight datasets. These re-
+PEMS07, and PEMS08 (Song et al., 2020), (2) traffic speed                           sults demonstrate the effectiveness of modeling lead–lag
+forecasting on METR-LA and PEMS-BAY (Yu et al., 2018),                              dependencies through a hybrid data-driven and knowledge-
+(3) taxi demand forecasting on NYCTaxi (Liu et al., 2024a),                         driven design. (2) LagLLM outperforms the competitive
+and (4) air quality forecasting on ChinaAQI (Chen et al.,
+
+                                                                                6
+               LagLLM: LLM-empowered lead–lag dependency learning for spatial-temporal time series forecasting
+
+                                                         Table 2. Results on PEMS03/04/07/08.
+
+          Dataset                      PEMS03                              PEMS04                           PEMS07                              PEMS08
+          Metric              MAE       RMSE       MAPE           MAE        RMSE       MAPE       MAE        RMSE        MAPE         MAE         RMSE        MAPE
+      STGCN (2018)           17.55      30.42      17.34          21.16      34.89      13.83      25.33      39.34       11.21         17.5       27.09       11.29
+     ASTGCN (2019)           17.34      29.56      17.21          22.93      35.22      16.56      24.01      37.87       10.73        18.25       28.06       11.64
+   GraphWaveNet (2019)       19.12      32.77      18.89          24.89      39.66      17.29      26.39      41.50       11.97        18.28       30.05       12.15
+      AGCRN (2020)           15.98      28.25      15.23          19.83      32.26      12.97      22.37      36.55        9.12        15.95       25.22       10.09
+     MTGNN (2020)            15.10      25.93      15.67          19.32      31.57      13.52      22.07      35.80        9.21        15.71       24.62       10.03
+     STSGCN (2020)           17.48      29.21      16.78          21.19      33.65      13.90      24.26      39.03       10.21        17.13       26.80       10.96
+     STFGNN (2021)           16.77      28.34      16.30          20.48      32.51      16.77      23.46      36.60        9.21        16.94       26.25        10.6
+    TraverseNet (2022)       15.44      24.75      16.40          19.86      31.54      14.38      21.99∗     35.83∗       9.45∗       15.68       24.62       10.87
+      DGCRN (2023)           15.21∗     26.86∗     15.88∗         19.25∗     31.17∗     12.66∗     22.21∗     35.85∗       9.15∗       15.98∗      25.67∗       9.97∗
+     PDFormer (2023)         14.74      25.59      15.35          18.31      29.97      12.10      19.83      32.87        8.53        13.58       23.51        9.05
+     MegaCRN (2023)          14.91      25.96      15.50          18.78      30.67      13.11      19.85      32.71        8.38        16.17       25.26       10.87
+       LIFT(2024)            17.37∗     28.63∗     17.09∗         19.41      32.53      12.35      23.63∗     37.16∗      11.34∗       15.22       23.86       10.18
+     VCformer(2024)          17.55∗     30.51∗     18.16∗         19.87      31.56      12.46      23.38∗     37.02∗      11.22∗       15.30       23.84       10.09
+     MillGNN (2025)          16.01∗     26.44∗     15.96∗         18.93      30.72      12.24      21.73∗     35.15∗       9.86∗       14.86       23.46        9.54
+      STSDN (2025)           15.65∗     27.72∗     16.64∗         18.40      30.41      12.21      20.08      33.73        9.29        14.71∗      24.44∗      10.50∗
+     LagLLaMA (2023)         16.38∗     27.64∗     17.21∗         23.40∗     36.09∗     21.54∗     24.47∗     38.96∗      15.15∗       15.91∗      25.00∗      18.34∗
+      STGLLM (2024)          15.26      24.11      15.73          20.00      32.11      13.69      21.98      35.02        9.72        15.53       24.74       10.15
+       STLLM (2024)          17.25      27.25      22.96          19.00      30.35      13.55      21.48      34.07       10.20        14.67       23.50       10.63
+     TimeCMA (2025)          16.74∗     25.37∗     16.88∗         21.79∗     32.68∗     15.01∗     25.51∗     38.60∗      12.91∗       17.82∗      26.90∗      11.19∗
+      CrossST (2025)         15.73∗     24.98∗     19.12∗         20.41∗     32.16∗     14.11∗     22.30∗     34.66∗      13.36∗       16.02∗      24.46∗      13.49∗
+      STLLM+ (2025)          15.91∗     27.33∗     17.20∗         18.58∗     30.46∗     13.40∗     20.92∗     34.82∗       9.28∗       14.68∗      23.87∗      10.47∗
+     STD-PLM (2025)          14.59      25.36      14.92          18.16      30.21      11.89      19.25      32.84        8.06        13.31       23.19        8.84
+      LagLLM (Ours)           14.51      24.73      14.88         18.13      29.77       11.84     19.14      32.67        8.04        13.21       23.17        8.76
+
+                                     Table 3. Results on METR-LA, PEMS-BAY, NYCTaxi, and ChinaAQI.
+
+                                                                                                      NYCTaxi
+     Dataset                METR-LA                      PEMS-BAY                                                                                    ChinaAQI
+                                                                                         Pick-up                      Drop-off
+     Metric         MAE     RMSE       MAPE      MAE      RMSE       MAPE      MAE       RMSE      WAPE     MAE        RMSE       WAPE       MAE      RMSE       MAPE
+ PDFormer (2023)    3.50     8.05      8.65      1.69      3.76       3.83     5.32      9.22      27.68    5.09       8.76       25.68     19.82∗    34.17∗     30.75∗
+ MegaCRN (2023)     2.94     6.08      8.04      1.59      3.61       3.55     5.47∗     9.96∗     25.13∗   5.07∗      9.11∗      21.08∗    19.95∗    34.02∗     31.01∗
+  STLLM (2024)      3.13∗    6.37∗     8.54∗     1.60∗    3.58∗      3.67∗     5.29      9.42      20.03    5.07       9.07       19.18     19.79∗    32.66∗     31.70∗
+  CrossST (2025)    3.17∗    6.42∗     8.75∗     1.75∗    4.25∗      4.10∗     5.58∗     9.78∗     25.63∗   5.29∗      9.60∗      26.71∗    19.31∗    32.54∗     30.68∗
+ STLLM+ (2025)      3.17∗    6.48∗     8.66∗     1.68∗    3.71∗      3.77∗     5.18      8.98      19.60    4.94       8.68       18.86     20.28∗    33.61∗     31.91∗
+ STD-PLM (2025)     3.11∗    6.34∗     8.59∗     1.65∗    3.64∗      4.59∗     5.24∗     9.21∗     19.69∗   4.93∗      8.61∗      18.66∗    20.36∗    33.37∗     32.52∗
+  LagLLM (Ours)     3.09     6.39      8.42      1.58      3.60       3.65      5.14      9.00     19.42      4.88     8.56       18.40      19.14     31.80      30.23
+
+
+
+baseline (i.e., CrossST) over 2.27 % on RMSE in ChinaAQI,                                          Table 4. Results of few-shot performance.
+where wind-driven pollutant transport induces strong re-                                  Ratio                      5%                               10%
+gional lead–lag dependencies. By modeling region-specific
+                                                                                          Metric      MAE        RMSE          MAPE        MAE       RMSE       MAPE
+and time-varying lead–lag dependencies, LagLLM effec-
+                                                                                        MegaCRN       36.03      48.65         23.09       30.15     42.91       18.74
+tively captures asynchronous dynamics that are overlooked                               STD-PLM       32.48      45.47         16.98       26.37     39.66       12.52
+by methods relying on synchronous assumptions, thereby
+                                                                                         LagLLM       30.07      43.29         14.06       23.82     36.56       11.09
+providing a more accurate characterization of spatiotempo-                                Impro.      7.42%     4.79 %        17.20%       9.67%     7.82%      11.42%
+ral pollutant propagation. (3) In contrast, LagLLM performs
+relatively weaker on METR-LA, where traffic speed dy-
+namics are primarily dominated by localized patterns (e.g.,
+interactions among geographically adjacent regions), while                             5.3. Few-Shot Performance
+cross-region lead–lag effects are limited. Consequently, the                           We evaluate LagLLM under few-shot settings following
+lead–lag dependencies leveraged by LagLLM become less                                  STD-PLM (Huang et al., 2025). Specifically, the models
+informative, whereas MegaCRN, with its stronger ability to                             are trained using only 5% and 10% of the PEMS07 training
+model fine-grained spatial dependencies is better suited to                            data to simulate data-scarce scenarios. As shown in Table
+this dataset.                                                                          4, LagLLM consistently outperforms competitive baselines
+                                                                                       and achieves up to 17.20% improvement. We attribute the
+
+                                                                                7
+             LagLLM: LLM-empowered lead–lag dependency learning for spatial-temporal time series forecasting
+
+advantage of LagLLM under limited supervision to the in-               Table 5. MAE Results of ablation studies on HLLG and STS
+                                                                       Modules.
+tegration of LLMs with effective prompts, which introduce
+informative inductive biases and enable the model to iden-                                                   HLLG Module                                      STS Module
+                                                                                  Variant                                                                                               LagLLM
+tify meaningful dependencies even when training data is                                              w/o llg    w/o dm        w/o km                         w/o sort       ssort
+scarce.                                                                    PEMS08                    14.14       13.58            13.63                       13.34      13.28           13.21
+                                                                           ChinaAQI                  19.74       19.52            19.41                       19.47      19.36           19.14
+5.4. Ablation Study
+Hybrid Lead-Lag Graph Construction Module (HLLG).                      Table 6. MAE Results of ablation studies on the loss, prompts, and
+We design variants to evaluate hybrid lead-lag dependency              backbones.
+learning: (i) w/o llg, removing the lead-lag graph; (ii) w/o                                             Loss                      Prompt                                     Backbone
+dm, removing the data-driven mask; and (iii) w/o km, re-                          Variant
+                                                                                                      w/o Lgroup     w/o criteria                            learn      LLaMA3           GPT2
+moving the knowledge-driven mask. As shown in Table 5,
+                                                                           PEMS08                       13.24              13.33                             13.59       13.19           13.21
+removing HLLG leads to a performance drop, indicating
+                                                                           ChinaAQI                     19.18              19.26                             19.20       18.97           19.14
+that explicit lead-lag modeling is crucial. Moreover, the hy-
+brid design outperforms w/o dm and w/o km, suggesting that
+data-driven and knowledge-driven cues are complementary.
+                                                                       The optimal performance is achieved when Ng equals 32
+Structural Token Sorting Module (STS). We design vari-                 for PEMS08 and 64 for PEMS04. Smaller values of Ng
+ants to evaluate token sorting: (i) w/o sort, removing the             lead to coarser structural representations with insufficient
+sorting module; and (ii) ssort, sorting tokens by spatial              expressive capacity, whereas larger values result in over-
+topology. As shown in Table 5, removing sorting degrades               fragmentation and increased optimization difficulty.
+performance, highlighting the importance of token order-
+ing. Compared with spatial topology sorting, our method                Effect of Correlated Number for Semantic Mask K. K
+achieves superior results, indicating that sorting tokens ac-          determines the sparsity of the semantic mask. We vary K
+cording to lead–lag structures may better reflect underlying           from 1 to 5 with a step size of 1, and illustrate the results in
+dynamics.                                                              Fig.3(b). The best performance is obtained when K equals
+                                                                       3 for PEMS08 and 2 for PEMS04. Smaller values of K
+Grouping Loss. We design the variant w/o Lgroup , i.e., re-            make the semantic mask overly restrictive and may discard
+moving the grouping loss Lgroup . The degraded performance             useful contextual information, while larger values of K
+in Table 6 verifies its effectiveness. This may be because             tend to introduce noisy or weakly relevant correlations that
+the grouping loss encourages spatially neighboring nodes               adversely affect model performance.
+to form the same group, which helps the model learn more
+region-aware and locally correlated representations, thereby           5.6. Efficiency Study
+enhancing spatial awareness.
+                                                                       We compare LagLLM with other LLM-based models in
+Lead-Lag Prompts. We design two variants, w/o criteria,
+                                                                       terms of training time, trainable parameters, GPU memory
+which removes the lead-lag criteria, and learn, which adopts
+                                                                       usage, and forecasting performance. As shown in Table 7,
+fully learnable prompts. The results in Table 6 demonstrate
+                                                                       LagLLM achieves a favorable trade-off between efficiency
+the effectiveness of the lead-lag prompts. This suggests
+                                                                       and performance. Compared with STD-PLM, LagLLM in-
+that incorporating multi-criteria lead-lag justifications (i.e.,
+                                                                       curs a higher computational cost for each epoch but achieves
+cross-correlation, Granger causality, and non-linear lead-
+                                                                       better accuracy and faster convergence. This improvement
+lag signals) may help uncover more informative lead-lag
+                                                                       stems from the explicit modeling of lead-lag dependencies,
+dependencies.
+                                                                       which enables richer representations for directional and de-
+LLM Backbone. We design variants with representative                   layed propagation in the real-world.
+LLM backbones under resource constraints, i.e., LLaMA-3-
+8B and GPT-2-small. As shown in Table 6, stronger back-
+                                                                                  13.5                                     18.5                   13.5                                       18.5
+bones generally lead to better performance. For a fair com-
+                                                                                  13.4                                     18.4                   13.4                                       18.4
+parison, we follow existing works (Huang et al., 2025; Liu
+
+                                                                                                                                                                                                 PEMS 04
+et al., 2025a) and choose GPT-2-small as the backbone.
+                                                                                                                              PEMS 04   PEMS 08
+                                                                                  13.3                                     18.3                   13.3                                       18.3
+
+                                                                        PEMS 08   13.2                                     18.2                   13.2                                       18.2
+
+5.5. Hyperparameter Study                                                         13.1                                     18.1                   13.1                                       18.1
+
+                                                                                  13.0                                     18.0                   13.0                                       18.0
+                                                                                         8      16      32      64   128                                 1       2      3           4    5
+Effect of Group Number Ng . Ng controls the gran-                       (a)                             𝑁!                              (b)                             𝐾
+
+ularity of structural aggregation. We choose Ng ∈
+[8, 16, 32, 64, 128], and illustrate the results in Fig.3(a).                                Figure 3. MAE Results of hyperparameter studies.
+
+
+                                                                   8
+                  LagLLM: LLM-empowered lead–lag dependency learning for spatial-temporal time series forecasting
+
+  Table 7. Results of efficiency study on PEMS04 (N = 307).                   that combines adaptive graph learning with spatially con-
+   Method         Training Time     # Trainable    GPU Memory     MAE
+                                                                              strained, prompt-guided refinement from a frozen LLM, and
+                    (s/epoch)     Parameters (M)      (GB)                    aligns lead–lag dependencies with LLM sequence modeling
+   STLLM             11.28             42.5               5.10    19.00       through structural token sorting. Extensive experimental
+  TimeCMA            75.40             29.4              21.63    21.79       results demonstrate the SOTA performance of LagLLM on
+  STLLM+             42.11              3.2              12.01    18.58       accuracy, robustness, and interpretability. For future work,
+  STD-PLM            16.78              3.1              11.80    18.16
+                                                                              we will incorporate richer topology and metadata (e.g., road
+  LagLLM             36.24             3.5               18.14    18.13
+                                                                              capacity, POIs, and meteorological factors) to enhance mod-
+                                                                              eling capability. Moreover, we will introduce caching for
+       24.0                                                                   semantic masks and leverage lightweight distilled LLMs to
+       23.0                                                                   further alleviate the efficiency limitations of LagLLM.
+       22.0
+ MAE   21.0
+                                                                              Acknowledgment
+       20.0                                                                   This work was supported by the “Pioneer” R&D Program of
+                                                                              Zhejiang (Grant No. 2026C01015). The authors also thank
+       19.0
+                                                                              the reviewers for their valuable suggestions.
+       18.0
+              0      20      40     60    80       100     120   140
+                                     Epoch
+                                                                              Impact Statement
+Figure 4. Validation loss of STD-PLM and LagLLM on PEMS04.                    This paper presents LagLLM, a framework that advances
+STD-PLM and LagLLM converge at around 120th and 80th epochs,
+respectively.
+                                                                              the field of Machine Learning by introducing a hybrid ap-
+                                                                              proach to modeling lead–lag dependencies via LLM-guided
+                                                                              graph refinement. Our work enhances the accuracy and
+5.7. Case Study                                                               interpretability of complex time series analysis, providing a
+                                                                              robust foundation for decision-making in dynamic systems.
+Fig. 5 presents a case of the learned semantic mask on                        Our work focuses on scientific advancement using publicly
+the ChinaAQI test dataset at 00:00 on December 3, 2018.                       available datasets, and we foresee no negative ethical risks
+Fig. 5(a) shows that Group 6 leads Group 13 and Group                         associated with this research.
+11, indicating a directional influence among groups. Fig.
+5(b) and Fig. 5 (c) illustrate the grouping results of Group 6,
+13, and 11 at 00:00 and 12 hours later, respectively, where
+                                                                              References
+circle size denotes AQI magnitude. Pollutants are initially                   Bai, L., Yao, L., Li, C., Wang, X., and Wang, C. Adaptive
+concentrated in Group 6 and subsequently diffuse to Group                       graph convolutional recurrent network for traffic forecast-
+13 and Group 11 after 12 hours, which is consistent with                        ing. Advances in Neural Information Processing Systems,
+the learned semantic mask. This case demonstrates that                          33:17804–17815, 2020.
+the semantic mask can capture the directional and delayed
+propagation of air pollutants in the real world.                              Bian, Y., Ju, X., Li, J., Xu, Z., Cheng, D., and Xu, Q.
+                                                                                Multi-patch prediction: Adapting LLMs for time series
+                                                                                representation learning. arXiv preprint arXiv:2402.04852,
+6. Conclusions and Future Work                                                  2024.
+In this work, we propose LagLLM, the first LLM-                               Cao, L., Wang, B., Jiang, G., Yu, Y., and Dong, J.
+empowered framework for modeling lead–lag dependen-                             Spatiotemporal-aware trend-seasonality decomposition
+cies. LagLLM learns a lead–lag graph via a hybrid design                        network for traffic flow forecasting. In Proceedings of the
+                                                                                AAAI Conference on Artificial Intelligence, pp. 11463–
+                                                                                11471, 2025.
+                                                                              Chen, L., Xu, J., Wu, B., and Huang, J. Group-aware graph
+                                                                                neural network for nationwide city air quality forecasting.
+                                                                                ACM Transactions on Knowledge Discovery from Data,
+                                                                                18(3):1–20, 2023.
+                                                                              Chen, Y., Segovia-Dominguez, I., Coskunuzer, B., and Gel,
+                                                                                Y. TAMP-S2GCNets: Coupling time-aware multipersis-
+Figure 5. Illustration of the learned semantic mask on ChinaAQI.                tence knowledge representation with spatio-supra graph
+
+                                                                          9
+            LagLLM: LLM-empowered lead–lag dependency learning for spatial-temporal time series forecasting
+
+  convolutional networks for time-series forecasting. In             Jiang, Y., Chen, Y., Li, X., Chao, Q., Liu, S., and Cong,
+  International Conference on Learning Representations,                 G. Fstllm: Spatio-temporal llm for few shot time series
+  2022.                                                                 forecasting. In International Conference on Machine
+                                                                        Learning, pp. 27492–27509, 2025.
+Geweke, J. Inference and causality in economic time series
+  models. Handbook of econometrics, 2:1101–1144, 1984.               Jin, M., Koh, H. Y., Wen, Q., Zambon, D., Alippi, C., Webb,
+                                                                        G. I., King, I., and Pan, S. A survey on graph neural
+Granger, C. W. Investigating causal relations by economet-              networks for time series: Forecasting, classification, im-
+  ric models and cross-spectral methods. Econometrica:                  putation, and anomaly detection. IEEE Transactions on
+  journal of the Econometric Society, pp. 424–438, 1969.                Pattern Analysis and Machine Intelligence, 46(12):10466–
+                                                                        10485, 2024a.
+Guo, S., Lin, Y., Feng, N., Song, C., and Wan, H. Atten-
+  tion based spatial-temporal graph convolutional networks           Jin, M., Wang, S., Ma, L., Chu, Z., Zhang, J., Shi, X.,
+  for traffic flow forecasting. In Proceedings of the AAAI              Chen, P.-Y., Liang, Y., Li, Y.-f., Pan, S., et al. Time-LLM:
+ Conference on Artificial Intelligence, pp. 922–929, 2019.              Time series forecasting by reprogramming large language
+                                                                        models. In International Conference on Learning Repre-
+Hu, E. J., Shen, Y., Wallis, P., Allen-Zhu, Z., Li, Y., Wang,           sentations, 2024b.
+  S., Wang, L., and Chen, W. LoRA: Low-rank adaptation
+  of large language models. In International Conference              Lehalle, C.-A. and Laruelle, S. Market microstructure in
+  on Learning Representations, 2022.                                   practice. World Scientific, 2018.
+                                                                     Li, F., Feng, J., Yan, H., Jin, G., Yang, F., Sun, F., Jin,
+Hu, R., Chen, L., Miao, S., and Tang, X. Swl-adapt: An un-
+                                                                       D., and Li, Y. Dynamic graph convolutional recurrent
+  supervised domain adaptation model with sample weight
+                                                                       network for traffic prediction: Benchmark and solution.
+  learning for cross-user wearable human activity recogni-
+                                                                       ACM Transactions on Knowledge Discovery from Data,
+  tion. In Proceedings of the AAAI Conference on Artificial
+                                                                       17(1):1–21, 2023.
+  Intelligence, pp. 6012–6020, 2023.
+                                                                     Li, M. and Zhu, Z. Spatial-temporal fusion graph neural
+Huang, X., Luo, C., Zhang, B., Lin, H., Li, X., and Ye,                networks for traffic flow forecasting. In Proceedings of
+ Y. iTrendRNN: An interpretable trend-aware rnn for                    the AAAI Conference on Artificial Intelligence, pp. 4189–
+  meteorological spatiotemporal prediction. In Proceedings             4196, 2021.
+  of the AAAI Conference on Artificial Intelligence, pp.
+  22132–22140, 2024.                                                 Li, Z., Xia, L., Tang, J., Xu, Y., Shi, L., Xia, L., Yin, D.,
+                                                                       and Huang, C. Urbangpt: Spatio-temporal large language
+Huang, Y., Mao, X., Guo, S., Chen, Y., Shen, J., Li, T.,               models. In Proceedings of the ACM SIGKDD Conference
+  Lin, Y., and Wan, H. STD-PLM: Understanding both                     on Knowledge Discovery and Data Mining, pp. 5351–
+  spatial and temporal properties of spatial-temporal data             5362, 2024.
+ with plm. In Proceedings of the AAAI Conference on
+ Artificial Intelligence, pp. 11817–11825, 2025.                     Liang, Y., Wen, H., Nie, Y., Jiang, Y., Jin, M., Song, D.,
+                                                                       Pan, S., and Wen, Q. Foundation models for time series
+Jiang, J., Han, C., Zhao, W. X., and Wang, J. Pdformer:                analysis: A tutorial and survey. In Proceedings of the
+   Propagation delay-aware dynamic long-range transformer              ACM SIGKDD Conference on Knowledge Discovery and
+   for traffic flow prediction. In Proceedings of the AAAI             Data Mining, pp. 6555–6565, 2024.
+   Conference on Artificial Intelligence, pp. 4365–4373,             Liang, Y., Wen, H., Xia, Y., Jin, M., Yang, B., Salim, F.,
+   2023a.                                                              Wen, Q., Pan, S., and Cong, G. Foundation models for
+Jiang, J., Wu, B., Chen, L., Zhang, K., and Kim, S. En-                spatio-temporal data science: A tutorial and survey. In
+   hancing the robustness via adversarial learning and joint           Proceedings of the ACM SIGKDD Conference on Knowl-
+   spatial-temporal embeddings in traffic forecasting. In              edge Discovery and Data Mining, pp. 6063–6073, 2025.
+   Proceedings of the ACM International Conference on                Lin, S., Lin, W., Wu, W., Zhao, F., Mo, R., and Zhang, H.
+   Information and Knowledge Management, pp. 987–996,                  Segrnn: Segment recurrent neural network for long-term
+   2023b.                                                              time series forecasting. arXiv preprint arXiv:2308.11200,
+                                                                       2023.
+Jiang, R., Wang, Z., Yong, J., Jeph, P., Chen, Q., Kobayashi,
+   Y., Song, X., Fukushima, S., and Suzumura, T. Spatio-             Liu, A. and Zhang, Y. Crossst: An efficient pre-training
+   temporal meta-graph learning for traffic forecasting. In            framework for cross-district pattern generalization in ur-
+   Proceedings of the AAAI Conference on Artificial Intelli-           ban spatio-temporal forecasting. In International Confer-
+   gence, pp. 8078–8086, 2023c.                                        ence on Data Engineering, pp. 2935–2948, 2025.
+
+                                                                10
+            LagLLM: LLM-empowered lead–lag dependency learning for spatial-temporal time series forecasting
+
+Liu, C., Yang, S., Xu, Q., Li, Z., Long, C., Li, Z., and               Qiu, X., Hu, J., Zhou, L., Wu, X., Du, J., Zhang, B., Guo,
+  Zhao, R. Spatial-temporal large language model for traffic             C., Zhou, A., Jensen, C. S., Sheng, Z., et al. Tfb: Towards
+  prediction. In IEEE International Conference on Mobile                 comprehensive and fair benchmarking of time series fore-
+  Data Management, pp. 31–40, 2024a.                                     casting methods. Proceedings of the VLDB Endowment,
+                                                                         17(9):2363–2377, 2024.
+Liu, C., Hettige, K. H., Xu, Q., Long, C., Xiang, S., Cong,
+  G., Li, Z., and Zhao, R. St-llm+: Graph enhanced spatio-             Qiu, X., Zhu, Y., Li, Z., Wu, X., Yang, B., and Hu, J. Dag: A
+  temporal large language models for traffic prediction.                 dual correlation network for time series forecasting with
+  IEEE Transactions on Knowledge and Data Engineering,                   exogenous variables. arXiv preprint arXiv:2509.14933,
+  37(8):4846–4859, 2025a.                                                2025.
+Liu, C., Xu, Q., Miao, H., Yang, S., Zhang, L., Long, C., Li,
+  Z., and Zhao, R. TimeCMA: Towards LLM-empowered                      Rasul, K., Ashok, A., Williams, A. R., Ghonia, H., Bhag-
+  time series forecasting via cross-modality alignment. In               watkar, R., Khorasani, A., Bayazi, M. J. D., Adamopou-
+  Proceedings of the AAAI Conference on Artificial Intelli-              los, G., Riachi, R., Hassen, N., et al. Lag-LLaMA:
+  gence, pp. 497–504, 2025b.                                             Towards foundation models for time series forecasting.
+                                                                         arXiv preprint arXiv:2310.08278, 2023.
+Liu, L., Yu, S., Wang, R., Ma, Z., and Shen, Y. How can
+  large language models understand spatial-temporal data?              Rozemberczki, B., Scherer, P., He, Y., Panagopoulos, G.,
+  arXiv preprint arXiv:2401.14192, 2024b.                                Riedel, A., Astefanoaei, M., Kiss, O., Beres, F., Lopez,
+                                                                         G., Collignon, N., and Sarkar, R. PyTorch Geometric
+Liu, M., Zeng, A., Chen, M., Xu, Z., Lai, Q., Ma, L., and
+                                                                         Temporal: Spatiotemporal Signal Processing with Neural
+  Xu, Q. Scinet: Time series modeling and forecasting with
+                                                                         Machine Learning Models. In Proceedings of the ACM
+  sample convolution and interaction. Advances in Neural
+                                                                         International Conference on Information and Knowledge
+  Information Processing Systems, 35:5816–5828, 2022.
+                                                                         Management, pp. 4564–4573, 2021.
+Liu, Y., Hu, T., Zhang, H., Wu, H., Wang, S., Ma, L.,
+  and Long, M. itransformer: Inverted transformers are                 Shang, Z., Chen, L., Wu, B., and Cui, D. Ada-mshyper:
+  effective for time series forecasting. In International                adaptive multi-scale hypergraph transformer for time se-
+  Conference on Learning Representations, 2024c.                         ries forecasting. Advances in Neural Information Pro-
+                                                                         cessing Systems, 37:33310–33337, 2024.
+Long, Q., Fang, Z., Fang, C., Chen, C., Wang, P., and Zhou,
+  Y. Unveiling delay effects in traffic forecasting: a perspec-        Shang, Z., Cui, D., Wu, B., and Chen, L. Multi-scale hyper-
+  tive from spatial-temporal delay differential equations. In            graph meets LLMs: Aligning large language models for
+  Proceedings of the ACM Web Conference, pp. 1035–1044,                  time series analysis. In Proceedings of the International
+  2024.                                                                  Conference on Learning Representations, 2026.
+Löwe, S., Madras, D., Zemel, R., and Welling, M. Amor-
+                                                                       Song, C., Lin, Y., Guo, S., and Wan, H. Spatial-temporal
+  tized causal discovery: Learning to infer causal graphs
+                                                                         synchronous graph convolutional networks: A new frame-
+  from time-series data. In Conference on Causal Learning
+                                                                         work for spatial-temporal network data forecasting. In
+  and Reasoning, pp. 509–525, 2022.
+                                                                         Proceedings of the AAAI Conference on Artificial Intelli-
+Microsoft. Neural Network Intelligence, 2021.            URL             gence, pp. 914–921, 2020.
+ https://github.com/microsoft/nni.
+                                                                       Wang, S., Wu, H., Shi, X., Hu, T., Luo, H., Ma, L., Zhang,
+Mu, W., Chen, J., Davis, E. S., Reed, K., Phanstiel, D.,                J., and Zhou, J. TimeMixer: Decomposable multiscale
+ Love, M. I., and Li, D. Gaussian processes for time series             mixing for time series forecasting. In International Con-
+ with lead–lag effects with applications to biology data.               ference on Learning Representations, 2024a.
+ Biometrics, 81(1):ujae156, 2025.
+Pan, Z., Jiang, Y., Garg, S., Schneider, A., Nevmyvaka,                Wang, Y., Xu, Y., Yang, J., Wu, M., Li, X., Xie, L., and
+  Y., and Song, D. S2 ip-llm: Semantic space informed                   Chen, Z. Fully-connected spatial-temporal graph for
+  prompt learning with llm for time series forecasting. In              multivariate time-series data. In Proceedings of the AAAI
+  Proceedings of the International Conference on Machine                Conference on Artificial Intelligence, pp. 15715–15724,
+  Learning, pp. 39135–39153, 2024.                                      2024b.
+
+Parsons, C. A., Sabbatucci, R., and Titman, S. Geographic              Wu, B., Chen, L., and Shang, Z. Dstcgcn: Learning dynamic
+  lead-lag effects. The Review of Financial Studies, 33(10):            spatial-temporal cross dependencies for traffic forecast-
+  4721–4770, 2020.                                                      ing. arXiv preprint arXiv:2307.00518, 2023a.
+
+                                                                  11
+            LagLLM: LLM-empowered lead–lag dependency learning for spatial-temporal time series forecasting
+
+Wu, B., Chen, W., Wang, W., Peng, B., Sun, L., and Chen, L.          Zhang, Y., Cucuringu, M., Shestopaloff, A. Y., and Zohren,
+ Weathergnn: Exploiting meteo- and spatial-dependencies                S. Robust detection of lead-lag relationships in lagged
+ for local numerical weather prediction bias-correction.               multi-factor models. Applied Mathematical Finance, pp.
+ In Proceedings of the International Joint Conference on               1–37, 2025a.
+ Artificial Intelligence, pp. 2433–2441, 2024.
+                                                                     Zhang, Z., Wang, X., Zhang, Z., Li, H., Qin, Y., and Zhu,
+Wu, B., Huang, J., Shang, Z., and Chen, L. St-hyper:                   W. Llm4dyg: can large language models solve spatial-
+ Learning high-order dependencies across multiple spatial-             temporal problems on dynamic graphs? In Proceedings of
+ temporal scales for multivariate time series forecasting. In          the ACM SIGKDD Conference on Knowledge Discovery
+ Proceedings of the ACM International Conference on In-                and Data Mining, pp. 4350–4361, 2024.
+ formation and Knowledge Management, pp. 3333–3343,
+ 2025a.                                                              Zhang, Z., Pham, T. D., An, Y., Doan, N. P., Alsharari,
+                                                                       M., Tran, V.-H., Hoang, A.-T., Vandierendonck, H., and
+Wu, B., Shang, Z., Huang, J., and Chen, L. Millgnn: Learn-             Mai, S. T. Waveletmixer: a multi-resolution wavelets
+ ing multi-scale lead-lag dependencies for multi-variate               based mlp-mixer for multivariate long-term time series
+ time series forecasting. In Proceedings of the ACM In-                forecasting. In Proceedings of the AAAI Conference on
+ ternational Conference on Information and Knowledge                   Artificial Intelligence, pp. 22741–22749, 2025b.
+ Management, pp. 3344–3354, 2025b.
+                                                                     Zhao, L. and Shen, Y. Rethinking channel dependence for
+Wu, B., Shang, Z., Liu, S., Huang, J., Xu, J., and Chen, L.            multivariate time series forecasting: Learning from lead-
+ Airdde: Multifactor neural delay differential equations               ing indicators. In International Conference on Learning
+ for air quality forecasting. In Proceedings of the AAAI               Representations, 2024.
+ Conference on Artificial Intelligence, pp. 15941–15949,
+                                                                     Zheng, C., Fan, X., Pan, S., Jin, H., Peng, Z., Wu, Z., Wang,
+ 2026.
+                                                                       C., and Philip, S. Y. Spatio-temporal joint graph convolu-
+Wu, H., Hu, T., Liu, Y., Zhou, H., Wang, J., and Long,                 tional networks for traffic forecasting. IEEE Transactions
+ M. Timesnet: Temporal 2d-variation modeling for gen-                  on Knowledge and Data Engineering, 36(1):372–385,
+ eral time series analysis. In International Conference on             2023.
+ Learning Representations, 2023b.
+                                                                     Zhou, T., Niu, P., Sun, L., Jin, R., et al. One fits all: Power
+Wu, Z., Pan, S., Long, G., Jiang, J., and Zhang, C. Graph              general time series analysis by pretrained lm. Advances
+ WaveNet for deep spatial-temporal graph modeling. In                  in Neural Information Processing Systems, pp. 43322–
+ Proceedings of the International Joint Conference on                  43355, 2023.
+ Artificial Intelligence, pp. 1907–1913, 2019.
+                                                                     Zhou, W.-X. and Sornette, D. Lead-lag cross-sectional struc-
+Wu, Z., Pan, S., Long, G., Jiang, J., Chang, X., and Zhang,            ture and detection of correlated–anticorrelated regime
+ C. Connecting the dots: Multivariate time series forecast-            shifts: Application to the volatilities of inflation and eco-
+ ing with graph neural networks. In Proceedings of the                 nomic growth rates. Physica A: Statistical Mechanics
+ ACM SIGKDD International Conference on Knowledge                      and its Applications, 380:287–296, 2007.
+ Discovery & Data Mining, pp. 753–763, 2020.
+                                                                     Zhu, N., Wang, Y., Yuan, K., Yan, J., Li, Y., and Zhang,
+Wu, Z., Zheng, D., Pan, S., Gan, Q., Long, G., and Karypis,            K. Ggnet: A novel graph structure for power forecasting
+ G. TraverseNet: Unifying space and time in message                    in renewable power plants considering temporal lead-lag
+ passing. IEEE Transactions on Neural Networks and                     correlations. Applied Energy, 364:123194, 2024.
+ Learning Systems, 35(2):2003–2013, 2022.
+
+Yang, Y., Zhu, Q., and Chen, J. Vcformer: Variable cor-
+  relation transformer with inherent lagged correlation for
+  multivariate time series forecasting. In Proceedings of the
+  International Joint Conference on Artificial Intelligence,
+  pp. 5335–5343, 2024.
+
+Yu, B., Yin, H., and Zhu, Z. Spatio-temporal graph convo-
+  lutional networks: A deep learning framework for traffic
+  forecasting. In Proceedings of the International Joint
+  Conference on Artificial Intelligence, pp. 3634–3640,
+  2018.
+
+                                                                12
+

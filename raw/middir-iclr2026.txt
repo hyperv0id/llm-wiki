@@ -1,0 +1,1650 @@
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+000
+001
+      M IXED C HANNEL D EPENDENCY D IFFUSION M ODEL
+002   WITH R ETRIEVAL G UIDANCE FOR T IME S ERIES F ORE -
+003
+004   CASTING
+005
+006
+       Anonymous authors
+007
+       Paper under double-blind review
+008
+009
+010
+011                                               A BSTRACT
+012
+013            Recent advancements in deep learning techniques have improved the performance
+014            of time series forecasting, especially with state-of-the-art generative models. De-
+015            spite making progress in capturing conditional time-series patterns with uncer-
+016
+               tainty, existing time series generative models face reliability and computational
+               challenges in long-term forecasting, especially when the number of variate is
+017
+               large. Moreover, the maximum likelihood objective of generative modeling is
+018
+               prone to underestimation for low-density region of the data manifold, therefore
+019            leading to sub-optimal conditional sampling quality. In this paper, we propose
+020            a mixed channel dependency diffusion model with retrieval guidance (MiDDiR)
+021            to address these challenges. In MiDDiR, we employs a novel mixed channel
+022            dependency method on time series diffusion model, encoding historical time se-
+023            ries in a channel-dependent manner to obtain informative historical representation
+024            while denoising in a channel-independent manner to decrease modeling complexity.
+025            During inference, we retrieve similar history occurrence for explicitly tilting the
+026            score estimation as retrieval guidance to enhance forecasting quality. Extensive
+027
+               experiments demonstrate the effectiveness of MiDDiR, outperforming baselines in
+               a variety of real-world time series datasets.
+028
+029
+030
+031
+      1    I NTRODUCTION
+032
+033
+      Time series forecasting is a fundamental task driving a variety of crucial real-world areas, including
+      but not limited to energy Alvarez et al. (2010), meteorology Gneiting & Raftery (2005), traffic Lana
+034
+      et al. (2018), healthcare Morid et al. (2023) and finance Jacob & Smith (1972). Recent advancements
+035
+      in deep learning have made significant progress in building high-accuracy time series forecasting
+036   models, especially through generative modeling such as generative transformers Vaswani et al.
+037   (2017) and denoising diffusion probabilistic models (DDPMs) Ho et al. (2020). By considering the
+038   time series forecasting problem as conditional time series generation, generative models extend the
+039   forecasting scope from pointing forecasting settings to probabilistic forecasting setting, which involve
+040   uncertainty estimation that is meaningful in real world applications.
+041
+      Despite the progress in applying generative models for generating realistic forecasts, there remains
+042   significant challenges in long-term time series forecasting where the forecasting horizon may cover
+043   tens or hundreds of time steps. Real-world time series usually involves multiple correlated variables,
+044   which is also referred to as multivariate time series. As the forecasting horizon grows, the number
+045   of individual observation points to predict in a multivariate time series samples increases by a
+046   factor of the number of variables, which imposes a high modeling complexity. For auto-regressive
+047   generation methods Rasul et al. (2021a); Fan et al. (2024), forecasting error tends to accumulate
+048   along time steps, making the long-term forecast less reliable. While non-autoregressive generation
+049   methods Tashiro et al. (2021); Shen & Kwok (2023) tempts to avoid error accumulation, generating
+050
+      long-term multivariate time series as one sample is similar to synthesizing high-resolution images,
+      which faces computational challenges in accurately approximating high-dimensional probability
+051
+      distribution.
+052
+053   Moreover, given the non-stationary nature of real-world time series, a longer forecasting horizon
+      implies more diversified patterns within each time series samples, making it more difficult for a
+
+
+                                                         1
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+054
+      generative model to capture the underlying conditional distribution. While existing work has proposed
+055   reversible instance normalization (RevIN) Kim et al. (2022) and non-stationary transformer Liu et al.
+056   (2022); Ye et al. (2025); Li et al. (2024) for addressing non-stationarity, another challenge lies in
+057   capturing the low-density regions of the data manifold. This challenge stems from the inherent bias
+058   within data, where some rare while repeatable scenarios cause temporary distribution shift. Due to the
+059   maximum likelihood nature of typical generative model training, the low-density regions are prone to
+060   underfitting, resulting in sub-optimal performance of these models.
+061   To solve the above challenges, we propose a mixed channel dependency diffusion model with retrieval
+062   guidance (MiDDiR) for time series forecasting. To summarize, the main contributions of this paper
+063   are listed as follows:
+064
+065          • MiDDiR employs a novel mixed channel dependency method on time series diffusion
+066            model, encoding historical time series in a channel-dependent manner to obtain informative
+067            representation while denoising in a channel independent manner to decrease modeling
+068            complexity.
+069
+070
+             • MiDDiR introduces retrieval guidance, retrieving similar history occurrence for explicitly
+               tilting the sampling score to enhance forecasting quality. To the best of our knowledge, this
+071
+               work is the first attempt to analytically guide generation with retrieval.
+072
+073          • Extensive experiments show that MiDDiR outperforms existing baselines across both proba-
+074            bilistic forecasting and point forecasting metrics.
+075
+076
+077   2     R ELATED W ORK
+078
+079   2.1   L ONG - TERM M ULTIVARIATE T IME S ERIES F ORECASTING
+080
+081   Recent progress in deep learning has improved long-term multivariate time series forecasting mod-
+082   els with diverse architectures, including recurrent neural networks (RNNs) Salinas et al. (2020);
+083   Lai et al. (2018), temporal convolution networks (TCNs) Sen et al. (2019), multi-layer percep-
+084   trons (MLPs) Chen et al. (2023); Wang et al. (2024), and Transformers Nie et al. (2023); Zhou et al.
+085   (2022a); Wu et al. (2021); Zhou et al. (2021); Liu et al. (2024). Besides employing different basic
+086   architectures, these works explore utilizing specific properties of time series for improving forecasting
+087   performance, such as trend-seasonal decomposition Wang et al. (2024); Zhou et al. (2022a); Wu et al.
+088
+      (2021; 2023), multi-granularity Hou et al. (2022). Some have also leveraged modeling techniques like
+      Mixture-of-experts (MoE) Zhou et al. (2022a;b) for better utilizing time series components, channel-
+089
+      independent modeling Nie et al. (2023) for higher model efficiency and data stationarization Kim
+090
+      et al. (2022); Liu et al. (2022). In contrast to these conventional modeling technique that focus on
+091   providing point forecast, MiDDiRprovides probabilistic forecasting for long-term multivariate time
+092   series.
+093
+094
+095   2.2   G ENERATIVE T IME S ERIES F ORECASTING
+096
+097   Probabilistic time series forecasting with generative models that directly capture the conditional time
+098   series distribution have garnered great attention in the literature. Earlier works employ copula Salinas
+099
+      et al. (2019) or normalizing flows de Bézenac et al. (2020); Rasul et al. (2021b) to approximate
+      the multivariate distribution. Recently, diffusion models Ho et al. (2020) have proved to be strong
+100
+      in probabilistic modeling and are quickly adapted to time series area. Forecasting methods with
+101
+      diffusion model can be further categorized into auto-regressive methods Rasul et al. (2021a); Fan
+102   et al. (2024) and non-autoregressive methods Tashiro et al. (2021); Shen & Kwok (2023); Shen et al.
+103   (2024); Ye et al. (2025); Kollovieh et al. (2023); Li et al. (2024). Auto-regressive methods generate
+104   the cross-sectional multivariate predictions at each time, while non-autoregressive methods generate
+105   values of all variables for every time slots in the forecasting horizon as one sample. Compared
+106   with previous diffusion-based models, MiDDiRfirst employs mixed channel dependency strategy for
+107   decreasing distribution modeling complexity and introduces retrieval guidance technique to enhance
+      conditional sampling quality.
+
+
+                                                         2
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+108
+109                                                 Channel                  Channel               Insert
+110                                                 Attention                Attention
+                                                                                                   Query
+111
+112
+113
+114                                                      DiT         DiT
+                                                        Block       Block
+115
+116
+117                              ...                                                                        Train Only
+                                                                                                            Inference Only
+                                  +
+118                        Patch Embed
+                                                                                                            Both Train and Inference
+
+119
+120
+121                                      Figure 1: Overview of MiDDiR model.
+122
+123
+      3     M ETHODOLOGY
+124
+125
+      3.1   N ON - AUTOREGRESSIVE H ISTORY- CONDITIONED G ENERATIVE T IME S ERIES
+126         F ORECASTING
+127
+128   In the context of probabilistic time series forecasting, given multivariate historical time series
+129   X o ∈ RT ×C = {x1 , ..., xT } with xt ∈ RC , the subsequent future τ -interval time series X p =
+130   {xT +1 , ..., xT +τ } follows a probabilistic distribution q(X p |X o ). Instead of predicting next time
+131   step iteratively given previous time steps, a non-autoregressive forecasting model predicts the future
+132   time series as a whole. Therefore, it is convenient leveraging diffusion models to approximate the
+133
+      conditional distribution by optimizing:
+134                                        min D (q(X p |X o )∥pθ (X p |X o )) ,                                                       (1)
+135
+      where θ represents learnable model parameters of a neural network.
+136
+137   Assuming N diffusion steps, the forward process of common diffusion model adds Gaussian noise
+138   on the future series to be predicted:
+139                                                                 N
+                                                                    Y
+140                                q(X p1 , ..., X pN | X p0 ) :=         q(X pn |X pn−1 ),                                            (2)
+141                                                                 n=1
+142                                      √
+      where q(X pn |X pn−1 ) := N (X pn ; 1 − βn X pn−1 , βn I) and {β1 , ..., βN } is the noise variance sched-
+143   ule. The reverse process can be defined as the θ parameterized conditional estimation of posterior:
+144
+                                                                N
+145                                                             Y
+                               pθ (X p0:N |X o ) = p(X pN )           pθ (X pn−1 )|X pt , X o ),                                       (3)
+146
+                                                                n=1
+147
+148   where p(X pN ) = N (X pN ; 0, I) and the model can be reparameterized to predict conditional noise:
+149                                                                                         
+               p      p    o            p        1        p       βn           p         o
+                                                                                           
+150      pθ (X n−1 |X n , X ) = N (X n−1 ; √           Xn − √            ϵθ X n−1 , t, X       , σ θ ), (4)
+                                               1 − βt            1 − ᾱn
+151
+                  Qn
+152   where ᾱn = i=1 (1 − βi ).
+153
+154   3.2   M IXED C HANNEL D EPENDENCY D IFFUSION M ODEL FOR T IME S ERIES
+155
+156   Modeling the joint distribution of all observation points in long-term time series while capturing
+157   inter-channel relationship among multiple variates is similar to modeling high-resolution figures,
+158
+      which suffers from striking balance between generation quality and computation efficiency. Moreover,
+      the inherent non-stationary and evolving dynamics of real-world time series make it more difficult for
+159
+      the model to capture generalizable patterns.
+160
+161   Although channel-independent modeling strategy has been proved to be capable for effectively
+      reducing costs for capturing inter-channel dependency and is widely adopted by recent time series
+
+
+                                                                3
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+162
+      forecasting literature, some argue that it is still beneficial utilizing signals embedded within inter-
+163   channel dependencies.
+164
+165   In this paper, we propose a mixed channel dependency strategy for time series diffusion forecasting
+166
+      model. Figure 1 shows the general framework of our model. Specifically, we propose to encode
+      history time series with channel-dependent encoding module, then separate the encoded time-variate
+167
+      latent matrix channel-wise to treat each vector as the exclusive conditioning signal for denoising
+168
+      channel-independently.
+169
+170
+      3.2.1     C HANNEL -D EPENDENT E NCODING
+171
+172   For encoding the historical time series context X o into latent vectors considering channel dependency
+173   while keeping light computational overhead, we employ a simple-yet-effective architecture using
+174   fully connected layers for encoding sequential feature, and attention blocks for mixing channel
+175   representations. For input X o , linear projection layers are applied on the time dimension, followed
+176
+      by an attention mechanism in each block. The outputs are then mapped into latent vector by another
+      final linear projection layer. Let L be the number of encoder blocks and W I ∈ RT ×D be the weights
+177
+      of input projection e0 ∈ RC×D = X o W I , where D is the dimension of hidden layer, the encoding
+178
+      process can be formalized as:
+179
+180                                                                         z l W lQ (z l W lK )⊤
+181
+      z l ∈ RD×D = GeLU(el−1 W l + b),           el ∈ RD×D = softmax(               √             )zW lV + el−1
+                                                                                       D
+182                                                                                                          (5)
+183   where l ∈ {1, ..., L}, bl ∈ RD is the bias vector, W l , W lK , W lQ , W lV ∈ RD×D are the projection
+184   weights of time, key, query, and value respectively. Finally, the output of last block is projected by a
+185   final weight matrix W O ∈ RD×H , obtaining e ∈ RC×H = eL W O where H is the dimension of
+186   context embeddings. Let ϕ(·) denotes the full encoder, we use a subscript c ∈ {1, ..., C} to notate a
+187   the channel-specific embedding:
+188                           e = ϕ(X o ) = {ϕ(X o )1 , ..., ϕ(X o )c , ..., ϕ(X o )C },                    (6)
+189
+190   where C is the number of channels. Hence, the historical time series context is encoded into
+191
+      channel-wise separated latent vectors.
+192
+193
+      3.2.2     C HANNEL -I NDEPENDENT D ENOISING
+194   After encoding the historical time series context into channel-wise separated latent vectors, each of
+195   them are treated as the conditional signal for denoising a random sequence from prior distribution into
+196   the forecast for the corresponding channel. To capture sequential property for each single channel,
+197   we adopt a Diffusion Transformer (DiT)-like architecture with time step patching as our denoising
+198   network backbone.
+199   Specifically, each input sequence is first divided into patches with patch size p. For better consistency,
+200   each patch is overlapped with coherent patches by half of the patch size p/2. Then the patches
+201   are leveraged as tokens for multi-head self-attention computation within each block. We employ
+202   learnable positional encoding with sinusoidal initialization, and use a separate learnable time step
+203   embedding model for embedding diffusion step as in common practice. The conditional signal from
+204   ϕ(X o )c is injected into the transformer blocks through zero-initialized adaptive layer normalization.
+205   After all transformer blocks, the outputs is unpatched into the same shape of the input as the noise
+206   prediction. Omitting channel subscript for simplicity, the noise prediction is expressed as:
+207                                         √         √
+208                                ϵ̂ = ϵθ ( ᾱn xp0 + 1 − ᾱn ϵ, n, ϕ(X o )).                         (7)
+209   After predicting for all the channels, the noise vectors are concatenated along the channel dimension
+210   to construct the multivariate noise prediction.
+211
+212   3.3     E ND - TO - END T RAINING
+213
+214   The channel-dependent encoding module and the channel independent denoising module are trained
+215   in an end-to-end manner. The training objective is to minimize the distribution divergence between
+      true and θ-parameterized history-conditioned time series distribution as stated in eq. (1). Following
+
+
+                                                          4
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+216
+      common practice in diffusion model training technique, we employ the ϵ-parameterized loss function
+217   to maximize the evidence lower bound of the dataset log-likelihood for model training:
+218                                                                √         √
+        max log pθ (X p0 |X o ) =⇒ min L = Exp0 ,n,X o ,ϵ ∥ϵ − ϵθ ( ᾱn xp0 + 1 − ᾱn ϵ, n, ϕ(X o ))∥2 ,
+                                                                                                     
+219      θ                            θ,ϕ
+220                                                                                                            (8)
+221   where ϵ ∼ N (0, I), and n ∼ Uniform(1, N ).
+222
+      Additionally, we apply reversible instance normalization (RevIN) technique to reduce non-stationarity.
+223   To be more specific, instance normalization statistics are calculated with the historical time series
+224   context X o . However, in contrast to other models that apply reverse normalization on model output,
+225   we do not reverse the output of training phase since we are using ϵ-prediction parameterization.
+226   Instead, we only reverse the final generation output of sampling phase. The pseudocode for training
+227   can be found at Algorithm 2.
+228
+229   3.4     I MPROVED S AMPLING WITH R ETRIEVAL G UIDANCE
+230
+231   Real-world time series forecasting problem stems for fitting highly-complicated conditional distribu-
+232
+      tion, where complicity lies in non-stationary dynamics and imbalanced data distribution. Although
+      RevIN and the mixed dependency strategy help mitigate impact from non-stationary dynamics and
+233
+      are efficient for modeling long-term multivariate time series distribution, the maximum likelihood
+234
+      nature of diffusion model training may inherently underestimate the low-density regions of data
+235   manifold. When it comes to some underrepresented patterns that may occur rarely but repeatedly, the
+236   underestimation on these cases hurts the performance of the model.
+237
+238
+      We propose to apply retrieval guidance on diffusion sampling for mitigating this issue. To be more
+      specific, we leverage the training set as source database to retrieve possible historic outcome given
+239
+      each test set context for referencing the denoising process. As a result, the performance on low-density
+240
+      region can be enhanced directly. The retrieval guidance process can further break down into two
+241   steps, namely mixed-dependency similarity retrieval and retrieval guidance score estimation.
+242
+243   3.4.1    M IXED -D EPENDENCY S IMILARITY R ETRIEVAL
+244
+245   Since the sampling process is channel independent, we retrieve guidance target in a channel-wise
+246   manner. For the retrieval key, we directly utilize the latent vectors generated by the channel-dependent
+247   encoder to maintain channel-dependent property of the embedded vectors, which is coherent with the
+248
+      mixed channel dependency strategy. Let M be the number of individual multivariate training samples
+      in training set Dtrain = {(X o1 , X p1 ), ..., (X oM , X pM )}m=1,...,M , C be the number of channels, the
+249
+      retrieval database Dretrieval can be constructed following:
+250
+251                   {em×1 , ..., em×C } = ϕ(X om ),        {xpm×1 , ..., xpm×C } = Split(X pm ),             (9)
+252                           Dretrieval = {(e1 , xp1 ), ..., (eM ×C , xpM ×C )}.                   (10)
+253
+254
+      When sampling, for each test set sample context X o ∈ Dtest , we first encode it into channel-wise
+      latent vector ec , then retrieve top-K closest latent vectors in Dretrieval by cosine similarity, and finally
+255
+      calculate the average of the K retrieved target time series weighted by similarity value:
+256                                                       PK            p
+257                                                  r       k=1 sik · xik                      e⊤ i ec
+               i1 , ..., iK = arg Top-K si , xc = PK                       , where si =                   ,    (11)
+258                                                                                           ∥e i ∥∥ec ∥
+                                                                k=1 sik
+                                         p
+                                   (ei ,xi )∈Dtest
+259
+260   where xrc is the guidance target for calculating guidance score.
+261
+262
+      3.4.2    R ETRIEVAL G UIDED S CORE E STIMATION
+263   The objective for retrieval guided sampling is to draw the probability density of predicted forecast
+264   distribution p(x̂p |e) closer to the guidance target xr . This can be considered as sampling from a
+265   exponential tilted distribution:
+266                                                                        r   p
+                                            pθ (x̂p |e) = pθ (xp |e)e−λE(x ,x ) ,                             (12)
+267
+268   where E is an energy function. Therefore, the score function for sampling from p(x̂p |e) can be
+269   written into:
+                        ∇x̂pn log pθ (x̂pn |e) = ∇xpn log pθ (xpn |e) − λ∇xpn E(xr , xpn ),      (13)
+
+
+                                                             5
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+270
+      where λ is a hyperparameter controlling the strength of guidance when modifying the sampling score.
+271   The score ∇xpn log pθ (xpn |e) is approximated by noise prediction ϵ̂n = ϵθ (xpn+1 ,n, e). The score of
+272                                                                                                         
+273
+      energy function is estimated by first approximating a reconstruction xpn = √1−β
+                                                                                    1
+                                                                                         xpn+1 − √1− βt
+                                                                                                        ᾱt
+                                                                                                            ϵ̂
+                                                                                       t
+
+274   and then derive the gradient of energy against it. Empirically, we employ L2 distance as the energy
+275   function and scale the standard derivation of each energy score estimation to 1. The algorithm pseudo
+276
+      code is presented as Algorithm 1.
+277
+278
+      Algorithm 1 Sampling with retrieval guidance.
+279   Require: X o ∈ Dtest , retrieval database Dretrieval
+280   Ensure: Generated time series forecasts X̂ p
+281    1: Encode X o into sampling condition as well as retrieval query e
+       2: Retrieve with Equation (11) to get xrc .
+282
+       3: Randomly sample noise X̂ p N ∼ N (0, I)
+283
+       4: for n from N to 1 do
+284    5:    Predict step noise with ϵ̂n = ϵθ (xpn+1 , n, e)
+285    6:    Tilt the score estimation with
+                                        √
+                                             Equation (13)
+                                    p
+286    7:    Denoise X̂ p n−1 = X̂ n −√ᾱ1−n
+                                             ᾱn ϵ̃n
+
+287    8: end for
+288    9: X̂ p = X̂ p 0
+289
+290
+291
+292
+      4     E XPERIMENTS
+293
+      4.1     E XPERIMENTAL S ETTINGS
+294
+295   4.1.1    DATASETS AND BASELINES
+296
+297   We evaluate our approach on four standard time series benchmarks spanning multiple domains: (1)
+298   ETT-small (Electricity Transformer Temperature): containing hourly recordings from 2 electricity
+299   transformers (ETTh1, ETTh2) and 15-minute interval data (ETTm1, ETTm2), each with 7 features;
+300
+      (2) Electricity: dataset with hourly consumption of 321 clients; (3) Traffic: dataset measuring
+      15-minute occupancy rates from 862 California highway sensors; (4) Weather: dataset with 21
+301
+      meteorological indicators recorded every 10 minutes throughout 2020.
+302
+303   To demonstrate the effectiveness of our method, we compare with a variety of state-of-the-art time
+304   series forecasting methods, on both probabilistic forecasting and point forecasting basis. These
+305   include TimeDiff (Shen & Kwok, 2023), TMDM (Li et al., 2024) and NsDiff (Ye et al., 2025) as
+306
+      representative probabilistic forecasting methods, TimesNet (Wu et al., 2023), PatchTST (Nie et al.,
+      2023) , TimeMixer (Wang et al., 2024), TSMixer (Chen et al., 2023), and iTransformer (Liu et al.,
+307
+      2024) represent strong point forecasting methods. For all the baseline methods, we adopt their
+308
+      open-sourced code implementation while keeping the same forecasting setting accross all baselines.
+309
+310   4.1.2    E VALUATION M ETRICS
+311
+312   To access the effectiveness, we assess model performance using four standard metrics: (1) Mean
+313   Squared Error (MSE) measuring point prediction accuracy; (2) Mean Absolute Error (MAE) evalu-
+314   ating quantile forecasts with outlier robustness; (3) Continuous Ranked Probability Score (CRPS)
+315   quantifying full predictive distribution quality; (4) Quantile Interval Coverage Error (QICE) validating
+316
+      all prediction interval calibration. For deterministic forecasting methods, we report MAE and MSE.
+      For probabilistic methods, we report all metrics statistics collected over 100 generation samples,
+317
+      where MAE and MSE is calculated with the numerical average of all samples. All metrics are
+318
+      averaged across both channels and prediction horizons.
+319
+320   4.1.3    I MPLEMENTATION DETAILS
+321
+322   All datasets are split chronologically following common practice, where a 60%:20%:20% split is
+323   applied for ETT-small and 70%-10%-20% for all other datasets. We evaluate all methods with the
+      same set of target prediction lengths of {96, 192, 336, 720} for all datasets and baselines. To ensure
+
+
+                                                           6
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+324
+      fair comparison, we search for the best look back context length among the range of {96, 168, 256,
+325   512} steps. For MiDDiR experiment, the number of retrieved samples K and the retrieval guidance
+326   scale λ are selected using the combination that produces lowest MAE score in validation set. All
+327   experiments are conducted on NVIDIA RTX A6000 GPU with 48GB graphical memory.
+328
+329
+330   4.2     E XPERIMENTAL R ESULTS
+331
+332
+      4.2.1     P ROBABILISTIC F ORECASTING
+333
+      In this experiment, we evaluate the probabilistic forecasting performance of MiDDiR model on the
+334   all the datasets, comparing with recent generative forecasting baselines. Table 1 shows the numerical
+335   results in CRPS and QICE score. In general, our model achieves the best performance against
+336   all baselines, outperforming the second best baselines at a significant margin. On average, our
+337   model surpass the second best NsDiff model on CRPS by around 21.9%, and outperform TMDM
+338   on QICE by 41.0%. Note that TMDM fails to produce result in traffic dataset due to an OOM error,
+339   which represents a high-dimensional setting, implying a high computational resource demand for
+340   obtaining satisfying results. In contrast, our MiDDiR model provides the state-of-the-art probabilistic
+341   forecasting performance while retaining lower computational requirements.
+342
+343   Table 1: Experiment results on probabilistic forecasting metrics. Best results are highlighted in bold.
+344   Second best results are underlined. “-” indicates failure in obtaining a result due to OOM error. A
+345   lower score indicates better performance.
+346
+347   Metrics     Model     ETTh1    ETTh2     ETTm1     ETTm2      Electricity   Traffic   Weather   Average
+348              TimeDiff   0.462     0.514     0.479       0.334     0.740       0.777      0.319     0.518
+349              TMDM       0.459     0.358     0.373       0.320     0.310         -        0.239     0.343
+      CRPS
+                  NsDiff    0.381     0.328     0.350       0.262     0.265       0.342      0.251     0.311
+350              MiDDiR     0.308     0.289     0.266       0.227     0.192       0.231      0.191     0.243
+351
+                 TimeDiff   14.817   14.877    14.829    13.374       15.493      15.426    13.726    14.649
+352              TMDM       3.944     3.612    2.410      3.227       5.248          -      5.158      3.933
+353   QICE
+                  NsDiff    1.851    2.435     3.653     3.380        6.997       8.002     4.090     4.344
+354              MiDDiR     1.763    2.050     1.623     2.162        1.025       4.918     2.715     2.322
+355
+356
+357
+358   4.2.2     P OINT F ORECASTING
+359
+360   In this experiment, we evaluate the point forecasting performance of MiDDiR model, comparing
+361   with both generative forecasting baseline and point forecasting baseline. Table 2 shows the evaluation
+362
+      results in MAE and MSE. From Table 2, our model achieves the best average point forecasting
+      performance among the generative forecasting baselines. Although in some of the datasets, there
+363
+      exists a performance gap between probabilistic forecasting models and point forecasting models,
+364
+      our model has achieved the second best place in average among all evaluated baselines, showing its
+365   potential in advancing generative time series forecasting model design.
+366
+367
+368   4.2.3     E VALUATION ON GIFT-E VAL
+369
+      We additionally conduct experiments on GIFT-Eval, covering all multivariate tasks with publicly
+370
+      available and reproducible baselines. We report averaged metrics across tasks to reflect robustness
+371
+      over diverse domains, including all multivariate subsets in GIFT-Eval. MiDDiR ranks the 1st on
+372   MAPE metric among all non-fundamental deep learning models on medium and long horizon,
+373   and ranking the second on short horizon. When compared with all time series models, including
+374   all fundamental models, MiDDiR ranked the 3rd on MSE and NMRSE out of all 39 models in
+375   comparison. On CRPS metrics, MiDDiR ranked the 10th out of all 39 baselines, which is competitive
+376   considering the much lower computational resource consumed for training MiDDiR than those
+377   fundamental time series models. These results confirm that MiDDiR’s improvements extend beyond
+      the standard datasets.
+
+
+                                                        7
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+378   Table 2: Mean absolute error (MAE) results on point forecasting experiments. Type column indicates
+379   the whether the model is a point forecasting method or probabilistic forecasting method in nature.
+380   Best results are highlighted in bold. Second best results are underlined. A lower score indicates
+381   better performance.
+382
+383   Type            Model                 ETTh1               ETTh2           ETTm1          ETTm2         Electricity              Traffic      Weather         Average
+384                   PatchTST               0.472              0.421            0.385         0.330             0.271                0.272          0.267              0.345
+385                   TSMixer                0.585              1.032            0.452         0.812             0.306                0.377          0.279              0.549
+      Point           TimeMixer              0.436              0.399            0.385         0.318             0.268                0.284          0.265              0.336
+386
+                      TimesNet               0.461              0.427            0.413         0.331             0.295                0.327          0.283              0.362
+387                   iTransformer           0.456              0.409            0.395         0.330             0.256                0.275          0.273              0.342
+388                   TimeDiff               0.480              0.551            0.497         0.364             0.759                0.793          0.335              0.540
+389   Prob.           NsDiff                 0.528              0.451            0.468         0.370             0.304                0.373          0.314              0.401
+390                   MiDDiR                 0.440              0.401            0.380         0.313             0.272                0.284          0.261              0.336
+391
+392
+393   4.3        D ISCUSSION ON R ETRIEVAL G UIDANCE
+394
+395   In this experiment, we investigate the role of the retrieval guidance technique and investigate its
+396   effectiveness, we conduct an ablation study on the guidance strength, by adjusting it in the range
+397   of λ = {0, 0.005, 0.01, 0.02, 0.05}, where λ = 0 represents the case of no guidance. Table 8 shows
+398
+      the effects for adjusting the guidance strength in ETTm1 and Traffic datasets and in the forecasting
+      horizon setting in 96, 192. From Table 8, we can find that as the guidance scale get larger, the
+399
+      forecasting performance of the model, evaluated by MAE and CRPS, first get better and then
+400
+      increased in ETTm1 dataset. This indicats a potential overfitting problem for high guidance scale
+401   that sticking too much to the training dataset where the retrieval database is built upon. However, the
+402   phenomenon has not yet emerged for Traffic dataset with the current guidance scale setting. Indicating
+403   that retrieval guidance may be more beneficial for the higher dimensional forecasting settings. To
+404
+405                  ETTh1 (Prediction Length: 96)                        Electricity (Prediction Length: 96)                         Traffic (Prediction Length: 96)
+             0.417                                   0.295             0.242                                 0.171            0.268                                     0.199
+406
+407          0.408                                   0.287             0.236                                 0.166            0.262                                     0.193
+408    MAE                                               CRPS    MAE                                             CRPS   MAE                                                 CRPS
+             0.398                                   0.280             0.230                                 0.162            0.255                                     0.188
+409
+410          0.388                                   0.272             0.224                                 0.158            0.249                                     0.183
+                     0.0 0.005 0.01 0.02 0.05                                  0.0 0.005 0.01 0.02 0.05                               0.0 0.005 0.01 0.02 0.05
+411                     Retrieval Guidance Scale                                  Retrieval Guidance Scale                               Retrieval Guidance Scale
+412
+                       (a) ETTh1 Dataset                                       (b) Electricity Dataset                                  (c) Traffic Dataset
+413
+414   Figure 2: Left axis: MAE. Right axis: CRPS. The x-axis represents different magnitude of retrieval
+415   guidance scale.
+416
+417   provide better understanding of the influence of retrieval guidance, we conduct a visualization of
+418   retrieval guided samples. From these samples, we can see that the generated time series gradually get
+419   closer to the retrieved series and generating a tighter prediction interval, as the guidance scale get
+420   larger. This observation confirms the effectiveness of retrieval guidance technique in tilting sampling
+421   distribution, validating our design.
+422
+423                    Table 3: Ablation study on Retrieval Guidance and Channel Dependent Encoding.
+424
+425                                     ETTh1                           ETTm1                     Weather                      Electricity                   Traffic
+426                                MAE         CRPS              MAE             CRPS          MAE        CRPS           MAE               CRPS         MAE             CRPS
+427
+      MiDDiR                       0.431        0.300            0.368            0.258        0.242      2.536          0.249             0.177         0.269          0.198
+428
+      w/o RG                       0.432        0.301            0.372            0.260        0.243      2.306          0.253             0.181         0.277          0.207
+429   w/o CD                       0.434        0.300            0.379            0.266        0.242      3.767          0.254             0.179         0.298          0.231
+430   w/o CD & RG                  0.435        0.301            0.384            0.269        0.243      3.577          0.257             0.181         0.301          0.235
+431
+
+
+
+                                                                                           8
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+432                    14                                                                   14                                                                          14
+                                                                                            13                                                                          13
+433                    12
+                                                                                            12                                                                          12
+434                                                                                                                                                                     11
+                       10                                                                   11
+435                                                                                         10                                                                          10
+                       8
+436                                                                                         9                                                                            9
+
+                                                                                            8                                                                            8
+437                    6
+                                 pred                                                       7        pred                                                                7         pred
+438                              retrieved                                                           retrieved                                                                     retrieved
+                       4         truth                                                      6        truth                                                               6         truth
+439                          0      50       100   150   200   250   300   350                   0      50       100   150   200   250   300   350                             0       50      100      150   200   250   300    350
+
+440                               (a) Guidance Scale 0                                               (b) Guidance Scale 0.02                                                       (c) Guidance Scale 0.05
+441
+442   Figure 3: Retrieval guidance sample with different guidance scale. Orange solid line represents
+443   ground truth series. The blue dashed line represents reference series retrieved from training dataset.
+444   The blue solid line represents predictions generated by MiDDiR. The shadowed area in blue and
+445   purple represents 50% and 90% probabilistic interval, respectively.
+446
+447
+      4.4                   I NFLUENCE OF M IXED C HANNEL D EPENDENCY
+448
+449   In this experiment, we investigate the effectiveness of mixed channel dependency mechanism in
+450   MiDDiR. We replace the channel dependent encoder with a channel independent encoder to construct
+451   a channel independent variant of MiDDiR model, notated with “w/o CD”. We also examine the result
+452   of removing retrieval guidance for this variant, named with “w/o CD & RG”. MAE and CRPS results
+453   are reported in Table 3, which demonstrate that removing channel dependent encoding produces
+454   inferior performance against full MiDDiR model. While retrieval guidance mechanism can lead to
+455
+      enhancement because sequence-level encoding is still informative for retrieval guided forecasting, its
+      benefit is limited compared to the full model with channel dependent encoding, especially on datasets
+456
+      with a large number of channels where an over 50% benefit degradation observed.
+457
+458   Additionally, we look into the attention weight map produced by the attention layer in channel
+459   dependent encoder, to discover whether the channels actually rely on each other or not. Figure 4
+460   shows the average attention map of the first layer of a channel dependent encoder for ETTh1 and
+461
+      Weather datasets. Figure 4a demonstrates that a channel dependent pattern is learned by the encoder,
+      while Figure 4b shows a weaker inter-channel correlation that may not produce extra predictive
+462
+      information. This observation corresponds to results in Table 3, indicating that the channel dependent
+463
+      encoder is able to capture a dependency pattern when available, but it retains comparable performance
+464   even when only weak channel dependency is learned.
+465
+466                                                                                                                                                                    1e+08
+                                                                                                                                                                                        MiDDiR
+                                                                                                                                                                                        NsDiff
+467                                                                                                                                      0.8                                            TMDM
+                                                                     0.6
+
+
+                                                                                                                                                Number of Parameters
+                                                                                                                                                                                        TimeDiff
+
+
+
+
+      Query Channels                                                       Query Channels
+468                                                                                                                                                                    1e+07
+                                                                                                                                         0.6
+469                                                                  0.4
+                                                                                                                                         0.4                           1e+06
+470
+471
+                                                                     0.2                                                                 0.2
+                                                                                                                                                                       1e+05
+472
+473                              Key Channels                                                        Key Channels                                                                  7               21                           321    862
+                                                                                                                                                                                                        Variable Dimensions
+474
+475
+                            (a) ETTh1 dataset.                                                   (b) Weather dataset.
+476                                                                                                                                                                       Figure 5: Parameter growth.
+                   Figure 4: Attention map by mixed dependency encoder.
+477
+478
+479
+      4.5                   PARAMETER EFFICIENCY OF C HANNEL I NDEPENDENT D ECODING
+480
+481   In this experiment, we investigate the parameter efficiency of probabilistic time series forecasting
+482   models. We compare the number of trainable parameters among models, in foresting settings
+483   that requiring different number of variable dimensions to be modeled. The results are shown
+484   in Section 4.4. TimeDiff and TMDM require larger number of parameters than MiDDiR. Although
+485   NsDiff model requires fewer parameters when the number of variables or channels is small, it
+      also grows exponentially as the number of variable increases. In contrast, the number of trainable
+
+
+                                                                                                                         9
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+486
+      parameter in MiDDiR is insensitive to the variable channel dimension because all channels are handled
+487   independently during probabilistic generation. As a result, MiDDiR presents higher parameter
+488   efficiency than baselines with respect to the variable dimension.
+489
+490
+491   5   C ONCLUSION
+492
+493   In this paper, we propose a mixed channel dependency diffusion model with retrieval guidance (MiD-
+494
+      DiR) to address these challenges. In MiDDiR, we employs a novel mixed channel dependency
+      method on time series diffusion model, encoding historical time series in a channel-dependent manner
+495
+      to obtain informative historical representation while denoising in a channel-independent manner to
+496
+      decrease modeling complexity. During inference, we retrieve similar history occurrence for explicitly
+497   tilting the score estimation as retrieval guidance to enhance forecasting quality. Extensive experiments
+498   demonstrate the effectiveness of MiDDiR, outperforming baselines in a variety of real-world time
+499   series datasets.
+500
+501
+502
+      R EFERENCES
+503   Francisco Martinez Alvarez, Alicia Troncoso, Jose C Riquelme, and Jesus S Aguilar Ruiz. Energy
+504     time series forecasting based on pattern sequence similarity. IEEE Transactions on Knowledge
+505     and Data Engineering, 23(8):1230–1243, 2010.
+506
+507   Si-An Chen, Chun-Liang Li, Sercan O Arik, Nathanael Christian Yoder, and Tomas Pfister. TSMixer:
+508     An all-MLP architecture for time series forecast-ing. Transactions on Machine Learning Research,
+509
+         2023. ISSN 2835-8856.
+510   Emmanuel de Bézenac, Syama Sundar Rangapuram, Konstantinos Benidis, Michael Bohlke-
+511    Schneider, Richard Kurle, Lorenzo Stella, Hilaf Hasson, Patrick Gallinari, and Tim Januschowski.
+512    Normalizing kalman filters for multivariate time series analysis. Advances in Neural Information
+513    Processing Systems, 33:2995–3007, 2020.
+514
+515   Xinyao Fan, Yueying Wu, Chang Xu, Yuhao Huang, Weiqing Liu, and Jiang Bian. Mg-tsd: Multi-
+516     granularity time series diffusion models with guided learning process. In International Conference
+517
+        on Learning Representations, 2024.
+518
+      Tilmann Gneiting and Adrian E Raftery. Weather forecasting with ensemble methods. Science, 310
+519     (5746):248–249, 2005.
+520
+521   Jonathan Ho, Ajay Jain, and Pieter Abbeel. Denoising diffusion probabilistic models. In Advances in
+522     Neural Information Processing Systems, pp. 6840–6851, 2020.
+523
+524
+      Min Hou, Chang Xu, Zhi Li, Yang Liu, Weiqing Liu, Enhong Chen, and Jiang Bian. Multi-granularity
+       residual learning with confidence estimation for time series prediction. In Proceedings of the ACM
+525
+       Web Conference 2022, pp. 112–121, 2022.
+526
+527   Nancy L Jacob and Keith V Smith. The value of perfect market forecasts in portfolio selection. The
+528     Journal of Finance, 27(2):355–369, 1972.
+529
+530   Taesung Kim, Jinhee Kim, Yunwon Tae, Cheonbok Park, Jang-Ho Choi, and Jaegul Choo. Re-
+531     versible instance normalization for accurate time-series forecasting against distribution shift. In
+532     International Conference on Learning Representations, 2022.
+533
+      Marcel Kollovieh, Abdul Fatir Ansari, Michael Bohlke-Schneider, Jasper Zschiegner, Hao Wang, and
+534
+       Yuyang (Bernie) Wang. Predict, refine, synthesize: Self-guiding diffusion models for probabilistic
+535    time series forecasting. In Advances in Neural Information Processing Systems, pp. 28341–28364,
+536    2023.
+537
+538   Guokun Lai, Wei-Cheng Chang, Yiming Yang, and Hanxiao Liu. Modeling long-and short-term
+539     temporal patterns with deep neural networks. In The 41st international ACM SIGIR conference on
+        research & development in information retrieval, pp. 95–104, 2018.
+
+
+                                                        10
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+540
+      Ibai Lana, Javier Del Ser, Manuel Velez, and Eleni I Vlahogianni. Road traffic forecasting: Recent
+541     advances and new challenges. IEEE Intelligent Transportation Systems Magazine, 10(2):93–109,
+542     2018.
+543
+544   Yuxin Li, Wenchao Chen, Xinyue Hu, Bo Chen, baolin sun, and Mingyuan Zhou. Transformer-
+545     modulated diffusion models for probabilistic multivariate time series forecasting. In The Twelfth
+546     International Conference on Learning Representations, 2024.
+547
+      Yong Liu, Haixu Wu, Jianmin Wang, and Mingsheng Long. Non-stationary transformers: Exploring
+548     the stationarity in time series forecasting. Advances in neural information processing systems, 35:
+549     9881–9893, 2022.
+550
+551   Yong Liu, Tengge Hu, Haoran Zhang, Haixu Wu, Shiyu Wang, Lintao Ma, and Mingsheng Long.
+552     itransformer: Inverted transformers are effective for time series forecasting. In The Twelfth
+553     International Conference on Learning Representations, 2024.
+554
+      Mohammad Amin Morid, Olivia R Liu Sheng, and Joseph Dunbar. Time series prediction using deep
+555    learning methods in healthcare. ACM Transactions on Management Information Systems, 14(1):
+556    1–29, 2023.
+557
+558   Yuqi Nie, Nam H. Nguyen, Phanwadee Sinthong, and Jayant Kalagnanam. A time series is worth
+559     64 words: Long-term forecasting with transformers. In International Conference on Learning
+560     Representations, 2023.
+561
+      Kashif Rasul, Calvin Seward, Ingmar Schuster, and Roland Vollgraf. Autoregressive denoising
+562     diffusion models for multivariate probabilistic time series forecasting. In Proceedings of the
+563     International Conference on Machine Learning, pp. 8857–8868, 2021a.
+564
+565   Kashif Rasul, Abdul-Saboor Sheikh, Ingmar Schuster, Urs M Bergmann, and Roland Vollgraf. Multi-
+566     variate probabilistic time series forecasting via conditioned normalizing flows. In International
+567     Conference on Learning Representations, 2021b.
+568
+      David Salinas, Michael Bohlke-Schneider, Laurent Callot, Roberto Medico, and Jan Gasthaus. High-
+569     dimensional multivariate forecasting with low-rank gaussian copula processes. Advances in neural
+570     information processing systems, 32, 2019.
+571
+572   David Salinas, Valentin Flunkert, Jan Gasthaus, and Tim Januschowski. Deepar: Probabilistic
+573     forecasting with autoregressive recurrent networks. International journal of forecasting, 36(3):
+574    1181–1191, 2020.
+575
+      Rajat Sen, Hsiang-Fu Yu, and Inderjit S Dhillon. Think globally, act locally: A deep neural network
+576     approach to high-dimensional time series forecasting. Advances in neural information processing
+577     systems, 32, 2019.
+578
+579   Lifeng Shen and James T. Kwok. Non-autoregressive conditional diffusion models for time series
+580     prediction. In Proceedings of the International Conference on Machine Learning, pp. 31016–31029,
+581     2023.
+582
+      Lifeng Shen, Weiyu Chen, and James Kwok. Multi-resolution diffusion models for time series
+583     forecasting. In The Twelfth International Conference on Learning Representations, 2024.
+584
+585   Yusuke Tashiro, Jiaming Song, Yang Song, and Stefano Ermon. Csdi: Conditional score-based diffu-
+586     sion models for probabilistic time series imputation. Advances in neural information processing
+587     systems, 34:24804–24816, 2021.
+588
+      Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N Gomez, Łukasz
+589
+        Kaiser, and Illia Polosukhin. Attention is all you need. Advances in neural information processing
+590     systems, 30, 2017.
+591
+592   Shiyu Wang, Haixu Wu, Xiaoming Shi, Tengge Hu, Huakun Luo, Lintao Ma, James Y. Zhang, and
+593     JUN ZHOU. Timemixer: Decomposable multiscale mixing for time series forecasting. In The
+        Twelfth International Conference on Learning Representations, 2024.
+
+
+                                                      11
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+594
+      Haixu Wu, Jiehui Xu, Jianmin Wang, and Mingsheng Long. Autoformer: Decomposition transformers
+595     with auto-correlation for long-term series forecasting. Advances in neural information processing
+596     systems, 34:22419–22430, 2021.
+597
+598   Haixu Wu, Tengge Hu, Yong Liu, Hang Zhou, Jianmin Wang, and Mingsheng Long. Timesnet:
+599     Temporal 2d-variation modeling for general time series analysis. In The Eleventh International
+600     Conference on Learning Representations, 2023.
+601
+602   Weiwei Ye, Zhuopeng Xu, and Ning Gui. Non-stationary diffusion for probabilistic time series
+603    forecasting, 2025.
+604
+605   Haoyi Zhou, Shanghang Zhang, Jieqi Peng, Shuai Zhang, Jianxin Li, Hui Xiong, and Wancai Zhang.
+606     Informer: Beyond efficient transformer for long sequence time-series forecasting. In Proceedings
+607
+        of the AAAI conference on artificial intelligence, volume 35, pp. 11106–11115, 2021.
+608
+609
+      Tian Zhou, Ziqing Ma, Qingsong Wen, Xue Wang, Liang Sun, and Rong Jin. FEDformer: Frequency
+        enhanced decomposed transformer for long-term series forecasting. In Kamalika Chaudhuri,
+610
+        Stefanie Jegelka, Le Song, Csaba Szepesvari, Gang Niu, and Sivan Sabato (eds.), Proceedings of
+611
+        the 39th International Conference on Machine Learning, volume 162 of Proceedings of Machine
+612     Learning Research, pp. 27268–27286, 2022a.
+613
+614   Tian Zhou, Ziqing Ma, xue wang, Qingsong Wen, Liang Sun, Tao Yao, Wotao Yin, and Rong Jin.
+615     FiLM: Frequency improved legendre memory model for long-term time series forecasting. In
+616     Alice H. Oh, Alekh Agarwal, Danielle Belgrave, and Kyunghyun Cho (eds.), Advances in Neural
+617     Information Processing Systems, 2022b.
+618
+619
+620   LLM U SAGE S TATEMENT
+621
+622   We utilized large language models (LLMs) to aid in the preparation of this manuscript. Its use was
+623   limited to editorial tasks, including proofreading for typographical errors, correcting grammar, and
+624   improving the clarity and readability of the text.
+625
+626
+627   A     I MPLEMENTATION D ETAILS
+628
+629   A.1   D ENOISING N ETWORK A RCHITECTURE AND PARAMETERS
+630
+631
+      Our channel-independent denoising network is built upon the DiT architecture. Specially for single
+      channel time series, we adopt a patch embedding layer built as 1D-Convolution layer, followed by
+632
+      sequential DiT blocks and a final linear output layer. Each DiT blocks is built with one multi-head
+633
+      self-attention layer and two fully connect layers. Adaptive Layer Normalization is applied to each
+634   DiT block and the final layer to integrate historical condition embedding. Specifically, we tune the
+635   patch size in {8, 16}, patch embedding dimension to 32, hidden size for MLPs to 64, number of DiT
+636   blocks to 4, number of attention heads to 2. Additionally, we apply a parameter dropout rate of 0.1
+637   and denoising condition dropout rate of 0.1 to avoid overfitting. The learning rate is initialized as
+638   1.0e-4 and we adopt a cosine learning rate decay. Training last at most 100 epochs for every datasets,
+639   where early stopping is configured with a patience of 10 epochs. The training algorithm is described
+640   in Algorithm 2.
+641
+642
+      B     A DDITIONAL EXPERIMENT RESULTS
+643
+644
+      We provide the results on MSE metrics, as well as detailed breakdown of experiment results on CRPS,
+645
+      QICE, MAE, MSE metrics.
+646
+647   We also present additional experiment results that corresponds or are complementary to the main
+      results in Section 4.2.
+
+
+                                                       12
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+648
+      Algorithm 2 Training algorithm
+649
+      Require: Time series context (X o , X p ) ∈ Dtrain
+650
+      Ensure: Network parameters θ
+651    1: repeat
+652    2:   Sample (X o , X p ) from Dtrain
+653    3:   Encode X o with channel dependent encoder with Equations (5) and (6) into channel independent latent
+654         vector e = ϕ(X o )
+       4:   Randomly set e as unconditional identifier eu
+655
+       5:   Randomly sample time step n ∼ U(1, N )
+656    6:   Randomly sample noise√ ϵ ∼ N√    (0, I)
+657    7:   Corrupt data xn = ᾱn x0 + √1 − ᾱn ϵ √
+658    8:   Predict step noise with ϵ̃ = ϵθ ( ᾱn xp0 + 1 − ᾱn ϵ, n, e)
+659    9:   Compute loss with Equation (8) and take gradient step.
+      10: until maximum training step
+660
+661
+662   Table 4: Mean squared error (MSE) results on point forecasting experiments. Type column indicates
+663   the whether the model is a point forecasting method or probabilistic forecasting method in nature.
+664   Best results are highlighted in bold. Second best results are underlined. A lower score indicates
+665   better performance.
+666
+      Type                  Model                      ETTh1               ETTh2                     ETTm1        ETTm2                Electricity                Traffic       Weather                    Average
+667
+668                         PatchTST                    0.484                0.396                   0.354        0.271                     0.172                      0.433     0.229                          0.334
+                            TSMixer                     0.621                1.534                   0.423        1.314                     0.193                      0.512     0.218                          0.688
+669   Point                 TimeMixer                   0.427                0.357                   0.354        0.259                     0.175                      0.446     0.234                          0.322
+670                         TimesNet                    0.455                0.392                   0.393        0.281                     0.194                      0.614     0.248                          0.368
+671                         iTransformer                0.447                0.381                   0.367        0.273                     0.162                      0.382     0.240                          0.322
+672                         TimeDiff                    0.496                0.574                   0.561        0.319                     0.861                      1.419     0.286                          0.645
+673   Prob.                 NsDiff                      0.585                0.429                   0.497        0.327                     0.200                      0.649     0.274                          0.423
+                            MiDDiR                      0.438                0.372                   0.360        0.261                     0.181                      0.453     0.236                          0.329
+674
+675
+                                                                                      MAPE - Domain-Specific Models by Horizon
+676                                    Short Horizon                                                         Medium Horizon                                                      Long Horizon
+677         PatchTST                         26.90                                      MiDDiR                    24.33                                       MiDDiR                 21.75
+        xLSTM-Mixer                           27.50                                  PatchTST                             30.70                      Seasonal_Naive                          28.00
+678            MiDDiR                          28.42                             xLSTM-Mixer                              30.90                             N-BEATS                            30.00
+             N-BEATS                                    36.20                  Seasonal_Naive                                 34.70                    xLSTM-Mixer                               32.10
+679          DLinear                                     37.40                     Auto_Arima                                   35.60                      PatchTST                              32.20
+          Auto_Theta                                          41.40                   N-BEATS                                     37.70                  Auto_Arima                                33.10
+680                                                           41.90                                                               37.90                                                                    38.60
+                 TIDE                                                                 DeepAR                                                            Crossformer
+681       Auto_Arima                                            43.20              Auto_Theta                                       39.00                        TFT                                        39.50
+      Seasonal_Naive                                             44.00            Crossformer                                        39.60               Auto_Theta                                           41.50
+682         Auto_ETS                                              44.70                    TFT                                       39.70                      TIDE                                          41.60
+                Naive                                              46.10                 Naive                                            44.10             DLinear                                           41.70
+683               TFT                                                47.20            DLinear                                             44.20                Naive                                             43.80
+             DeepAR                                                     49.90             TIDE                                             44.70            DeepAR                                                45.30
+684      Crossformer                                                     50.80            FFM                                                46.70              FFM                                                   48.20
+                 FFM                                                     51.30       Auto_ETS                                                  47.90       Auto_ETS                                                    49.10
+685
+                        0      10   20         30         40        50                           0     10    20       30          40         50                        0   10   20           30            40         50
+686                                      Average Rank                                                         Average Rank                                                       Average Rank
+
+687
+688
+      Figure 6: Multi-variate MAPE results on GIFT-Eval, ranked by horizon, for deep learning and
+      statistics models.
+689
+690
+691
+      C          R ESULTS ON GIFT-E VAL
+692
+693
+      We additionally conduct experiments on GIFT-Eval, covering all multivariate tasks with publicly
+694
+      available and reproducible baselines. We report averaged metrics across tasks to reflect robustness
+695
+      over diverse domains, including all multivariate subsets in GIFT-Eval. As shown in Figure 6, MiDDiR
+696   ranks the 1st on MAPE metric among all non-fundamental deep learning models on medium and
+697   long horizon, and ranking the second on short horizon. When compared with all time series models,
+698   including all fundamental models, MiDDiR ranked the 3rd on MSE and NMRSE out of all 39 models
+699   in comparison, as in Figure 7 and Figure 8. As shown in Figure 9, on CRPS metrics, MiDDiR ranked
+700   the 10th out of all 39 baselines, which is competitive considering the much lower computational
+701   resource consumed for training MiDDiR than those fundamental time series models. These results
+      confirm that MiDDiR’s improvements extend beyond the standard datasets.
+
+
+                                                                                                             13
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+702   Table 5: Full experiment results on probabilistic forecasting metrics. Best results are highlighted in
+703   bold. Second best results are underlined. “-” indicates failure in obtaining a result due to OOM error.
+704   A lower score indicates better performance.
+705
+706                                 TimeDiff              TMDM            NSDiff         MiDDiR
+707          Dataset       τ     CRPS     QICE     CRPS        QICE    CRPS    QICE    CRPS    QICE
+708
+                           96    0.426    14.758   0.377       3.079   0.362   1.601   0.273   1.092
+709
+                           192   0.448    14.687   0.413       3.099   0.369   1.553   0.298   1.445
+710          ETTh1         336   0.472    14.869   0.519       4.568   0.379   2.068   0.315   2.371
+711                        720   0.501    14.953   0.527       5.029   0.414   2.181   0.344   2.144
+712                        Avg   0.462    14.817   0.459       3.944   0.381   1.851   0.308   1.763
+713
+                           96    0.390    14.408   0.306       3.245   0.290   2.416   0.245   1.905
+714
+                           192   0.488    14.849   0.358       3.782   0.335   2.535   0.290   1.679
+715          ETTh2         336   0.423    14.851   0.367       3.547   0.336   2.173   0.314   2.860
+716                        720   0.754    15.399   0.400       3.876   0.350   2.616   0.306   1.754
+717
+                           Avg   0.514    14.877   0.358       3.612   0.328   2.435   0.289   2.050
+718
+                           96    0.471    14.765   0.347       2.636   0.316   3.248   0.240   1.720
+719
+                           192   0.474    14.733   0.349       1.987   0.354   4.601   0.258   1.456
+720          ETTm1         336   0.479    14.883   0.376       2.359   0.349   2.654   0.270   1.316
+721                        720   0.492    14.936   0.421       2.657   0.380   4.107   0.296   1.999
+722
+                           Avg   0.479    14.829   0.373       2.410   0.350   3.653   0.266   1.623
+723
+724
+                           96    0.267    12.947   0.242       2.786   0.231   3.235   0.178   1.701
+                           192   0.285    13.161   0.211       1.813   0.253   3.177   0.208   1.796
+725          ETTm2         336   0.347    12.923   0.307       3.152   0.234   4.001   0.237   2.214
+726                        720   0.437    14.464   0.522       5.155   0.329   3.106   0.283   2.938
+727
+                           Avg   0.334    13.374   0.320       3.227   0.262   3.380   0.227   2.162
+728
+729
+                           96    0.734    15.451   0.330       3.810   0.269   7.563   0.162   0.784
+                           192   0.734    15.490   0.290       6.685   0.263   7.264   0.177   0.987
+730          Electricity   336   0.737    15.511     -           -     0.259   6.660   0.187   1.371
+731                        720   0.756    15.519     -           -     0.269   6.502   0.242   0.956
+732
+                           Avg   0.740    15.493   0.310       5.248   0.265   6.997   0.192   1.025
+733
+734                        96    0.787    15.447      -          -     0.341   8.088   0.187    1.091
+                           192   0.778    15.427      -          -     0.338   8.164   0.198    1.138
+735
+             Traffic       336   0.767    15.403      -          -     0.341   8.066   0.203    1.441
+736                        720   -        -           -          -     0.347   7.689   0.337   16.000
+737
+                           Avg   0.777    15.426      -          -     0.342   8.002   0.231   4.918
+738
+739                        96    0.258    13.584   0.196       4.905   0.217   4.316   0.140   2.509
+                           192   0.303    13.594   0.240       5.850   0.234   4.141   0.173   3.186
+740
+             Weather       336   0.337    13.693   0.282       4.719   0.255   3.724   0.204   2.818
+741                        720   0.378    14.032     -           -     0.299   4.177   0.247   2.347
+742                        Avg   0.319    13.726   0.239       5.158   0.251   4.090   0.191   2.715
+743
+744
+745
+746   D    R ETRIEVAL OVERHEAD A NALYSIS
+747
+748
+749   Retrieval is executed only once at the beginning of inference rather than at every diffusion step,
+750   making the cost easily amortized. Table 9 summarizes the retrieval overhead across datasets of varying
+751   scale. The results show that the average search time per variable is extremely small (0.054–0.176
+752
+      ms), and even large datasets maintain negligible retrieval latency.
+753   To further quantify runtime impact, we measure the sampling-time overhead of integrating retrieval
+754   guidance into diffusion model prediction. As reported in Table 10, a typical diffusion sampling
+755   step requires 9–10 ms, while enabling retrieval guidance increases step time by only 0.51%–0.86%,
+      confirming that retrieval introduces only minimal additional cost.
+
+
+                                                          14
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+756   Table 6: Full experiment results on MAE forecasting metrics. Best results are highlighted in bold. A
+757   lower score indicates better performance.
+758
+759    Dataset      Length   PatchTST   TSMixer   TimeMixer    TimesNet    iTransformer   TimeDiff   NsDiff   MiDDiR
+760                   96      0.412      0.488      0.401          0.428      0.411        0.442     0.487     0.394
+                     192      0.459      0.570      0.426          0.449      0.443        0.468     0.513     0.429
+761
+       ETTh1         336      0.459      0.613      0.442          0.477      0.457        0.491     0.530     0.458
+762                  720      0.558      0.669      0.474          0.488      0.511        0.520     0.582     0.478
+763                  Avg      0.472      0.585      0.436          0.461      0.456        0.480     0.528     0.440
+764                   96      0.362      0.833      0.346          0.377      0.353        0.406     0.420     0.337
+765                  192      0.423      1.045      0.384          0.440      0.403        0.505     0.458     0.402
+       ETTh2         336      0.433      1.094      0.417          0.435      0.433        0.522     0.446     0.434
+766                  720      0.465      1.157      0.448          0.456      0.446        0.770     0.479     0.429
+767                  Avg      0.421      1.032      0.399          0.427      0.409        0.551     0.451     0.401
+768                   96      0.344      0.401      0.349          0.367      0.355        0.487     0.427     0.341
+769                  192      0.374      0.425      0.370          0.400      0.383        0.495     0.458     0.368
+       ETTm1         336      0.391      0.459      0.393          0.414      0.402        0.497     0.475     0.386
+770                  720      0.432      0.524      0.426          0.469      0.438        0.510     0.513     0.425
+771                  Avg      0.385      0.452      0.385          0.413      0.395        0.497     0.468     0.380
+772
+                      96      0.272      0.351      0.257          0.270      0.269        0.299     0.302     0.248
+773                  192      0.313      0.605      0.295          0.311      0.310        0.333     0.332     0.288
+774    ETTm2         336      0.339      0.765      0.333          0.342      0.345        0.370     0.411     0.326
+                     720      0.395      1.525      0.385          0.400      0.394        0.453     0.434     0.388
+775
+                     Avg      0.330      0.812      0.318          0.331      0.330        0.364     0.370     0.313
+776
+                      96      0.244      0.263      0.240          0.274      0.228        0.759     0.287     0.229
+777                  192      0.258      0.291      0.253          0.292      0.248        0.750     0.299     0.250
+778   Electricity    336      0.276      0.325      0.273          0.299      0.264        0.754     0.309     0.263
+                     720      0.307      0.345      0.306          0.316      0.285        0.772     0.321     0.346
+779                  Avg      0.271      0.306      0.268          0.295      0.256        0.759     0.304     0.272
+780                   96      0.260      0.365      0.266          0.315      0.258        0.803     0.366     0.255
+781                  192      0.265      0.358      0.270          0.325      0.267        0.794     0.361     0.268
+          Traffic    336      0.271      0.382      0.290          0.330      0.274        0.783     0.374     0.276
+782                  720      0.292      0.402      0.308          0.339      0.302                  0.389     0.337
+783
+                     Avg      0.272      0.377      0.284          0.327      0.275        0.793     0.373     0.284
+784
+                      96      0.201      0.213      0.203          0.215      0.211        0.273     0.263     0.193
+785                  192      0.245      0.257      0.240          0.262      0.250        0.318     0.293     0.236
+786    Weather       336      0.287      0.296      0.280          0.303      0.288        0.353     0.324     0.278
+                     720      0.335      0.350      0.337          0.352      0.343        0.394     0.376     0.337
+787
+                     Avg      0.267      0.279      0.265          0.283      0.273        0.335     0.314     0.261
+788
+789
+790
+791   E       R ETRIEVAL EFFECTIVENESS AGAINST POTENTIAL DISTRIBUTION SHIFT
+792
+793   We further conduct robustness experiments evaluating the effect of guidance scale λ under different
+794   density levels, where density is estimated using the average cosine similarity between each test query
+795   and its top-10 retrieved items. This similarity/density level also serves as indicator for distribution
+796   shift Lower similarity indicates a lower-density region in the data manifold. Using the ETTh1 dataset
+797   with a context length of 168 and a prediction length of 192, we divide the test set into three groups:
+798
+      the lowest 25% as low-density, the highest 25% as high-density, and the remaining samples as
+      mid-density.
+799
+800   As shown in Table 11, varying λ reveals a consistent performance trend across all density regions,
+801   with optimal values around 0.01–0.02. Notably, the improvement from retrieval guidance is most
+802   significant in low-density regions, demonstrating both the robustness of the method and its particular
+803   strength when forecasting under scarce or weakly correlated historical patterns.
+804
+805
+806
+      F      R ETRIEVAL ROBUSTNESS OVER VARIOUS SIMILARITY MEASURES
+807
+808   These experiments evaluate both geometric distance metrics and direction-based similarity measures,
+809   applied to encoded representations as well as preprocessed raw sequences. All evaluations are
+      performed on the ETTh1 dataset using a context length of 168 and a prediction length of 192, with L2
+
+
+                                                              15
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+810   Table 7: Full experiment results on MSE forecasting metrics. Best results are highlighted in bold. A
+811   lower score indicates better performance.
+812
+813    Dataset      Length    PatchTST          TSMixer       TimeMixer     TimesNet      iTransformer     TimeDiff        NsDiff   MiDDiR
+814                   96           0.389         0.472          0.382            0.410           0.392      0.450          0.535        0.373
+                     192           0.446         0.599          0.411            0.449           0.430      0.498          0.560        0.432
+815
+        ETTh1        336           0.472         0.674          0.451            0.467           0.443      0.512          0.580        0.463
+816                  720           0.630         0.737          0.465            0.495           0.521      0.522          0.663        0.482
+817                  Avg           0.484         0.621          0.427            0.455           0.447      0.496          0.585        0.438
+818                   96           0.310         1.068          0.290            0.335           0.301      0.350          0.393        0.292
+819                  192           0.405         1.550          0.337            0.409           0.376      0.502          0.454        0.381
+        ETTh2        336           0.414         1.680          0.384            0.393           0.421      0.513          0.399        0.419
+820                  720           0.453         1.838          0.415            0.429           0.427      0.929          0.470        0.394
+821                  Avg           0.396         1.534          0.357            0.392           0.381      0.574          0.429        0.372
+822                   96           0.292         0.344          0.292            0.318           0.306      0.547          0.417        0.298
+823                  192           0.334         0.380          0.330            0.385           0.347      0.552          0.468        0.345
+       ETTm1         336           0.362         0.435          0.369            0.395           0.380      0.561          0.510        0.366
+824                  720           0.428         0.531          0.425            0.475           0.435      0.585          0.593        0.432
+825                  Avg           0.354         0.423          0.354            0.393           0.367      0.561          0.497        0.360
+826
+                      96           0.181         0.234          0.171            0.185           0.177      0.213          0.211        0.168
+827                  192           0.233         0.576          0.231            0.243           0.241      0.276          0.261        0.223
+828    ETTm2         336           0.285         0.918          0.277            0.299           0.295      0.332          0.406        0.282
+                     720           0.384         3.529          0.355            0.395           0.378      0.453          0.430        0.370
+829
+                     Avg           0.271         1.314          0.259            0.281           0.273      0.319          0.327        0.261
+830
+                      96           0.142         0.152          0.144            0.170           0.133      0.865          0.179        0.136
+831                  192           0.157         0.176          0.163            0.190           0.153      0.839          0.196        0.159
+832   Electricity    336           0.176         0.207          0.174            0.198           0.169      0.841          0.206        0.170
+                     720           0.214         0.236          0.217            0.218           0.192      0.898          0.220        0.260
+833                  Avg           0.172         0.193          0.175            0.194           0.162      0.861          0.200        0.181
+834                   96           0.399         0.486          0.394            0.589           0.354      1.437          0.645        0.387
+835                  192           0.415         0.485          0.446            0.604           0.370      1.413          0.629        0.416
+        Traffic      336           0.435         0.521          0.455            0.620           0.385      1.407          0.652        0.427
+836                  720           0.484         0.555          0.487            0.642           0.418        -            0.671        0.582
+837
+                     Avg           0.433         0.512          0.446            0.614           0.382      1.419          0.649        0.453
+838
+                      96           0.150         0.146          0.157            0.158           0.162      0.202          0.208        0.153
+839                  192           0.200         0.189          0.199            0.212           0.205      0.262          0.246        0.199
+840    Weather       336           0.247         0.236          0.245            0.279           0.257      0.313          0.280        0.257
+                     720           0.317         0.302          0.336            0.342           0.337      0.365          0.362        0.336
+841
+                     Avg           0.229         0.218          0.234            0.248           0.240      0.286          0.274        0.236
+842
+843
+844   Table 8: The MAE and CRPS scores on ETTh1, Electricity and Traffic datasets for forecasting
+845
+      horizon in {96,192}, as the guidance scale grows from 0 to 0.05. Lower score indicates better
+      performance. “Retrived Target” represents scores obtain by directing using retrieved historical target
+846
+      as the prediction.
+847
+848
+                                           ETTm1                                    Traffic                               Traffic
+849
+          Horizon                  96                   192                 96                   192               96               192
+850
+      Guidance Scale       MAE          CRPS     MAE      CRPS      MAE          CRPS    MAE       CRPS    MAE          CRPS    MAE       CRPS
+851
+             0             0.400        0.280   0.432     0.301     0.233        0.165   0.253     0.181   0.262        0.195   0.277     0.207
+852        0.005           0.398        0.279   0.431     0.300     0.231        0.164   0.251     0.179   0.260        0.192   0.274     0.204
+853         0.01           0.397        0.278   0.431     0.300     0.230        0.163   0.250     0.178   0.258        0.190   0.272     0.202
+854         0.02           0.397        0.279   0.435     0.303     0.229        0.162   0.249     0.177   0.255        0.187   0.269     0.198
+            0.05           0.408        0.289   0.464     0.326     0.237        0.167   0.258     0.182   0.258        0.187   0.278     0.201
+855
+      Retrieved Target     0.464        0.464   0.535     0.535     0.251        0.251   0.269     0.269   0.279        0.279   0.313     0.313
+856
+857
+858
+859   chosen as the energy function for retrieval guidance. The quantitative results are presented in Table 12,
+860
+      and the results visualization is in Figure 10.
+861   Empirically, our retrieval method remains robust across all similarity metrics, exhibiting similar
+862   trends with respect to the guidance scale λ. Among all tested measures, cosine similarity in latent
+863   space consistently yields the most stable and competitive performance. Distance-based metrics
+      such as L2 and Manhattan perform reasonably well but tend to be slightly more sensitive to noise
+
+
+                                                                          16
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+864
+865
+866
+867   Table 9: Retrieval overhead statistics across different datasets. Retrieval is performed only once at
+868   the beginning of inference, allowing the cost to be amortized. As shown, retrieval contributes merely
+869   0.054–0.176 ms of time per variable.
+870
+871   Dataset                                ETTh1/ETTh2        ETTm1/ETTm2           Weather    Electricity      Traffic
+872   # Train Samples                           8377                  34297           36624        18149          12017
+873
+      # Test Samples                            2785                  11425           10444         5165           3413
+      # Variables                                 7                      7              21          370            862
+874   Retrieval Index Size                      58464                 239904          768768      5824224       10344000
+875   Avg. Search Time / Sample (ms)            0.368                  0.498           2.142       37.047        151.864
+876   Avg. Search Time / Variable (ms)          0.053                  0.071           0.102       0.115          0.176
+877
+878
+879
+880
+881
+882
+883                     Table 10: Impact of retrieval guidance on diffusion sampling time.
+884
+885   Prediction Length      Avg. Step Time (w/o Guidance)             Avg. Step Time (w/ Guidance)            Difference
+886   96                                     9.618                                    9.667                      0.51%
+887   192                                    9.804                                    9.859                      0.57%
+888   336                                    9.893                                    9.979                      0.86%
+889
+890
+891
+892
+893
+894
+895   Table 11: Robustness analysis of guidance scale λ under different density levels on the ETTh1 dataset
+896   (context length = 168, prediction length = 192).
+897
+898             Density Level / λ        0      0.005        0.01      0.02      0.03      Best Improvement
+899
+                Low                 0.535       0.527     0.521       0.516      0.518           3.47%
+900             Mid                 0.405       0.402     0.400       0.401      0.409           1.36%
+901             High                0.415       0.411     0.408       0.408      0.414           1.72%
+902
+903
+904
+905
+906
+907
+908
+      Table 12: Comparison of different similarity measures used for retrieval under guidance scale λ. The
+909   table reports MAE.
+910
+911
+                       Similarity Measure / λ            0          0.005      0.01      0.02    0.03
+912
+913                    Cosine                           0.432       0.430     0.429      0.429   0.433
+914
+                       L2                               0.432       0.430     0.429      0.431   0.436
+                       Manhattan                        0.432       0.430     0.429      0.431   0.435
+915
+916
+917
+
+
+
+                                                              17
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+918                                                                                  MSE
+919
+920
+921                             xLSTM-Mixer         7.93
+            DeOSAlphaTimeGPTPredictor-2025          8.30
+922
+                                       MiDDiR              12.06
+923
+                             FlowState-9.1M                   14.03
+924                                                           14.03
+                                    Migas-1.0
+925                                Chronos-2                  14.17
+926                      granite-flowstate-r1                    15.63
+927                              TimesFM-2.5                     16.00
+928                               Kairos_23m                       16.80
+929                               Kairos_10m                        17.70
+930                               Kairos_50m                         17.93
+                         sundial_base_128m                           18.13
+931
+                                        TiRex                         18.40
+932
+                                    Xihe-max                            19.83
+933                                                                         22.43
+                             YingLong_300m
+934                          YingLong_110m                                    23.43
+935                           YingLong_50m                                     24.53
+936                                 Lingjiang                                   24.63
+937                                   Moirai2                                   24.80
+938                                TempoPFN                                       26.07
+                                YingLong_6m                                                30.70
+939
+                                   TabPFN-TS                                               30.93
+940
+                                    PatchTST                                                31.13
+941
+                                  Auto_Theta                                                 32.13
+942                                       TFT                                                 32.57
+943                              Crossformer                                                   33.37
+944                                  VisionTS                                                   33.67
+945                                   DLinear                                                       36.37
+946                                  N-BEATS                                                                39.87
+947                               Moirai_base                                                                 41.20
+                                 Moirai_small                                                                 41.27
+948
+                                         TIDE                                                                 41.37
+949
+                             Seasonal_Naive                                                                       44.03
+950                                                                                                               44.07
+                                          FFM
+951                              Moirai_large                                                                     44.10
+952                               Auto_Arima                                                                          46.83
+953                                     Naive                                                                            48.53
+954                                   DeepAR                                                                              49.07
+955                                 Auto_ETS                                                                                50.30
+956                     Toto_Open_Base_1.0                                                                                          54.57
+
+957
+958                                             0    10               20              30               40                50                 60
+959                                                                            Average Rank
+960
+961                   Figure 7: Multi-variate MSE results on GIFT-Eval, ranked for all models.
+962
+963
+      or local fluctuations in the data distribution. Overall, these findings highlight the flexibility of our
+964
+      retrieval-guided diffusion framework and the particular advantage of cosine similarity when operating
+965
+      in representation space.
+966
+967
+968
+969
+970
+971
+
+
+
+                                                                    18
+       Under review as a conference paper at ICLR 2026
+
+
+
+
+972
+973
+974
+975
+976
+977
+978
+                                                                                    NRMSE
+979
+980                             xLSTM-Mixer         7.93
+981         DeOSAlphaTimeGPTPredictor-2025           8.33
+982                                    MiDDiR               12.11
+983                                 Migas-1.0                  14.03
+                             FlowState-9.1M                    14.10
+984
+                                   Chronos-2                   14.13
+985
+                         granite-flowstate-r1                     15.63
+986
+                                 TimesFM-2.5                      16.00
+987                               Kairos_23m                        16.87
+988                               Kairos_10m                         17.70
+989                               Kairos_50m                         17.87
+990                      sundial_base_128m                            18.20
+991                                     TiRex                         18.50
+992                                 Xihe-max                             19.90
+                             YingLong_300m                                   22.47
+993
+                             YingLong_110m                                     23.33
+994
+                              YingLong_50m                                       24.53
+995                                                                              24.63
+                                    Lingjiang
+996                                   Moirai2                                    24.77
+997                                TempoPFN                                        26.00
+998                             YingLong_6m                                                 30.67
+999                                TabPFN-TS                                                30.87
+1000                                PatchTST                                                30.97
+1001                              Auto_Theta                                                  32.13
+                                          TFT                                                  32.47
+1002
+                                 Crossformer                                                    33.33
+1003
+                                     VisionTS                                                    33.80
+1004                                  DLinear                                                        36.33
+1005                                 N-BEATS                                                                 39.83
+1006                              Moirai_base                                                                  41.13
+1007                             Moirai_small                                                                  41.27
+1008                                     TIDE                                                                  41.33
+1009                                      FFM                                                                      44.03
+                             Seasonal_Naive                                                                        44.03
+1010
+                                 Moirai_large                                                                       44.17
+1011
+                                  Auto_Arima                                                                            46.77
+1012                                                                                                                       48.50
+                                        Naive
+1013                                  DeepAR                                                                                49.03
+1014                                Auto_ETS                                                                                  50.23
+1015                    Toto_Open_Base_1.0                                                                                            54.57
+1016
+1017
+                                                0    10                20              30               40                 50                 60
+1018                                                                            Average Rank
+1019
+1020               Figure 8: Multi-variate NRMSE results on GIFT-Eval, ranked for all models.
+1021
+1022
+1023
+1024
+1025
+
+
+
+                                                                     19
+       Under review as a conference paper at ICLR 2026
+
+
+
+
+1026
+                                                                                                                                                     Quantile_Loss
+1027
+1028
+1029                  DeOSAlphaTimeGPTPredictor-2025                                         4.53
+1030                                         Chronos-2                                                        9.37
+                                                  TiRex                                                          11.23
+1031
+                                           TimesFM-2.5                                                           11.27
+1032
+                                       FlowState-9.1M                                                              12.10
+1033                                                                                                                  13.77
+                                          xLSTM-Mixer
+1034                               granite-flowstate-r1                                                               13.77
+1035                              Toto_Open_Base_1.0                                                                   14.70
+1036                                          Xihe-max                                                                   15.80
+1037                                             MiDDiR                                                                                  19.14
+1038                                         TempoPFN                                                                                      20.37
+1039                                   YingLong_300m                                                                                         21.47
+                                       YingLong_110m                                                                                          21.83
+1040
+                                                Moirai2                                                                                        22.27
+1041
+                                        YingLong_50m                                                                                            23.10
+1042                                        Kairos_50m                                                                                           23.40
+1043                               sundial_base_128m                                                                                               24.67
+1044                                         TabPFN-TS                                                                                             24.70
+1045                                        Kairos_23m                                                                                             24.80
+1046                                        Kairos_10m                                                                                               25.60
+1047                                          PatchTST                                                                                                               29.13
+                                              Lingjiang                                                                                                               29.53
+1048
+                                          YingLong_6m                                                                                                                  30.37
+1049
+                                              Migas-1.0                                                                                                                  31.67
+1050                                                                                                                                                                         33.70
+                                                    TFT
+1051                                        Moirai_base                                                                                                                          36.07
+1052                                       Moirai_large                                                                                                                            37.50
+1053                                       Moirai_small                                                                                                                            37.63
+1054                                           VisionTS                                                                                                                                                     41.87
+1055                                               TIDE                                                                                                                                                       43.27
+1056                                                FFM                                                                                                                                                        43.73
+                                            Auto_Theta                                                                                                                                                         43.90
+1057
+                                           Crossformer                                                                                                                                                          44.47
+1058
+                                               N-BEATS                                                                                                                                                            45.17
+1059                                   Seasonal_Naive                                                                                                                                                               46.33
+1060                                            DLinear                                                                                                                                                              46.77
+1061                                            DeepAR                                                                                                                                                                   49.07
+1062                                        Auto_Arima                                                                                                                                                                   49.17
+1063                                              Naive                                                                                                                                                                       52.10
+1064                                          Auto_ETS                                                                                                                                                                         52.87
+1065
+1066
+                                                                                 0                           10                          20                          30                           40                             50
+1067                                                                                                                                                   Average Rank
+1068
+1069                                      Figure 9: Multi-variate CRPS results on GIFT-Eval, ranked for all models.
+1070
+                                          Retrieval metric: Cosine                                                             Retrieval metric: L2                                                                 Retrieval metric: Manhattan
+1071          0.442
+                                            Energy function: L2                                    0.444
+                                                                                                                               Energy function: L2                                      0.444
+                                                                                                                                                                                                                        Energy function: L2
+                              Top-K                                                                                Top-K                                                                                Top-K
+              0.440            topk=1                                                              0.442            topk=1                                                              0.442            topk=1
+1072                           topk=3                                                              0.440            topk=3                                                              0.440            topk=3
+              0.438            topk=5                                                                               topk=5                                                                               topk=5
+1073          0.436            topk=7                                                              0.438            topk=7                                                              0.438            topk=7
+                               topk=10                                                                              topk=10                                                                              topk=10
+        MAE   0.434
+                                                                                             MAE   0.436                                                                          MAE   0.436
+1074                                                                                               0.434                                                                                0.434
+              0.432
+                                                                                                   0.432                                                                                0.432
+1075          0.430
+                                                                                                                                                                                        0.430
+                                                                                                   0.430
+              0.428
+1076                  0.000       0.005    0.010      0.015
+                                                   Guide Scale
+                                                                 0.020   0.025       0.030                 0.000       0.005   0.010      0.015
+                                                                                                                                       Guide Scale
+                                                                                                                                                     0.020   0.025        0.030                 0.000       0.005      0.010      0.015
+                                                                                                                                                                                                                               Guide Scale
+                                                                                                                                                                                                                                             0.020   0.025   0.030
+
+1077
+1078                                      (a) Cosine.                                                                          (b) L2.                                                                          (c) Manhattan.
+1079
+                                                     Figure 10: Comparison on different retrieval similarity measure.
+
+
+                                                                                                                                       20
+

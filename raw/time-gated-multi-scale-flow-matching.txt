@@ -1,0 +1,1461 @@
+Published as a conference paper at ICLR 2026
+
+
+
+
+T IME -G ATED M ULTI -S CALE F LOW M ATCHING
+FOR T IME -S ERIES I MPUTATION
+
+                               Hangtian Wang1,2 , Mahito Sugiyama1,2
+                                  1
+                                    National Institute of Informatics
+                   2
+                       The Graduate University for Advanced Studies, SOKENDAI
+                            {hangtianwang, mahito}@nii.ac.jp
+
+
+
+                                             A BSTRACT
+         We propose to perform multivariate time-series imputation by learning the ve-
+         locity field of a data-conditioned ordinary differential equation (ODE) via flow
+         matching (FM). Our method, called Time-Gated Multi-Scale Flow Matching
+         (TG-MSFM), conditions the flow on a structured endpoint comprising observed
+         values, a per-time visibility mask, and short left/right context, processed by a
+         time-aware Transformer whose self-attention is masked to aggregate only from
+         observed timestamps. To reconcile global trends with local details along the tra-
+         jectory, we introduce time-gated multi-scale velocity heads on a fixed 1D pyramid
+         and blend them through a time-dependent gate; a mild anti-aliasing filter stabi-
+         lizes the finest branch. At inference, we use a second-order Heun integrator with
+         a per-step data-consistency (DC) projection that keeps observed coordinates ex-
+         actly on the straight path from the initial noise to the endpoint, reducing bound-
+         ary artifacts and drift. Training adopts gap-only supervision of the velocity on
+         missing data coordinates, with small optional regularizers for numerical stability.
+         Across standard benchmarks, TG-MSFM attains competitive or improved per-
+         formance with favorable speed-quality trade-offs, and ablations demonstrate the
+         isolated contributions of the time-gated multi-scale heads, masked attention, and
+         the data-consistent ODE integration.
+
+
+1   I NTRODUCTION
+Missing values are pervasive in multivariate time series of various domains such as sensors, health
+records, transportation, and finance. Practical deployments face three coupled challenges: (i) ir-
+regular sampling and blockwise gaps, which break short-range continuity; (ii) the coexistence of
+slow trends and sharp transients, which stresses a model’s spectral bias; and (iii) the need for reli-
+able, reproducible inference at moderate computational cost. While sequence architectures, notably
+Transformers (Vaswani et al., 2017), provide expressive context aggregation, naively applying them
+to imputation risks leakage from unobserved timestamps and leaves unspecified how to reconcile
+global structure with local detail.
+We approach imputation through a data-conditioned ordinary differential equation (ODE) whose
+velocity field is learned by flow matching (Lipman et al., 2023; Liu et al., 2023b). The ODE evolves
+from Gaussian noise to a structured endpoint that encodes the partially observed sequence. Con-
+ditioning is implemented with a time-aware Transformer whose self-attention is visibility-masked
+to aggregate only across observed timestamps, preventing information leakage. To balance fre-
+quency content along the trajectory, we decompose the velocity into multi-scale heads on a fixed
+1D pyramid and blend them via a time-dependent gate. Coarse scales dominate early to establish
+long-range trends; finer scales are emphasized later to refine local variations. A mild anti-aliasing
+filter stabilizes the finest branch following standard signal-processing practice (Lin et al., 2017; Ron-
+neberger et al., 2015; Oppenheim et al., 1996). At inference we integrate the learned velocity with
+the second-order Heun method (Hairer et al., 1993) and apply a per-step data-consistency projec-
+tion that keeps all observed coordinates exactly on the straight path from noise to data, yielding
+deterministic, measurement-preserving trajectories.
+
+
+                                                   1
+Published as a conference paper at ICLR 2026
+
+
+
+
+In this paper we present TG-MSFM, a minimal and effective instantiation of the above design.
+Training uses gap-only supervision: the flow-matching objective is evaluated on missing entries,
+dedicating modeling capacity to what must be inferred while letting the data-consistency projec-
+tion enforce observed coordinates during inference. The backbone, gating rule, and integrator are
+deliberately simple; hyperparameters are fixed across datasets (see Appendix E for details).
+Our contributions are summarized as follows:
+
+       • Formulation. We cast multivariate time-series imputation as learning a data-conditioned
+         ODE via flow matching (Lipman et al., 2023; Liu et al., 2023b) with visibility-masked
+         self-attention (Vaswani et al., 2017) and gap-only supervision.
+       • Architecture. We introduce a time-gated multi-scale velocity decomposition that schedules
+         coarse-to-fine refinement along the ODE, coupled with a light anti-aliasing filter to suppress
+         high-frequency ringing (Lin et al., 2017; Ronneberger et al., 2015; Oppenheim et al., 1996).
+       • Inference. We pair second-order Heun integration (Hairer et al., 1993) with a per-step data-
+         consistency projection that preserves all observed measurements exactly while evolving
+         unknown entries under the learned dynamics.
+       • Evidence. On ten public benchmarks, TG-MSFM attains competitive or improved imputa-
+         tion accuracies with favorable speed-quality trade-offs (Fig. 2a), degrades gracefully as the
+         central gap length increases (Fig. 3a), and passes targeted ablations of its key components
+         (Table 2).
+
+Scope and positioning. Our focus is deterministic imputation: given the same input, TG-MSFM
+returns a unique reconstruction. We do not claim determinism to be universally preferable; rather,
+it is particularly attractive in domains such as clinical records, industrial monitoring, and au-
+diting pipelines, where reproducibility, single-trajectory inspection, and pointwise error metrics
+(MSE/MAE) are the primary concern. In this context, a data-conditioned ODE with gap-only su-
+pervision and per-step data-consistency (DC) projection aligns the training objective on missing
+entries with the inference constraint that preserves observed coordinates, while offering a simple
+accuracy–cost knob through the number of Heun steps. Diffusion-based models can also be run
+deterministically via probability-flow ODEs or DDIM-style samplers; our goal is not to replace
+them, but to provide a lighter-weight, task-aligned alternative for long-gap imputation that comple-
+ments fully probabilistic approaches when uncertainty estimates are required. From a probabilistic
+viewpoint, sampling the initial state z0 ∼ N (0, I) together with the learned ODE induces a condi-
+tional distribution over imputations given (x̃, M ). In this work, however, we adopt a deterministic
+single-trajectory regime: for each window we draw one z0 fixed by the random seed and then run
+a fully deterministic Heun+DC solver, without multi-sample aggregation or calibrated uncertainty
+estimation.
+
+2   R ELATED W ORK
+
+Time–series imputation with deep models. Early neural approaches address missingness by de-
+signing recurrent architectures and decay mechanisms to handle irregular observations (e.g., GRU-
+D and BRITS). More recent encoder-decoder designs rely on self-attention to aggregate long-range
+temporal context. Representative non-generative baselines in our study include Transformer vari-
+ants and strong forecasting models that are often adapted to imputation, such as DLinear, TimesNet,
+PatchTST, iTransformer, SAITS, SCINet and FreTS (Vaswani et al., 2017; Zeng et al., 2023; Wu
+et al., 2023; Nie et al., 2023; Liu et al., 2024; Du et al., 2023; Liu et al., 2022; Yue et al., 2025).
+These methods differ in how they encode temporal structure (channel-wise linearity, 2D tempo-
+ral kernels, patching, inverted attention, self-attention-based imputation, hierarchical or frequency-
+aware blocks), but they typically learn a point estimator that does not explicitly model the evolution
+from noise to data.
+
+Diffusion–based probabilistic imputation. Score-based diffusion models have been adapted to
+fill gaps by conditioning on observed entries and denoising missing coordinates along a reverse
+stochastic process. CSDI is a canonical representative that parameterizes the conditional score and
+samples imputations by iterative refinement (Tashiro et al., 2021). PriSTI extends this conditional
+
+
+                                                  2
+Published as a conference paper at ICLR 2026
+
+
+
+
+diffusion paradigm to spatiotemporal sensor networks, SSSD couples diffusion with structured state-
+space models for long sequences, and frequency-aware generative models explicitly control spectral
+content during denoising for multivariate time-series imputation (Liu et al., 2023a; Lopez Alcaraz
+& Strodthoff, 2023; Yang et al., 2024). More recent work further refines conditional diffusion for
+time-series data, including Mtsci for measurement-consistent imputation, Diffusion-TS for inter-
+pretable time-series generation, and Diffputer for efficient missing-value imputation (Zhou et al.,
+2024; Yuan & Qiao, 2024; Zhang et al., 2025). These approaches naturally provide uncertainty
+through sampling, but inference requires many reverse steps or ODE evaluations and can exhibit
+sampling variance in deterministic evaluation protocols. More recently, consistency models (Song
+et al., 2023) train a network to approximate the solution operator of the probability-flow ODE of
+a diffusion model, enabling single- or few-step conditional sampling while retaining uncertainty
+modeling. CoSTI (Solı́s-Garcı́a et al., 2025) applies this idea to spatio-temporal imputation, pro-
+viding fast probabilistic imputations for multivariate time series; our work is complementary in that
+we focus on a simpler, flow-matching ODE aimed at reproducible point estimates rather than full
+posterior sampling.
+
+Flow and path matching. Flow matching and rectified flows provide an alternative to diffusion
+by training a velocity field along a prescribed bridge between simple noise and data (Lipman et al.,
+2023; Liu et al., 2023b). Compared with stochastic samplers, integrating a learned ODE at test
+time offers a deterministic alternative and, in many empirical settings, can achieve a competitive
+speed–quality trade-off; probability-flow ODEs for diffusion models provide a closely related for-
+mulation of deterministic sampling (Song et al., 2021). Our work follows this line but adapts it to
+multivariate time-series imputation with three task-specific elements: (i) visibility–masked attention
+that restricts aggregation to observed timestamps, (ii) a time-gated multi-scale parameterization of
+the velocity that allocates spectral emphasis along the trajectory, and (iii) a Heun integrator coupled
+with a per-step data-consistency projection to preserve measurements exactly.
+
+Optimal transport and alignment for imputation. A complementary thread formulates impu-
+tation as alignment/transport between partially observed sequences and learned priors, including
+Sinkhorn-style objectives and transport-guided matching (Wang et al., 2025a). These methods are
+deterministic and can be compute-efficient; however, they typically rely on a hand-crafted matching
+cost and do not expose an explicit continuous-time generative trajectory. Our method instead learns
+a conditional velocity field and uses OT-style ideas only implicitly (through the linear bridge and
+data-consistency projection), resulting in a transparent ODE evolution.
+
+Multi-scale and frequency-aware designs. Multi-resolution backbones and frequency-aware
+blocks have proved effective in forecasting and representation learning (Lin et al., 2017; Ron-
+neberger et al., 2015; Oppenheim et al., 1996; Wu et al., 2023; Yi et al., 2023). Recent works
+have also explored frequency-aware generative formulations for imputation (Yang et al., 2024). We
+differ in where multi-scale modeling is injected: rather than fusing features only in the encoder, we
+parameterize the velocity field with scale-specific heads and a time gate. This lets the solver traverse
+a coarse-to-fine trajectory that first stabilizes global trends and then refines high-frequency details
+as t→1.
+
+Continuous-time models and ODE solvers. Neural ODEs and continuous-time latent dynamics
+offer natural tools for irregularly sampled series, from variational latent ODEs to neural controlled
+differential equations. Our design is distinct in that the ODE is not a latent dynamics model but the
+deterministic bridge of a conditional flow; its integration uses a second-order explicit method (Heun)
+with a hard projection that enforces data consistency at each step (Hairer et al., 1993). Empirically
+(Sec. 4), this coupling reduces boundary artifacts and improves stability under long gaps.
+
+Positioning against recent generative and graph methods. Our deterministic, DC-clamped flow
+differs from (i) trajectory flow matching for Neural SDEs, which targets stochastic and irregular
+clinical series with uncertainty-aware outputs (Zhang et al., 2024); (ii) continuous-time/implicit rep-
+resentations that learn sample-conditioned continuous fields for imputation/forecasting (Le Naour
+et al., 2024); (iii) diffusion-based imputers such as SSSD that combine conditional diffusion and
+structured state-space models (Lopez Alcaraz & Strodthoff, 2023) and medical DA-TASWDM with
+density-aware temporal attention (Xu et al., 2023); and (iv) graph/spatiotemporal imputers captur-
+
+
+                                                   3
+Published as a conference paper at ICLR 2026
+
+
+
+
+ing relational structure (Ye et al., 2021; Suo et al., 2020). A recent survey (Wang et al., 2025b)
+frames uncertainty and architecture axes; our contribution sits in the deterministic/FM corner with
+explicit DC projection and time-gated multi-scale velocity, providing strong long-gap behavior un-
+der fixed hyperparameters (Appendix E). In parallel, consistency-model approaches (Song et al.,
+2023; Solı́s-Garcı́a et al., 2025) approximate probability-flow ODEs to obtain few-step determin-
+istic samplers with calibrated uncertainty, and discriminative graph-based imputers such as GRIN
+or ImputeFormer (Cini et al., 2022; Nie et al., 2024) provide strong deterministic baselines when a
+reliable graph is available; TG-MSFM instead targets graph-agnostic, long-gap imputation with a
+simple flow-matching ODE and per-step data consistency.
+
+3     T IME -G ATED M ULTI -S CALE F LOW M ATCHING
+
+3.1   P ROBLEM S ETTING , S TRUCTURED I NPUT, AND M ASKED T RANSFORMER BACKBONE
+
+Let x ∈ RT ×D be a multivariate time series and M ∈ {0, 1}T ×D be a binary observation mask,
+where xt,d is observed if Mt,d = 1 and xt,d is missing otherwise. The objective is to impute x at
+missing positions using a deterministic flow defined on t ∈ [0, 1].
+We form a structured input
+
+                           x̃ = x ⊙ M, m, x L , x R ∈ RT ×(D+3) ,
+                                                  
+
+where m ∈ {0, 1}T is a per-time visibility flag such that mt = 1 if Mt,d = 1 for some d and
+mt = 0 otherwise, and x L , x R ∈ RT are moving averages of observed points with the length
+w (we set w = 10) summarizing local left/right temporal context. These three auxiliary channels
+are treated as known and inform both attention and data-consistency at inference. We denote data
+channels by D = {1, . . . , D} and conditioning channels by C, so the full channel set is composed
+of both D and C with |C| = 3.
+A time-aware Transformer fϕ (Vaswani et al., 2017) serves as the backbone. It consumes (zt , t, x̃)
+and produces a shared representation h = fϕ (zt , t, x̃) ∈ RT ×(D+3) . Self-attention is masked by
+time visibility: a query at index τ attends only to keys with mt = 1. Let qτ , kt ∈ Rdk be query and
+key vectors, respectively. The attention logits and weights are
+                              ( ⊤
+                                qτ k t
+                                √      , if mt = 1,                 exp(aτ t )
+                     aτ t =       dk                  and ατ t = P                .
+                                −∞, if mt = 0,                       s exp(aτ s )
+
+Equivalently, with a bias matrix B ∈√RT ×T where Bτ,t = 0 if mt =1 and Bτ,t = −∞ otherwise,
+scores are given as softmax((QK ⊤ / dk ) + B). The scalar t is encoded via a sinusoidal/timestep
+embedding and added to token features (Vaswani et al., 2017). The conditioning channels C prop-
+agate through the backbone and heads identically to data channels but are (i) excluded from the
+supervised set defined below and (ii) clamped by data consistency during inference to maintain
+alignment with the conditioning state.
+
+3.2   F LOW M ATCHING WITH G AP -O NLY S UPERVISION
+
+We adopt deterministic flow matching (Lipman et al., 2023; Liu et al., 2023b) on a linear bridge
+between Gaussian noise and a data-anchored endpoint. For each sample, draw z0 ∼ N (0, I) and set
+                     z1 = x̃,      zt = (1 − t) z0 + t z1 ,     t ∼ Uniform[0, 1].
+The teacher velocity is constant along the path:
+                                                   d
+                                     v(zt , t) =      zt = z1 − z0 .
+                                                   dt
+A velocity field vθ is trained to match v conditioned on x̃, with supervision restricted to the missing
+entries on data coordinates. Define the index set of gaps
+                                  Ω = {(t, d) | Mt,d = 0, d ∈ D}.
+
+
+                                                     4
+Published as a conference paper at ICLR 2026
+
+
+
+
+                                                                                Data Consistency
+
+
+
+
+                                                                                     ODE
+                                                                                    Solver
+
+
+
+
+                                              multi-scale velocities             Imputed Output
+
+
+
+
+Figure 1: Overview of Time-Gated Multi-Scale Flow Matching. The partially observed sequence
+x̃ and its visibility mask are encoded by a time-aware masked Transformer to produce a shared
+representation h. A fixed 1D pyramid with strides S = {1, 2, 4} builds scale-specific features
+h(s) = Downs (h), which are mapped by lightweight “velocity heads” Heads and upsampled to can-
+didate velocities ũ(s) = Ups (Heads (h(s) )). A time-dependent gate α(t) P  = softmax(MLP(t)) ∈
+∆|S|−1 blends these branches into the final velocity field vθ (zt , t; x̃) =   s∈S αs (t) ũ
+                                                                                            (s)
+                                                                                                , which
+parametrizes the ODE żt = vθ (zt , t; x̃). During inference, a Heun solver together with a per-step
+data-consistency projection keeps the observed coordinates on the linear bridge between z0 and z1 ,
+yielding a deterministic, measurement-preserving imputation trajectory.
+
+
+The objective is given as
+                                1 X                                              2
+                       LFM =                       vθ (zt , t; x̃) t,d − z1 − z0 t,d .               (1)
+                               |Ω|                                                  2
+                                    (t,d)∈Ω
+
+This restriction aligns the training signal with the imputation target: observed coordinates are already
+constrained at inference by the data-consistency mechanism described in Sec. 3.4. Applying addi-
+tional loss on observed entries would be redundant with that constraint and can introduce conflicting
+gradients without improving reconstruction of the unknown portions. Optional stability regularizers,
+first or second temporal differences of vθ and a light high-frequency suppression, are included with
+small fixed weights; exact forms are deferred to the Appendix A to keep the main objective concise.
+
+3.3   T IME -G ATED M ULTI -S CALE V ELOCITY H EADS
+
+To capture both low-frequency trends and high-frequency details, the shared representation h fans
+out to multi-scale velocity heads (see Fig. 1 for an overview).
+Let S = {1, 2, 4} denote stride factors of a fixed 1D pyramid implemented with average-pooling
+downsampling and linear upsampling (Lin et al., 2017; Ronneberger et al., 2015). For each s ∈ S,
+                                                                                  X
+h(s) = Downss (h), u(s) = Headss h(s) , ũ(s) = Upss u(s) , vθ (zt , t; x̃) =          αs (t) ũ(s) .
+                                                              
+
+                                                                                               s∈S
+
+Each Heads is a lightweight local module (e.g., Conv-GELU-Conv) that proposes a scale-specific
+velocity. Scales are combined through a time-dependent gate
+                                                                       X
+               α(t) = softmax(MLP(t)) ∈ R|S| ,       vθ (zt , t; x̃) =   αs (t) ũ(s) .
+                                                                              s∈S
+
+
+                                                        5
+Published as a conference paper at ICLR 2026
+
+
+
+
+This design allows the spectral emphasis to evolve deterministically with t: close to t = 0, the gate
+can emphasize coarse components to stabilize the global trajectory; near t=1, it can shift weight to
+the finest branch to resolve sharp transitions. To reduce spurious oscillations at the finest path, we
+apply a fixed 1D anti-aliasing filter (3–5 taps, unit DC gain). An elementwise squashing (e.g., tanh)
+bounds velocity magnitudes without affecting the ODE fixed point.
+
+3.4   D ETERMINISTIC ODE I NFERENCE WITH H EUN , DATA C ONSISTENCY, AND
+      C OMPUTATIONAL A SPECTS
+
+At test time we integrate the learned velocity as an ODE from t = 0 to 1, starting at z0 ∼ N (0, I).
+We use the second-order Heun method (predictor–corrector; explicit trapezoidal rule) (Hairer et al.,
+1993), with an optional monotone time warp teff : [0, 1] → [0, 1] (e.g., teff (t) = tk , k ≥ 1):
+                                          ode         ∆t
+      ẑ = zn + ∆t vθ (zn , tn ; x̃),    zn+1 = zn +      (vθ (zn , tn ; x̃) + vθ (ẑ, tn + ∆t; x̃)) .
+                                                       2
+After each step, a data-consistency (DC) projection is applied. Let K be indices of observed data
+coordinates (i.e., K = {(t, d) | Mt,d =1}) together with conditioning channels C, which are treated
+as known for all t. With z1 = x̃ and the same z0 used to initialize the trajectory,
+                                                                            ode
+                zn+1 [K] ← (1 − teff ) z0 [K] + teff z1 [K],    zn+1 [K] ← zn+1 [K].
+Hence, known entries follow the linear bridge exactly at every step, while unknown entries evolve
+under the ODE.
+
+Property (consistency under perfect velocity). If vθ (zt , t; x̃) ≡ v(zt , t) = z1 −z0 , then the
+Heun+DC procedure recovers the exact linear bridge for all coordinates, i.e., zn = (1 − tn )z0 + tn z1
+for every step n. Heun is exact for constant velocities (Hairer et al., 1993), and DC clamps K to the
+same linear path.
+
+Computational considerations. Let L be the number of Transformer layers, H the number of
+heads, and d the head dimension. The backbone has O(LT 2 Hd) time and O(T 2 ) attention-memory
+costs per batch; masked attention preserves these asymptotics. Multi-scale heads add O(|S|T D)
+per forward pass. Heun requires two velocity evaluations per step, so inference with N steps uses
+roughly 2N forward passes; the DC projection is linear in |K|. In practice, we use S={1, 2, 4},
+w=10, a 3–5 tap low-pass for AntiAlias1D with unit DC gain (Oppenheim et al., 1996), k ∈ [1, 2]
+for the time warp, and N ∈ [200, 400] for a robust accuracy–cost trade-off. Optional small-weight
+temporal regularizers can be enabled for numerical stability; they are not critical to the main results
+and are detailed in the appendix.
+
+4     E XPERIMENTS
+We evaluate TG-MSFM on widely used multivariate time-series imputation benchmarks. The sec-
+tion proceeds as follows: Sec. 4.1 states datasets, metrics, baselines, and compute; Sec. 4.2 presents
+the main accuracy table and analyzes dataset trends; Sec. 4.3 studies the speed-quality trade-off and
+step efficiency; Sec. 4.4 ablates key design choices; Sec. 4.5 reports robustness to gap length with
+qualitative reconstructions.
+
+4.1   E XPERIMENTAL SETUP
+
+Datasets. We use ETTh1/ETTh2/ETTm1/ETTm2 (electricity transformer temperature), Electricity,
+Traffic, Weather, Illness, Exchange, and PEMS03. We follow the standard preprocessing and official
+splits used in prior work to ensure comparability.
+Metrics. We use the mean squared error (MSE) and the mean absolute error (MAE), which are
+computed exclusively on missing entries. Unless otherwise noted, we report the average over missing
+ratios {0.1, 0.3, 0.5, 0.7} and 5 random seeds.
+Baselines. Transformer, DLinear, TimesNet, FreTS, PatchTST, SCINet, iTransformer, SAITS, and
+CSDI; additionally, we include alignment–style methods Sinkhorn OT and TDM (Zhao et al., 2023;
+Muzellec et al., 2020) to contextualize non-generative approaches.
+
+
+                                                   6
+Published as a conference paper at ICLR 2026
+
+
+
+
+Table 1: Imputation accuracy (MSE/MAE) on ten datasets, averaged over missing ratios
+{0.1, 0.3, 0.5, 0.7}. Bold indicates our method; underline marks the best baseline per column.
+
+                               ETTh1          ETTh2           ETTm1           ETTm2          Electricity
+           Method
+                             MSE   MAE      MSE   MAE       MSE   MAE       MSE   MAE       MSE     MAE
+           Transformer      0.222   0.322   0.221   0.312   0.060   0.160   0.041   0.134   0.120   0.228
+           DLinear          0.144   0.267   0.108   0.231   0.103   0.221   0.084   0.201   0.137   0.271
+           TimesNet         0.253   0.353   0.133   0.263   0.061   0.173   0.068   0.186   0.129   0.254
+           FreTS            0.184   0.312   0.147   0.259   0.055   0.159   0.039   0.135   0.155   0.285
+           PatchTST         0.171   0.297   0.126   0.258   0.050   0.149   0.030   0.118   0.138   0.262
+           SCINet           0.149   0.275   0.128   0.248   0.067   0.176   0.064   0.179   0.125   0.239
+           iTransformer     0.163   0.281   0.101   0.211   0.056   0.156   0.034   0.125   0.128   0.251
+           SAITS            0.216   0.305   0.183   0.256   0.056   0.154   0.042   0.129   0.114   0.216
+           CSDI             0.151   0.269   0.098   0.263   0.101   0.177   0.158   0.113   0.533   0.269
+           PriSTI           0.143   0.270   0.110   0.220   0.053   0.153   0.033   0.116   0.118   0.220
+           Mtsci            0.141   0.268   0.093   0.226   0.086   0.164   0.085   0.109   0.420   0.259
+           Diffusion-TS     0.165   0.292   0.129   0.257   0.094   0.183   0.092   0.121   0.485   0.268
+           FGTI             0.176   0.301   0.141   0.264   0.098   0.191   0.099   0.128   0.512   0.276
+           TG-MSFM (Ours)   0.120   0.219   0.044   0.213   0.045   0.124   0.020   0.089   0.101   0.198
+
+                               Traffic        Weather         Illness        Exchange        PEMS03
+           Method
+                             MSE    MAE     MSE    MAE      MSE     MAE     MSE   MAE       MSE  MAE
+           Transformer      0.216   0.214   0.195   0.132   0.240   0.300   0.224   0.186   0.081   0.184
+           DLinear          0.251   0.272   0.274   0.185   0.210   0.273   0.261   0.216   0.112   0.261
+           TimesNet         0.201   0.243   0.280   0.189   0.231   0.277   0.319   0.264   0.076   0.190
+           FreTS            0.234   0.270   0.178   0.120   0.278   0.325   0.228   0.189   0.109   0.252
+           PatchTST         0.235   0.238   0.247   0.167   0.605   0.505   0.237   0.197   0.065   0.179
+           SCINet           0.290   0.314   0.198   0.136   0.617   0.473   0.298   0.247   0.106   0.249
+           iTransformer     0.252   0.269   0.188   0.127   0.316   0.310   0.068   0.056   0.080   0.203
+           SAITS            0.224   0.207   0.132   0.089   0.167   0.216   1.005   0.833   0.083   0.189
+           CSDI             0.306   0.324   0.158   0.107   0.356   0.384   0.100   0.103   0.115   0.170
+           PriSTI           0.200   0.208   0.135   0.088   0.170   0.220   0.067   0.057   0.068   0.172
+           Mtsci            0.203   0.233   0.145   0.094   0.188   0.245   0.083   0.070   0.091   0.182
+           Diffusion-TS     0.228   0.255   0.173   0.115   0.295   0.318   0.096   0.095   0.102   0.198
+           FGTI             0.241   0.268   0.186   0.124   0.330   0.345   0.108   0.102   0.110   0.214
+           TG-MSFM (Ours)   0.187   0.209   0.102   0.096   0.064   0.116   0.029   0.025   0.047   0.142
+
+
+
+
+Implementation and environment. Our default model uses the time-aware Transformer with
+visibility-masked self-attention, time-gated multi-scale velocity heads, and Heun+data consistency
+inference (Sec. 3). Hyperparameters are fixed across datasets. All experiments run on a server
+with 88 CPU threads (Xeon E7–8880 v4 @ 2.20GHz) and 3 TB RAM. Deterministic inference uses
+N = 300 ODE steps unless stated.
+
+4.2   M AIN RESULTS
+
+Analysis. Across ten datasets, TG-MSFM delivers the strongest average performance in both
+MSE and MAE, and it does so without dataset-specific tuning. On periodic families (ETTh/m),
+gains are steady but moderate. Visibility-masked attention already transports seasonal information
+from observed timestamps, so most of the improvement arises near gap boundaries: Heun+data
+consistency (DC) prevents drift of observed coordinates and curbs error propagation into the gap in-
+terior. On burst-plus-trend families (Traffic/Exchange), improvements are larger: early flow phases
+emphasize coarse scales that stabilize the global trajectory, while the fine head, lightly anti–aliased,
+introduces localized corrections only when the state is close to the endpoint. This mitigates over-
+shooting and reduces the absolute error footprint in regions with rapid transients. On heteroge-
+neous/higher–variance families (Illness/PEMS03), TG-MSFM reduces both tail errors and median
+deviations, suggesting the time–gated heads act as an implicit spectral scheduler that avoids injecting
+high–frequency detail prematurely. Finally, compared with stochastic diffusion (CSDI), the deter-
+ministic ODE yields consistently lower MAE under the standard deterministic–imputation protocol,
+eliminating sampling variance as a source of evaluation noise.
+
+4.3   S PEED - QUALITY AND STEP EFFICIENCY
+
+Figure 2 summarizes the compute-accuracy trade-off on ETTh1 under identical hardware and batch
+size. Panel 2a plots wall-clock time (ms per sample) against MSE; solid curves are means over five
+
+
+                                                       7
+Published as a conference paper at ICLR 2026
+
+
+
+
+                                                                                       0.2150
+                                            TG-MSFM (AUPC↑=0.626)                                                                         TG-MSFM
+      0.2125
+                                            CSDI (AUPC↑=0.380)                         0.2125                                             CSDI
+      0.2100
+                                                                                       0.2100
+      0.2075
+                                                                                       0.2075
+
+MSE                                                                              MSE
+      0.2050
+                                                                                       0.2050
+      0.2025
+                                                                                       0.2025
+      0.2000
+                                                                                       0.2000
+      0.1975
+                                                                                       0.1975
+      0.1950
+               50   100     150      200    250    300        350     400                       100    150     200     250     300      350   400
+                                  Time (ms/sample)                                                       NFE (network forward evaluations)
+
+
+(a) Speed-quality on ETTh1: wall-clock time vs.                                 (b) ETTh1: MSE vs. number of function evaluations
+MSE. Shaded bands show central 90% CI; legend re-                               (NFE). For Heun, NFE=2N ; for CSDI, NFE equals
+ports AUPC (higher is better).                                                  reverse steps.
+Figure 2: Speed-quality analysis on ETTh1. Means over five seeds with 90% CIs (shaded). Curves
+use the same hardware and batch size.
+
+Table 2: Ablation on Electricity and ETTh1. Columns “MS / Gate / Heun” denote the presence (✓)
+or absence (✗) of multi–scale heads, time gate, and Heun integrator. Bold is the full model.
+
+                                                         MS         Gate    Heun            Electricity           ETTh1
+                          Variant
+                                                                                           MSE      MAE        MSE    MAE
+                          Single–scale (s=1)             ✗           ✓       ✓            0.116       0.227    0.158     0.276
+                          Static mixing (no gate)        ✓           ✗       ✓            0.212       0.223    0.147     0.261
+                          Euler (no Heun)                ✓           ✓       ✗            0.115       0.218    0.143     0.257
+                          TG-MSFM (full)                 ✓           ✓       ✓            0.101       0.198    0.126     0.231
+
+
+
+
+seeds, with shaded bands denoting the central 90% bootstrap interval. The legend reports AUPC
+(area under the Pareto curve; higher is better). TG-MSFM dominates the upper-left region: for a
+fixed budget of milliseconds it attains lower error, and for a target error it requires less time. Panel 2b
+complements this view by plotting MSE versus the number of function evaluations (NFE). For Heun,
+NFE = 2N where N is the number of ODE steps; for CSDI, NFE equals reverse–denoising steps.
+TG-MSFM exhibits clear diminishing returns around N ≈ 250 and graceful degradation below
+N ≲ 100 due to the coarse-to-fine gate. In contrast, CSDI’s slope is flatter: extra reverse steps
+predominantly damp sampling noise rather than correcting structural bias. In practice this translates
+into a simple recipe: set N ∈ [200, 300] for near–optimal accuracy, or N ∈ [80, 120] for fast
+validation runs with small accuracy loss.
+
+4.4       A BLATION
+
+Table 2 isolates the effect of the main components on ETTh1 and Electricity. Regarding multi–scale
+heads, collapsing to a single scale increases both MSE and MAE, indicating that a single receptive
+field cannot reconcile global trends with short transients. When we consider the time gate, replacing
+the gate by static mixing degrades accuracy consistently, supporting the view that spectral emphasis
+must evolve with the flow phase. Finally, about the integrator, using Euler instead of Heun in-
+creases boundary errors: the predictor–corrector average reduces local truncation error at precisely
+the points where the DC projection constrains observed coordinates, yielding smaller leakage into
+neighboring missing timestamps. Overall, the components are complementary: the gate schedules
+what is emphasized, while Heun+DC controls how updates propagate through the gap.
+
+4.5       ROBUSTNESS TO GAP LENGTH AND QUALITATIVE ANALYSIS
+
+(a) ETTh1: MSE versus gap length. We vary the length of a central missing block while keeping
+the overall observation ratio fixed. As shown in Figure 3a, error increases with longer gaps for
+all methods, but TG–MSFM exhibits a slower growth and remains the most accurate across all
+lengths. Two design choices contribute to this behavior: (i) the Heun+DC integrator keeps observed
+coordinates exactly on the deterministic bridge at each step, mitigating boundary drift and error
+accumulation near gap edges; and (ii) the time-gated multi-scale heads delay fine-scale refinement
+
+
+                                                                            8
+Published as a conference paper at ICLR 2026
+
+
+
+
+                TG-MSFM                     TimesNet               iTransformer                    DLinear                   PatchTST              CSDI
+                PriSTI                      FreTS                  SCINet                          Transformer               SAITS
+
+
+                                  0.225
+
+                                  0.220
+
+
+                          MSE ↓
+                                  0.215
+
+                                  0.210
+
+                                  0.205
+
+
+                                        12                   24              36                    48              60               72
+                                                                        Central gap (hours)
+
+                                  (a) MSE versus central gap length (mean over seeds; shaded 90% CI).
+        5 HUFL                                                                                                                                      Target
+                                                                                      4 HULL                                                        Observed
+        4                                                                             3                                                             TG-MSFM
+
+        3                                                                             2
+        2                                                                             1
+Value
+        1                                                                             0
+
+        0                                                                             1
+                                                                                      2
+        1
+                                                                                      3
+        2
+        3
+            MUFL                                                                      3 MULL
+
+        2                                                                             2
+
+                                                                                      1
+        1
+Value                                                                                 0
+        0                                                                             1
+
+                                                                                      2
+        1
+                                                                                      3
+            0    8   16   24      32   40     48 56     64    72   80   88   96           0    8    16   24   32   40     48 56     64   72   80   88   96
+                                            Row index                                                                   Row index
+
+(b) Imputation examples on ETTh1: observations (dots), ground truth (orange), and TG–MSFM predictions
+(red) across four channels (2×2).
+Figure 3: Robustness and qualitative analysis. (a) Longer gaps amplify uncertainty; TG–MSFM
+maintains the lowest error as the gap grows. (b) Predictions align with observations by construction
+and transition smoothly across gap edges while recovering seasonal structure.
+
+
+until the state approaches the endpoint, avoiding premature overfitting to local fluctuations when
+long spans are missing.
+
+(b) ETTh1 imputation examples. Figure 3b presents four representative ETTh1 channels in a
+2×2 grid. Black dots denote observed entries; the orange curve is the ground truth; the blue curve
+is the TG–MSFM prediction. Predictions coincide with observations by construction (per-step data
+consistency) and follow the slow thermal trend through the interior of the gap. Transitions near
+the gap boundaries are smooth, while seasonal variations and localized deviations are progressively
+recovered along the flow, consistent with the intended coarse-to-fine evolution.
+
+
+5           C ONCLUSION
+
+This paper introduced Time-Gated Multi-Scale Flow Matching, a deterministic framework for mul-
+tivariate time-series imputation that learns the velocity field of a data-conditioned ODE via flow
+matching. The method uses a structured endpoint to encode partial observations, a time-aware
+
+
+                                                                                  9
+Published as a conference paper at ICLR 2026
+
+
+
+
+Transformer with visibility-masked self-attention to aggregate context, time-gated multi-scale ve-
+locity heads to balance global trends and local details along the trajectory, and a Heun integrator
+with per-step data consistency to exactly preserve measurements. Training focuses supervision on
+missing entries through a gap-only objective, aligning the learning signal with the imputation target
+(Sec. 3).
+Empirically, TG-MSFM attains state-of-the-art or competitive accuracy on ten widely used bench-
+marks while offering favorable speed-quality trade-offs (Table 1, Fig. 2). On periodic series, de-
+terministic integration and data consistency reduce boundary drift; on burst-plus-trend series, the
+time-gated multi-scale parameterization mitigates overshoot and improves absolute error. Ablations
+confirm that each design element, multi-scale heads, the time gate, and the Heun+DC coupling, con-
+tributes additively (Table 2), and robustness tests show graceful degradation as gap length increases
+(Fig. 3).
+
+Limitations and future work. First, the bridge is linear and the timestep schedule is global; learn-
+ing data-adaptive bridges and time warps may further reduce step counts and boundary artifacts.
+Second, the backbone uses quadratic self-attention; extending to long-sequence or streaming vari-
+ants (e.g., sparse/linear attention) would broaden applicability. Third, the method is deterministic
+by design; in settings where calibrated uncertainty is required, combining Time-Gated Multi-Scale
+Flow Matching with lightweight posteriorization (e.g., ensembles around the velocity field, con-
+formal bands over ODE trajectories) is a promising direction. Finally, while results span diverse
+public benchmarks, domain–specific evaluations (e.g., clinical telemetry with censoring or device
+dropouts) would test robustness to real-world missingness patterns.
+Overall, TG-MSFM provides a transparent, measurement-preserving alternative to stochastic sam-
+pling for time-series imputation, isolating when and how spectrum-specific structure is introduced
+along the generative trajectory. We hope the formulation and analysis here encourage further work
+on deterministic, phase-aware flows for irregular and partially observed sequences.
+LLM usage: We have used LLMs to polish our texts and correct grammars.
+
+ACKNOWLEDGEMENTS
+
+This work was supported by JSPS, KAKENHI Grant Number JP25H01112, JP25H01124, Japan
+and JST, CREST Grant Number JPMJCR22D3, Japan.
+
+R EFERENCES
+Andrea Cini, Ivan Marisca, and Cesare Alippi. Filling the gaps: Multivariate time series impu-
+  tation by graph neural networks. In Proceedings of the International Conference on Learning
+  Representations, 2022. URL https://openreview.net/forum?id=kOu3-S3wJ7.
+Wenjie Du, David Côté, and Yan Liu. SAITS: Self-attention-based imputation for time series. Expert
+ Systems with Applications, 219:119619, 2023. doi: 10.1016/j.eswa.2023.119619. URL https:
+ //doi.org/10.1016/j.eswa.2023.119619.
+Ernst Hairer, Syvert P. Nørsett, and Gerhard Wanner. Solving Ordinary Differential Equations I:
+  Nonstiff Problems, volume 8 of Springer Series in Computational Mathematics. Springer, 2 edi-
+  tion, 1993.
+Étienne Le Naour, Louis Serrano, Léon Migus, Yuan Yin, Ghislain Agoua, Nicolas Baskiotis,
+   Patrick Gallinari, and Vincent Guigue. Time series continuous modeling for imputation and fore-
+   casting with implicit neural representations. Transactions on Machine Learning Research, 2024.
+   URL https://openreview.net/forum?id=s8p8c65yq6.
+Tsung-Yi Lin, Piotr Dollár, Ross Girshick, Kaiming He, Bharath Hariharan, and Serge Belongie.
+  Feature pyramid networks for object detection. In Proceedings of the IEEE Conference on Com-
+  puter Vision and Pattern Recognition, pp. 2117–2125. IEEE, 2017. doi: 10.1109/CVPR.2017.
+  106. URL https://openaccess.thecvf.com/content_cvpr_2017/html/Lin_
+  Feature_Pyramid_Networks_CVPR_2017_paper.html.
+
+
+                                                 10
+Published as a conference paper at ICLR 2026
+
+
+
+
+Yaron Lipman, Ricky T. Q. Chen, Heli Ben-Hamu, Maximilian Nickel, and Matthew Le. Flow
+  matching for generative modeling. In Proceedings of the International Conference on Learning
+  Representations, 2023. URL https://openreview.net/forum?id=PqvMRDCJT9t.
+
+Mingzhe Liu, Han Huang, Hao Feng, Leilei Sun, Bowen Du, and Yanjie Fu. PriSTI: A conditional
+ diffusion framework for spatiotemporal imputation. In Proceedings of the IEEE 39th Interna-
+ tional Conference on Data Engineering, pp. 1927–1939, 2023a. URL https://arxiv.org/
+ abs/2302.09746.
+
+Minhao Liu, Ailing Zeng, Muxi Chen, Zhijian Xu, Qiuxia Lai, Lingna Ma, and Qiang Xu. SCINet:
+ Time series modeling and forecasting with sample convolution and interaction. In Advances in
+ Neural Information Processing Systems, volume 35, pp. 5816–5828, 2022. doi: 10.5555/3600270.
+ 3600691. URL https://openreview.net/forum?id=AyajSjTAzmg.
+
+Xingchao Liu, Chengyue Gong, and Qiang Liu. Flow straight and fast: Learning to generate and
+  transfer data with rectified flow. In Proceedings of the International Conference on Learning
+  Representations, 2023b. URL https://openreview.net/forum?id=XVjTT1nw5z.
+
+Yong Liu, Tengge Hu, Haoran Zhang, Haixu Wu, Shiyu Wang, Lintao Ma, and Mingsheng Long.
+  iTransformer: Inverted transformers are effective for time series forecasting. In Proceedings of the
+  International Conference on Learning Representations, 2024. URL https://openreview.
+  net/forum?id=JePfAI8fah.
+
+Juan Miguel Lopez Alcaraz and Nils Strodthoff. Diffusion-based time series imputation and fore-
+  casting with structured state space models. Transactions on Machine Learning Research, 2023.
+  URL https://arxiv.org/abs/2208.09399.
+
+Boris Muzellec, Julie Josse, Claire Boyer, and Marco Cuturi. Missing data imputation using optimal
+  transport. In Proceedings of the 37th International Conference on Machine Learning, pp. 7130–
+  7140, 2020. URL https://proceedings.mlr.press/v119/muzellec20a.html.
+
+Tong Nie, Guoyang Qin, Wei Ma, Yuewen Mei, and Jian Sun. Imputeformer: Low rankness-
+  induced transformers for generalizable spatiotemporal imputation. In Proceedings of the 30th
+  ACM SIGKDD International Conference on Knowledge Discovery and Data Mining, pp. 2260–
+  2271. ACM, 2024. doi: 10.1145/3637528.3671751. URL https://dl.acm.org/doi/10.
+  1145/3637528.3671751.
+
+Yuqi Nie, Nam H. Nguyen, Phanwadee Sinthong, and Jayant Kalagnanam. A time series is worth
+  64 words: Long-term forecasting with transformers. In Proceedings of the International Confer-
+  ence on Learning Representations, 2023. URL https://openreview.net/forum?id=
+  Jbdc0vTOcol.
+
+Alan V. Oppenheim, Alan S. Willsky, and S. Hamid Nawab. Signals and Systems. Prentice Hall,
+  Upper Saddle River, NJ, 2 edition, 1996.
+
+Olaf Ronneberger, Philipp Fischer, and Thomas Brox. U-net: Convolutional networks for biomed-
+  ical image segmentation. In Medical Image Computing and Computer-Assisted Intervention,
+  volume 9351 of Lecture Notes in Computer Science, pp. 234–241. Springer, 2015. doi:
+  10.1007/978-3-319-24574-4 28. URL https://link.springer.com/chapter/10.
+  1007/978-3-319-24574-4_28.
+
+Javier Solı́s-Garcı́a, Belén Vega-Márquez, Juan A. Nepomuceno, and Isabel A. Nepomuceno-
+  Chamorro. CoSTI: Consistency models for (a faster) spatio-temporal imputation. Knowledge-
+  Based Systems, 327:114117, 2025. doi: 10.1016/j.knosys.2025.114117. URL https://doi.
+  org/10.1016/j.knosys.2025.114117.
+
+Yang Song, Jascha Sohl-Dickstein, Diederik P. Kingma, Abhishek Kumar, Stefano Ermon, and
+  Ben Poole. Score-based generative modeling through stochastic differential equations. In Pro-
+  ceedings of the International Conference on Learning Representations, 2021. URL https:
+  //openreview.net/forum?id=PxTIG12RRHS.
+
+
+                                                 11
+Published as a conference paper at ICLR 2026
+
+
+
+
+Yang Song, Prafulla Dhariwal, Mark Chen, and Ilya Sutskever. Consistency models. In Proceedings
+  of the 40th International Conference on Machine Learning, volume 202 of Proceedings of Ma-
+  chine Learning Research, pp. 32211–32252. PMLR, 2023. URL https://proceedings.
+  mlr.press/v202/song23a.html.
+Qiuling Suo, Weida Zhong, Guangxu Xun, Jianhui Sun, Changyou Chen, and Aidong Zhang.
+  GLIMA: Global and local time series imputation with multi-directional attention learning. In
+  Proceedings of the 2020 IEEE International Conference on Big Data, pp. 2717–2726. IEEE,
+  2020.
+Yusuke Tashiro, Jiaming Song, Yang Song, and Stefano Ermon. CSDI: Conditional score-based
+  diffusion models for probabilistic time series imputation. In Advances in Neural Information
+  Processing Systems, volume 34, pp. 24804–24816, 2021.
+Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N. Gomez,
+  Łukasz Kaiser, and Illia Polosukhin. Attention is all you need. In Advances in Neural Infor-
+  mation Processing Systems, volume 30, pp. 5998–6008, 2017.
+Hao Wang, Zhengnan Li, Haoxuan Li, Xu Chen, Mingming Gong, Bin Chen, and Zhichao Chen.
+  Optimal transport for time series imputation. In Proceedings of the International Confer-
+  ence on Learning Representations, 2025a. URL https://openreview.net/forum?id=
+  xPTzjpIQNp.
+Jun Wang, Wenjie Du, Yiyuan Yang, Linglong Qian, Wei Cao, Keli Zhang, Wenjia Wang, Yux-
+  uan Liang, and Qingsong Wen. Deep learning for multivariate time series imputation: A sur-
+  vey. In Proceedings of the Thirty-Fourth International Joint Conference on Artificial Intelligence,
+  pp. 10696–10704. International Joint Conferences on Artificial Intelligence Organization, 2025b.
+  doi: 10.24963/ijcai.2025/1187. URL https://www.ijcai.org/proceedings/2025/
+  1187.
+Haixu Wu, Tengge Hu, Yong Liu, Hang Zhou, Jianmin Wang, and Mingsheng Long. TimesNet:
+  Temporal 2D-variation modeling for general time series analysis. In Proceedings of the Interna-
+  tional Conference on Learning Representations, 2023. URL https://openreview.net/
+  forum?id=ju_Uqw384Oq.
+Jingwen Xu, Fei Lyu, and Pong C. Yuen. Density-aware temporal attentive step-wise diffusion
+   model for medical time series imputation. In Proceedings of the 32nd ACM International Con-
+   ference on Information and Knowledge Management, pp. 2836–2845. ACM, 2023. doi: 10.1145/
+   3583780.3614840. URL https://dl.acm.org/doi/10.1145/3583780.3614840.
+Xinyu Yang, Yu Sun, Xiaojie Yuan, and Xinyang Chen.             Frequency-aware genera-
+  tive models for multivariate time series imputation.  In Advances in Neural Informa-
+  tion Processing Systems, volume 37, 2024.       doi: 10.5555/3737916.3739583.   URL
+  https://proceedings.neurips.cc/paper_files/paper/2024/hash/
+  5e364212327fa3a59ae3595b025c469f-Abstract-Conference.html.
+Yongchao Ye, Shiyao Zhang, and James J. Q. Yu. Spatial-temporal traffic data imputation via graph
+  attention convolutional network. In Proceedings of the International Conference on Artificial
+  Neural Networks, Lecture Notes in Computer Science, pp. 241–252. Springer, 2021.
+Kun Yi, Qi Zhang, Wei Fan, Shoujin Wang, Pengyang Wang, Hui He, Ning An, Defu Lian, Longbing
+  Cao, and Zhendong Niu. Frequency-domain MLPs are more effective learners in time series
+  forecasting. In Advances in Neural Information Processing Systems, 2023.
+Xinyu Yuan and Yan Qiao. Diffusion-TS: Interpretable diffusion for general time series genera-
+  tion. In Proceedings of the International Conference on Learning Representations, 2024. URL
+  https://openreview.net/forum?id=4h1apFjO99.
+Wenzhen Yue, Yong Liu, Xianghua Ying, Bowei Xing, Ruohao Guo, and Ji Shi. FreEformer:
+ Frequency enhanced transformer for multivariate time series forecasting. In Proceedings of the
+ Thirty-Fourth International Joint Conference on Artificial Intelligence, pp. 3606–3614. Interna-
+ tional Joint Conferences on Artificial Intelligence Organization, 2025. doi: 10.24963/ijcai.2025/
+ 401. URL https://www.ijcai.org/proceedings/2025/401.
+
+
+                                                 12
+Published as a conference paper at ICLR 2026
+
+
+
+
+Ailing Zeng, Muxi Chen, Lei Zhang, and Qiang Xu. Are transformers effective for time series
+  forecasting? In Proceedings of the AAAI Conference on Artificial Intelligence, volume 37,
+  pp. 11121–11128, 2023. doi: 10.1609/aaai.v37i9.26317. URL https://ojs.aaai.org/
+  index.php/AAAI/article/view/26317.
+Hengrui Zhang, Liancheng Fang, Qitian Wu, and Philip S. Yu. DiffPuter: Empowering diffusion
+  models for missing data imputation. In Proceedings of the International Conference on Learning
+  Representations, 2025. URL https://openreview.net/forum?id=3fl1SENSYO.
+Xi Zhang, Yuan Pu, Yuki Kawamura, Andrew Loza, Yoshua Bengio, Dennis L. Shung, and Alexan-
+  der Tong. Trajectory flow matching with applications to clinical time series modeling. In Ad-
+  vances in Neural Information Processing Systems, volume 37, 2024. doi: 10.5555/3737916.
+  3741320. URL https://proceedings.neurips.cc/paper_files/paper/2024/
+  file/c1e67cde895c3c91edb43569ad0df260-Paper-Conference.pdf.
+He Zhao, Ke Sun, Amir Dezfouli, and Edwin V. Bonilla. Transformed distribution matching
+  for missing value imputation. In Proceedings of the 40th International Conference on Ma-
+  chine Learning, volume 202, pp. 42159–42186, 2023. URL https://proceedings.mlr.
+  press/v202/zhao23h.html.
+Jianping Zhou, Junhao Li, Guanjie Zheng, Xinbing Wang, and Chenghu Zhou. MTSCI: A con-
+   ditional diffusion model for multivariate time series consistent imputation. In Proceedings of
+   the 33rd ACM International Conference on Information and Knowledge Management, pp. 3474–
+   3483. ACM, 2024. doi: 10.1145/3627673.3679532. URL https://dl.acm.org/doi/10.
+   1145/3627673.3679532.
+
+
+A PPENDIX
+
+A     T RAINING , O BJECTIVE I DENTITIES , AND D ETERMINISTIC P ROPERTIES
+Notation alignment. We keep the same symbols as in the main text: time series x ∈ RT ×D ,
+observation mask M ∈ {0, 1}T ×D , and the structured endpoint x̃ = [ x ⊙ M, m, x L , x R ] ∈
+RT ×(D+3) , where mt = 1{∃d : Mt,d = 1} and x L , x R are length-w moving averages (default
+w=10). The three conditioning channels are always treated as known during training and inference.
+
+A.1   O BJECTIVE IDENTITIES AND UNBIASED GRADIENTS
+
+Bridge construction and oracle velocity. For each sample, draw z0 ∼ N (0, I), set z1 = x̃, and
+define
+                                                               d
+                   zt = (1 − t) z0 + t z1 ,     v ⋆ (zt , t) =    zt = z1 − z0 .            (2)
+                                                               dt
+Let D denote the data coordinates and Ω = {(t, d) | Mt,d = 0, d ∈ D} the missing-index set.
+
+Gap-only flow matching loss.     With a velocity field vθ , the training objective used in the paper is
+                                         "                                                      #
+                                            1 X                                 ⋆             2
+         LFM = Et∼Unif[0,1], z0 ∼N (0,I)               [vθ (zt , t; x̃)]i,d − [v (zt , t)]i,d 2 .   (3)
+                                           |Ω|
+                                               (i,d)∈Ω
+
+Mini-batch training with (i) sampling t, z0 and (ii) uniformly sampling a subset Ωb ⊂ Ω gives an
+unbiased estimator of LFM .
+                                                                  
+Gradient form. Let rθ (zt , t) = ΠΩ vθ (zt , t; x̃) − v ⋆ (zt , t) , where ΠΩ keeps entries in Ω and
+zeros others. Then
+                               h                         i              ∂
+                ∇θ LFM = 2 E Jθ (zt , t; x̃)⊤ rθ (zt , t) ,       Jθ =     vθ (zt , t; x̃).         (4)
+                                                                       ∂θ
+In practice we use standard autograd; the identity clarifies that restricting supervision to Ω yields a
+variance reduction on observed coordinates, focusing learning capacity on unknown entries.
+
+
+                                                  13
+Published as a conference paper at ICLR 2026
+
+
+
+
+Regularizers (explicit forms). We optionally add small penalties (weights λ1 , λ2 , λHP ≪ 1):
+                              1 X                             2
+                      RTV1 =            [vθ ]i+1,d − [vθ ]i,d 2 ,                             (5)
+                             |Ω|
+                                     (i,d)∈Ω
+                              1 X                                                  2
+                      RTV2 =                   [vθ ]i+1,d − 2[vθ ]i,d + [vθ ]i−1,d 2 ,             (6)
+                             |Ω|
+                                     (i,d)∈Ω
+                                  1 X                           2
+                       RHP =                   (h ∗ [vθ ]·,d )i 2 ,                                (7)
+                                 |Ω|
+                                     (i,d)∈Ω
+
+where ∗ is 1D convolution over time, and h is a fixed high-pass kernel (e.g., [1, −2, 1]). The total
+loss is LFM +λ1 RTV1 +λ2 RTV2 +λHP RHP . (These terms are not critical to reproduce our results;
+we set them to very small constants in all experiments.)
+
+A.2   T IME - GATED MULTI - SCALE VELOCITY: BOUNDEDNESS AND CONVEXITY
+
+Let the shared hidden h ∈ RT ×(D+3) feed scale-specific heads u(s) = Heads (Downs (h)), upsam-
+pled to ũ(s) . The time gate α(t) = softmax(MLP(t)) ∈ R|S| defines
+                                                     X
+                                                       αs (t) ϕ ũ(s) ,
+                                                                     
+                                   vθ (zt , t; x̃) =                                        (8)
+                                                     s∈S
+                                                                            P
+where ϕ is an elementwise squashing (we use tanh). Since αs (t) ≥ 0 and s αs (t) = 1, equation 8
+is a convex combination of bounded proposals ϕ(ũ(s) ), hence ∥vθ ∥∞ ≤ 1. The fixed low-pass on
+the finest branch is a linear time-invariant operator L with unit DC gain, so it preserves the bridge’s
+mean and reduces high-frequency energy: ∥Lx∥2 ≤ ∥x∥2 for all x orthogonal to the DC component.
+An empirical view of α(t) is provided in Appendix B, Fig. B2, and per-scale contributions in Fig. B3.
+
+A.3   D ETERMINISTIC H EUN +DC: EXACTNESS AND STABILITY
+
+Heun step.    With step size ∆t, one step of Heun (explicit trapezoidal rule) is
+                           ẑ = zn + ∆t vθ (zn , tn ; x̃),                                         (9)
+                                                                                 
+                        ode
+                       zn+1 = zn + ∆t  2  v  (z
+                                            θ n n, t  ; x̃) + v θ (ẑ, tn +∆t; x̃)  .             (10)
+We then apply the data-consistency (DC) projection on known indices K (observed data coordinates
+and the three conditioning channels) with the linear bridge:
+                                                                                  ode
+              zn+1 [K] ← (1−tn+1 ) z0 [K] + tn+1 z1 [K],              zn+1 [K] ← zn+1 [K].        (11)
+
+Proposition A.1 (Exactness under oracle velocity). If vθ (zt , t; x̃) ≡ v ⋆ (zt , t) = z1 −z0 (constant
+                                                                    ode
+in (zt , t)), then for any step size ∆t, the Heun update satisfies zn+1 = (1−tn+1 )z0 + tn+1 z1 . Con-
+sequently, the DC projection in equation 11 leaves the state unchanged and all coordinates (known
+and unknown) follow the exact linear bridge at every step.
+Proof. For constant velocity, explicit trapezoidal equals exact integration of a linear function (local
+                            ode                                                                 ode
+truncation error 0), hence zn+1 = zn + ∆t (z1 −z0 ). By induction with tn+1 = tn + ∆t, zn+1          =
+(1−tn+1 )z0 + tn+1 z1 . The DC step matches the same value on K, leaving zn+1 unchanged. □
+
+Proposition A.2 (Projection preserves measurements; non-expansiveness). Let PK be the
+affine projection defined by equation 11 at step n+1. Then for any u, v ∈ RT ×(D+3) , ∥PK (u) −
+PK (v)∥2 ≤ ∥u − v∥2 , with equality iff u−v has support only on K. Moreover, PK overwrites K
+with the linear-bridge value, thus preserving all observed measurements exactly at every step.
+Proof. PK is an orthogonal projection on the affine subspace {z : z[K] = bridge(tn+1 )}; orthogo-
+nal projections are 1-Lipschitz. The second claim follows by construction. □
+
+Heun accuracy and stability (classical). If vθ is C 2 and Lipschitz in z, Heun has local truncation
+O(∆t3 ) and global error O(∆t2 ) (Hairer et al., 1993). The DC step does not increase the error
+(Prop. A.2) and prevents drift on K, which reduces boundary artifacts observed with pure Euler. A
+controlled toy visualization is provided in Appendix B, Fig. B1.
+
+
+                                                     14
+Published as a conference paper at ICLR 2026
+
+
+
+
+A.4   E XISTENCE / UNIQUENESS AND DETERMINISTIC TRAJECTORIES
+
+Well-posedness. Assume vθ (·, t; x̃) is globally Lipschitz in z uniformly over t ∈ [0, 1] (true if
+heads and backbone are Lipschitz and ϕ is bounded). Then the IVP ż = vθ (z, t; x̃), z(0) = z0
+admits a unique solution z(t) on [0, 1]. Given a fixed z0 (and fixed x̃), the numerical path produced
+by Heun+DC is a deterministic function of θ, step size, and time grid.
+
+Fixed point at t=1. If vθ (z, t; x̃) is such that z1 is an equilibrium of the autonomous system at
+t = 1 in a neighborhood (e.g., vθ (·, 1; x̃) ≈ z1 −z0 ), then z(t) approaches z1 as t → 1. Independently
+of this, the DC step enforces z(1)[K] = z1 [K] exactly.
+
+A.5   C OMPLEXITY ACCOUNTING
+
+Let L be Transformer depth, H heads, and head dim dk . One forward pass costs O(L T 2 H dk ) in
+time and O(T 2 ) in attention memory per batch. Multi-scale heads add O(|S| T D). Heun uses two
+velocity evaluations per step, so N steps require ≈ 2N passes; the DC projection is O(|K|).
+
+A.6   O PTIMIZATION , DATA , AND DEFAULTS
+
+Optimization. AdamW (weight decay 1×10−4 ), cosine LR with 5k warmup, peak LR 2×10−4 ;
+batch size B ∈ [16, 64]. Training for 200−400k steps with early stopping on validation MSE.
+
+Preprocessing and masking. Per-channel standardization on the training split; missing ratios
+{0.1, 0.3, 0.5, 0.7} for random-missing; central-gap masking for length sweeps.
+
+Default hyperparameters. Table A1 lists shared defaults; unless otherwise stated we use
+S={1, 2, 4}, anti-alias taps = 5, time warp k=1.5, and N =300.
+
+          Table A1: Default hyperparameters (shared across datasets unless specified).
+
+                 Component            Symbol     Value        Component         Symbol    Value
+                 Transformer layers    L           6          Attention heads     H         8
+                 Head dimension        dk         64          MLP ratio           –        4.0
+                 Pyramid strides       S       {1, 2, 4}      Context window      w        10
+                 Anti-alias taps        –          5          Time warp           k        1.5
+                 ODE steps             N         300          Batch size          B        32
+                 Optimizer              –       AdamW         LR (peak)           –      2×10−4
+                 Weight decay           –      1×10−4         Warmup steps        –        5k
+
+
+
+
+B     A LGORITHMS AND L IGHTWEIGHT D IAGNOSTICS
+B.1   T RAINING : G AP - ONLY F LOW M ATCHING
+
+This subsection provides a concrete training pseudocode for the gap-only flow matching objective
+described in Sec. 3. Algorithm B1 highlights (i) how we construct the structured endpoint x̃ from
+the partially observed input and auxiliary conditioning channels, and (ii) how the supervision is
+restricted to missing coordinates only (the index set Ω, optionally subsampled as Ωb ), so that model
+capacity is focused on imputing unknown values while known entries are handled by the inference-
+time data-consistency mechanism.
+
+B.2   I NFERENCE : H EUN + DATA C ONSISTENCY (DC)
+
+Algorithms B1–B2 match the main text (Sec. 3) and the identities in Appendix A.
+
+B.3   L IGHTWEIGHT DIAGNOSTIC FIGURES
+
+This subsection collects small, dataset-agnostic diagnostics that help interpret the proposed solver
+and the time-gated multi-scale parameterization. Figure B1 visualizes how the per-step DC pro-
+
+
+                                                         15
+Published as a conference paper at ICLR 2026
+
+
+
+
+Algorithm B1 Training loop (gap-only flow matching)
+Require: dataset {(x, M )}; window length T ; channels D;
+         context window w; steps per epoch S; optimizer (AdamW)
+ 1: for epoch = 1, 2, . . . do
+ 2:     for step = 1, . . . , S do
+ 3:         Sample a mini-batch {(x, M )}B b=1
+ 4:         Build structured endpoint x̃ = [x ⊙ M, m, x L , x R ]
+ 5:         Sample t ∼ Uniform[0, 1] (per-sample or per-batch)
+ 6:         Sample z0 ∼ N (0, I); set z1 ← x̃; compute zt ← (1 − t)z0 + tz1
+ 7:         Forward backbone h ← fϕ (zt , t, x̃)P
+ 8:         Multi-scale heads and gate: vθ ← s∈S αs (t) ϕ(Ups (Heads (Downs (h))))
+ 9:         Oracle velocity v ⋆ ← z1 − z0
+10:         Define missing index set Ω = {(i, d) : Mi,d = 0, d ∈ D}; optionally subsample
+    Ωb ⊂ Ω
+                                      1     X                          2
+11:         Gap-only loss: LFM ←                  [vθ ]i,d − [v ⋆ ]i,d 2
+                                    |Ωb |
+                                          (i,d)∈Ωb
+12:        Optional regularization (small weights): add equation 5–equation 7 to loss
+13:        Backprop and optimizer step on θ, ϕ
+14:    end for
+15: end for
+
+
+Algorithm B2 Deterministic inference (Heun + DC)
+Require: (x, M ), structured x̃, steps N , time warp teff (t), initial z0 ∼ N (0, I)
+ 1: Set z ← z0 ; define z1 ← x̃; define known-index set K = {(i, d) : Mi,d = 1} ∪ C
+ 2: for n = 0, . . . , N −1 do
+               n
+ 3:     tn ← N   , ∆t ← N1 , τ ← teff (tn )
+ 4:     k1 ← vθ (z, tn ; x̃)
+ 5:     ẑ ← z + ∆t k1
+ 6:     k2 ← vθ (ẑ, tn +∆t; x̃)
+ 7:     z ode ← z + ∆t  2 (k1 + k2 )                                        ▷ Heun (explicit trapezoid)
+ 8:     Data consistency (bridge on K):
+ 9:       z[K] ← (1 −teff (tn+1 )) z0 [K] + teff (tn+1 ) z1 [K]; z[K] ← z ode [K]
+10: end for
+11: return z
+
+
+
+jection mitigates boundary drift under ODE integration; Figure B2 illustrates a representative gate
+schedule α(t) that shifts from coarse to fine scales over time; and Figure B3 shows how per-scale
+proposals are combined by the gate under early- versus late-phase weights.
+
+
+                                                                                   Ground truth
+             40                                                                    Euler (no DC)
+                                                                                   Heun + DC
+
+     value   20
+
+
+             0
+
+
+                  0   20   40     60      80         100   120    140     160
+                                       timestep
+
+
+Figure B1: Heun+DC on a toy gap. 1D signal with a central gap: Euler (no DC) drifts at bound-
+aries; Heun+DC stays on the linear bridge on known indices and reduces ringing inside the gap.
+Synthetic data; no training required.
+
+
+
+                                                  16
+Published as a conference paper at ICLR 2026
+
+
+
+
+                          1.00
+                                                                                                                                              Coarse (s=1)
+                                                                             τ1 ≈0.29                                    τ2 ≈0.61
+                                                                                                                                              Mid (s=2)
+                                                                                                                                              Fine (s=4)
+
+                          0.75
+
+
+
+
+      Gate weight αs(t)
+                          0.50
+
+
+
+
+                          0.25
+
+
+
+                                                                                                                           αs(t) = softmaxs(ℓs(t)), ∑αs(t) = 1
+                                                                                                                                                            s
+                          0.00
+                             0.00                               0.25                                0.50                              0.75                             1.00
+                                                                                  Time along ODE t
+
+Figure B2: Time gate schedule. Softmax gate α(t) for three scales (s ∈ {1, 2, 4}): higher coarse-
+scale weight early, higher fine-scale weight late. This conveys the intended coarse-to-fine evolution
+independent of any dataset.
+
+
+                                        Coarse                                Mid                                       Fine                                Gated
+                          2
+
+                          1
+
+          Value
+                          0
+
+                    −1
+
+                    −2
+                                                                                      Early α=[0.85,0.13,0.02]
+
+                          2
+
+                          1
+
+          Value
+                          0
+
+                    −1
+
+                    −2
+                          0.00   0.25    0.50    0.75   1.00   0.00   0.25     0.50     0.75     1.00   0.00     0.25   0.50   0.75    1.00   0.00   0.25       0.50   0.75   1.00
+                                 Time (normalized)                    Time (normalized)                          Time (normalized)                   Time (normalized)
+                                                                                      Late α=[0.10,0.25,0.65]
+
+
+
+
+Figure B3: Multi-scale contributions and gated sum. Columns show Coarse/Mid/Fine proposals
+and the Gated sum; top row uses Early gate α = [0.85, 0.13, 0.02], bottom row uses Late gate
+α = [0.10, 0.25, 0.65]. Early emphasizes low-frequency trend, while Late restores fine details on
+the same trend. (All panels share axis limits; GT in orange, proposals in black dashed, gated sum in
+blue.)
+
+
+C      DATA AND M ASKING P ROTOCOL
+
+C.1           P REPROCESSING AND I NDEX S ETS
+
+Let x ∈ RT ×D be the multivariate series and M ∈ {0, 1}T ×D the observation mask. Per-channel
+standardization uses train-split statistics (µd , σd ):
+                                                                      xt,d − µd
+                                                        xstd
+                                                         t,d =                  ,                   x̂t,d = σd x̂std
+                                                                                                                 t,d + µd ,
+                                                                          σd
+
+                                                                                               17
+Published as a conference paper at ICLR 2026
+
+
+
+
+and all metrics are computed after the inverse transform. We denote data-channel indices by D =
+{1, . . . , D} and the missing index set by
+                                 Ω = { (t, d) : Mt,d = 0, d ∈ D }.
+
+C.2   S TRUCTURED E NDPOINT AND V ISIBILITY
+
+Define the per-time visibility flag mt = 1{∃d ∈ D : Mt,d = 1}. The structured endpoint concate-
+nates observed values and three conditioning channels:
+                           x̃ = x ⊙ M, m, x L , x R ∈ RT ×(D+3) .
+                                                      
+
+The left/right context channels are finite-window moving averages with window w (default w=10):
+                                                                     1     X
+             IL (t) = { s : 1 ≤ s ≤ t − 1, t − s ≤ w }, x L [t] =              x[s],
+                                                                  |IL (t)|
+                                                                                  s∈IL (t)
+
+                                                                           1     X
+           IR (t) = { s : t + 1 ≤ s ≤ T, s − t ≤ w },       x R [t] =              x[s].
+                                                                        |IR (t)|
+                                                                                  s∈IR (t)
+These three conditioning channels are always treated as known during training and inference (i.e.,
+they belong to the known-index set together with observed data).
+
+C.3   M ASKING R EGIMES
+
+We evaluate two complementary protocols.
+
+Random-missing (RM).       For a ratio p ∈ {0.1, 0.3, 0.5, 0.7},
+                           Mt,d ∼ Bernoulli(1 − p)        i.i.d. over (t, d),
+and results are averaged over the four ratios and multiple seeds. All supervision and metrics use
+only Ω.
+                                                             
+Central-gap (CG). For a given gap length L, let g = (T − L)/2 + 1. Define a single contiguous
+block
+             
+               0, g ≤ t ≤ g + L − 1,
+      Mt,d =                               ΩCG = {(t, d) : g ≤ t ≤ g + L − 1, d ∈ D}.
+               1, otherwise,
+We sweep L while keeping the global observation ratio fixed, and compute metrics on ΩCG .
+
+C.4   V ISIBILITY- MASKED ATTENTION (I MPLEMENTATION D ETAIL )
+
+Queries at time τ attend only to visible timestamps t with mt =1. With query/key matrices Q, K
+and an additive bias                        
+                                              0,     mt = 1,
+                                    Bτ,t =
+                                              −∞, mt = 0,
+the attention weights are
+                                                   QK ⊤
+                                                            
+                                 α = softmax       √     +B .
+                                                     dk
+Conditioning channels propagate through the backbone/heads like data channels but are excluded
+from supervision and clamped by data consistency at inference.
+
+C.5   M ETRICS ( ON M ISSING I NDICES O NLY )
+
+After inverse standardization,
+                       1 X                     2                   1 X
+           MSE =                   x̂t,d − xt,d ,        MAE =                    x̂t,d − xt,d .
+                      |Ω|                                          |Ω|
+                         (t,d)∈Ω                                        (t,d)∈Ω
+
+Unless otherwise stated, we report deterministic imputations and average over RM ratios p ∈
+{0.1, 0.3, 0.5, 0.7} and multiple seeds.
+
+
+                                                    18
+Published as a conference paper at ICLR 2026
+
+
+
+
+C.6                   I NFERENCE N OTE (C ONSISTENCY OF C ONDITIONING )
+
+During deterministic integration (Heun + DC), the known-index set
+                                 K = {(t, d) : Mt,d = 1} ∪ C                     with           C = {channels m, x L , x R }
+is overwritten at each step by the linear bridge (1 − t)z0 [K] + t z1 [K], ensuring exact measurement
+preservation on K and preventing boundary drift.
+
+D                 M INIMAL Q UALITATIVE E XAMPLES
+This appendix focuses solely on a single qualitative setting: a single long central gap. We intention-
+ally drop random-missing and all extended tables/ablations here; for quantitative metrics, see the
+main text.
+            2.0                                                                        3                                                         Target
+                  WEIGHTED ILI                                                              UNWEIGHTED ILI                                       Observed
+            1.5
+                                                                                       2                                                         TG-MSFM
+            1.0                                                                                                                                  Impute band
+
+            0.5                                                                        1
+
+Value       0.0
+                                                                                       0
+        −0.5
+
+        −1.0                                                                          −1
+
+        −1.5
+
+             2    AGE 0-4                                                                   AGE 5-24
+                                                                                       2
+             1
+                                                                                       1
+             0
+    Value                                                                              0
+            −1
+                                                                                      −1
+            −2
+                                                                                      −2
+            −3
+
+             3    ILITOTAL                                                                  NUM. OF PROVIDERS
+                                                                                      1.0
+
+             2
+                                                                                      0.5
+
+             1
+    Value
+                                                                                      0.0
+
+             0
+                                                                                  −0.5
+
+            −1
+                                                                                  −1.0
+
+            −2
+                  0     4    8    12   16   20    24    28   32   36   40   44              0    4     8   12   16   20    24    28   32   36   40    44
+                                              Row index                                                                Row index
+
+
+
+
+Figure D1: Long-gap interpolation (single example). A contiguous central gap of length L is
+shaded (grey). We plot GT (orange), our imputed centerline (red crosses), and the uncertainty band
+(green, shown only in the gap). The trajectory respects boundary measurements via DC and avoids
+ringing inside the gap.
+
+
+E                 H YPERPARAMETER ROBUSTNESS AND W HY W E F IX T HEM
+Motivation. In the main text we adopt a single set of hyperparameters across datasets. Here we
+justify why this is acceptable and how robust the method is to reasonable variations under the long-
+gap setting used in Appendix D.
+
+E.1                   PARAMETER SENSITIVITY ANALYSIS
+
+Our design attenuates hyperparameter sensitivity through four ingredients:
+                  1. DC projection clamps measurements. During inference, known indices are overwritten
+                     by the linear bridge (App. A.3, Eq. equation 11). Errors on observed coordinates are iden-
+                     tically zero and do not accumulate even if the integrator step size or capacity is suboptimal.
+                  2. Bounded, convex, multi-scale velocity. The time-gated head (App. A.2, Eq. equation 8)
+                     forms a convex combination of bounded proposals; this curbs runaway dynamics and makes
+                     stability less dependent on precise head weights or the exact gate schedule.
+
+
+                                                                                 19
+Published as a conference paper at ICLR 2026
+
+
+
+
+      3. Second-order integration with non-expansive projection. Heun has global error O(∆t2 )
+         and the DC step is 1-Lipschitz (App. A.3); increasing ODE steps shows diminishing re-
+         turns, and small step-size changes rarely cause qualitative shifts.
+      4. Scale normalization and gap-only supervision. Per-channel standardization and evalu-
+         ating the loss only on missing entries (App. A.1) reduce gradient scale variability across
+         datasets and masks, so optimizer settings transfer.
+
+E.2   S ENSITIVITY PROTOCOL
+
+We vary one hyperparameter at a time around the defaults in App. A.6, with all others fixed. Each
+setting uses the same window length T =48, a central long gap with ratio L/T =0.35, and 3 random
+seeds. Metrics are computed only on missing indices after inverse standardization, consistent with
+the main text and Appendix D.
+
+E.3   Q UANTITATIVE SUMMARY ON I LLNESS
+
+Table E1 reports RMSE/MAE for representative sweeps. Differences within reasonable ranges are
+small (≲1–2%), confirming robustness and supporting the use of a single fixed configuration.
+
+Table E1: Long-gap sensitivity on Illness. Window T =48, gap ratio L/T =0.35, 3 seeds. Metrics
+are computed only on missing indices after inverse standardization. Default is marked with ⋆. Dif-
+ferences are small, showing robustness.
+
+                Group      Setting          Value       RMSE↓          MAE↓       ∆RMSE
+                Solver     Steps N           150      0.334±0.006   0.251±0.005   +5.0%
+                                            300⋆      0.318±0.004   0.236±0.003     –
+                                             200      0.321±0.004   0.238±0.004   +0.9%
+                                             500      0.317±0.004   0.236±0.003   −0.3%
+                Scale      Time-warp k       1.0      0.321±0.005   0.237±0.004   +1.0%
+                                            1.5⋆      0.318±0.004   0.236±0.003     –
+                                             2.0      0.320±0.004   0.237±0.003   +0.6%
+                           Scales S        {2,4}      0.329±0.006   0.245±0.005   +3.5%
+                                          {1,2,4}⋆    0.318±0.004   0.236±0.003     –
+                                          {1,2,4,8}   0.317±0.004   0.236±0.003   −0.3%
+                Capacity   Layers L          4        0.323±0.005   0.239±0.004   +1.6%
+                                            6⋆        0.318±0.004   0.236±0.003     –
+                                             8        0.319±0.004   0.237±0.003   +0.3%
+                           Head dim dk       48       0.321±0.004   0.238±0.004   +0.9%
+                                            64⋆       0.318±0.004   0.236±0.003     –
+                                             96       0.319±0.004   0.237±0.003   +0.3%
+                           Heads H            4       0.320±0.004   0.237±0.003   +0.6%
+                                            8⋆        0.318±0.004   0.236±0.003     –
+                Optim.     Peak LR        1×10−4      0.321±0.005   0.238±0.004   +0.9%
+                                          2×10−4 ⋆    0.318±0.004   0.236±0.003     –
+                                          5×10−4      0.322±0.006   0.240±0.005   +1.3%
+                           Warmup            3k       0.319±0.004   0.237±0.003   +0.3%
+                                            5k⋆       0.318±0.004   0.236±0.003     –
+                                            10k       0.319±0.004   0.237±0.003   +0.3%
+                           Batch B           16       0.319±0.004   0.237±0.003   +0.3%
+                                            32⋆       0.318±0.004   0.236±0.003     –
+                                             64       0.319±0.004   0.237±0.003   +0.3%
+                           Weight decay   1×10−5      0.319±0.004   0.237±0.003   +0.3%
+                                          1×10−4 ⋆    0.318±0.004   0.236±0.003     –
+                                          5×10−4      0.321±0.005   0.239±0.004   +0.9%
+
+
+
+E.4   R ECOMMENDED DEFAULTS AND SAFE RANGES
+
+Table E2 summarizes the recommended defaults and safe ranges; within these bands, we observe
+marginal metric changes and visually indistinguishable long-gap curves.
+
+
+
+
+                                                      20
+Published as a conference paper at ICLR 2026
+
+
+
+
+                Table E2: Recommended defaults and safe ranges (long-gap).
+
+                             Hyperparameter     Default         Safe range
+                             Layers L              6                 4–8
+                             Heads H               8                 4–8
+                             Head dim dk          64                48–96
+                             Scales S           {1,2,4}     {1,2,4} or {1,2,4,8}
+                             Time warp k          1.5              1.0–2.0
+                             Anti-alias taps        5                3–7
+                             ODE steps N          300             200–500
+                             Batch size B         32                16–64
+                             Peak LR           2×10−4         (1−5)×10−4
+                             Weight decay      1×10−4        10 –5×10−4
+                                                                −5
+
+                             Warmup steps          5k              3k–10k
+
+
+           Table E3: MSE on ETTh1 and Electricity, under the same setting as Table 1.
+
+                         Method            ETTh1 (MSE)         Electricity (MSE)
+                         TG-MSFM            0.123 ± 0.001        0.112 ± 0.003
+                         CSDI              0.154 ± 0.0301        0.568 ± 0.028
+
+
+E.5   S EED - WISE VARIABILITY ON ETT H 1 AND E LECTRICITY
+
+We additionally evaluate the robustness to random seeds. We train TG-MSFM and CSDI with
+K = 5 different global random seeds and report the mean and standard deviation of the test MSE in
+Table E3.
+
+
+
+
+                                                    21
+

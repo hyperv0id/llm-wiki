@@ -1,0 +1,858 @@
+                                                          Incident-Guided Spatiotemporal Traffic Forecasting
+                                                             Lixiang Fan∗                                       Bohao Li∗                                      Tao Zou
+                                                   lixiangfan@buaa.edu.cn                                     libh@buaa.edu.cn                         zoutao@buaa.edu.cn
+                                            the State Key Laboratory of Complex                     the State Key Laboratory of Complex        the State Key Laboratory of Complex
+                                             and Critical Software Environment,                      and Critical Software Environment,         and Critical Software Environment,
+                                                      Beihang University                                     Beihang University                         Beihang University
+                                                        Beijing, China                                          Beijing, China                             Beijing, China
+
+                                                                                       Junchen Ye†                                    Bowen Du
+                                                                                junchenye@buaa.edu.cn                          dubowen@buaa.edu.cn
+                                                                          School of Transportation Science and          School of Transportation Science and
+
+
+
+
+arXiv:2602.02528v2 [cs.LG] 7 Apr 2026
+                                                                            Engineering, Beihang University               Engineering, Beihang University
+                                                                                     Beijing, China                                Beijing, China
+
+                                        Abstract                                                                         1   Introduction
+                                        Recent years have witnessed the rapid development of deep-learning-              In contemporary intelligent transportation systems (ITS), the ac-
+                                        based, graph-neural-network-based forecasting methods for mod-                   curate perception and prediction of urban traffic networks form a
+                                        ern intelligent transportation systems. However, most existing work              critical foundation for elevating intelligent city management to a
+                                        focuses exclusively on capturing spatio-temporal dependencies                    new level [17, 42]. By leveraging large-scale historical data, traf-
+                                        from historical traffic data, while overlooking the fact that suddenly           fic forecasting endeavors to uncover the underlying evolutionary
+                                        occurring transportation incidents, such as traffic accidents and                dynamics of traffic flow, thereby enabling reliable predictions of
+                                        adverse weather, serve as external disturbances that can substan-                future network states [5]. Such capability is indispensable for facili-
+                                        tially alter temporal patterns. We argue that this issue has become              tating proactive traffic control, ensuring rapid emergency response,
+                                        a major obstacle to modeling the dynamics of traffic systems and                 and enhancing the overall efficiency and resilience of urban road
+                                        improving prediction accuracy, but the unpredictability of incidents             networks [44, 45].
+                                        makes it difficult to observe patterns from historical sequences. To                In recent years, the dominant paradigm in this field has shifted
+                                        address these challenges, this paper proposes a novel framework                  towards data-driven approaches, particularly deep learning models
+                                        named the Incident-Guided Spatiotemporal Graph Neural Network                    designed to capture spatio-temporal dynamics. These models often
+                                        (IGSTGNN). IGSTGNN explicitly models the incident’s impact                       abstract the traffic network as a graph structure, enabling the cap-
+                                        through two core components: an Incident-Context Spatial Fusion                  ture of complex spatial dependencies through graph-based neural
+                                        (ICSF) module to capture the initial heterogeneous spatial influence,            network architectures [12, 31, 41]. For the temporal dimension, early
+                                        and a Temporal Incident Impact Decay (TIID) module to model                      models primarily combined Recurrent Neural Networks (RNNs) or
+                                        the subsequent dynamic dissipation. To facilitate research on the                Convolutional Neural Networks (CNNs) to model sequential dy-
+                                        spatio-temporal impact of incidents on traffic flow, a large-scale               namics [4, 6, 20, 30]. Furthermore, to capture more dynamic and
+                                        dataset is constructed and released, featuring incident records that             long-range spatio-temporal correlations, many advanced models
+                                        are time-aligned with traffic time series. On this new benchmark,                have incorporated attention mechanisms [33, 38]. These models ex-
+                                        the proposed IGSTGNN framework is demonstrated to achieve                        cel at capturing the intrinsic recurrent patterns in traffic flow, such
+                                        state-of-the-art performance. Furthermore, the generalizability of               as the morning and evening peaks driven by commuting regulari-
+                                        the ICSF and TIID modules is validated by integrating them into                  ties, and have achieved state-of-the-art performance on numerous
+                                        various existing models.                                                         public benchmarks.
+                                                                                                                            However, real-world traffic flow is far more complex than just
+                                        CCS Concepts                                                                     regular patterns, as it is constantly affected by various external
+                                                                                                                         disturbances such as traffic accidents, road maintenance, or adverse
+                                        • Computing methodologies → Artificial intelligence; • In-
+                                                                                                                         weather [5, 9, 28]. These external disturbances are inherently un-
+                                        formation systems → Data mining.
+                                                                                                                         predictable. In historical traffic datasets, periods of regular flow
+                                                                                                                         are implicitly mixed with periods affected by these disturbances,
+                                        Keywords                                                                         often without explicit labels to differentiate them. When a model is
+                                        Traffic prediction, Incidents, Spatio-temporal data mining                       trained solely on this mixed data, its optimization process forces it
+                                                                                                                         to learn a compromised function that represents an average of both
+                                                                                                                         normal and abnormal patterns, smoothing over the sharp dynamics
+                                        ∗ Equally contributed to this work.
+                                        † Corresponding Author.
+                                                                                                                         caused by incidents [39]. This ultimately leads to significant perfor-
+                                                                                                                         mance degradation when the model encounters an acute incident.
+                                                                                                                         As illustrated in Figure 1, a model trained on normal scenarios
+                                                                                                                         learns the smooth, daily traffic flow pattern for a node 𝑛 1 (as shown
+                                        This paper has been accepted for publication at KDD 2026.
+                                                                                                                    1
+                                                                                                   Lixiang Fan, Bohao Li, Tao Zou, Junchen Ye, and Bowen Du
+
+
+in (a)). However, when an unforeseen collision occurs at a nearby              spatio-temporal modeling backbone by introducing two core mod-
+intersection (as shown in (b)), the model’s forecast can only follow           ules to solve the problem of traffic forecasting under the influence of
+this learned historical average. This renders it incapable of captur-          disruptions caused by non-recurrent incidents: an Incident-Context
+ing the sharp, real-world drop in traffic flow, leading to a massive           Spatial Fusion (ICSF) Module and a Temporal Incident Impact De-
+prediction error. Among these various disturbances, non-recurrent              cay (TIID) Module. First, the model encodes the various inputs,
+incidents are a primary and particularly challenging subclass, and             including: the traffic time series, the contextual features of inci-
+thus form the focus of this paper.                                             dents, and the static meta-features of the sensors. Next, to achieve
+                                                                               a fine-grained spatial fusion of the disruption, the ICSF module
+                                                                               employs an attention mechanism that dynamically evaluates the
+                                                                               relationships between the incident, the regional characteristics of
+                                 �1   �1                                       its location, and the real-time traffic state, generating a unique,
+
+
+                                                 Traffic Flow
+                     �2
+                           �3
+                                                                               incident-aware initial state representation for each network node.
+             �2�2                                                              Subsequently, a spatio-temporal modeling module processes this
+                               ��
+                                33                                             incident-aware representation to simulate its propagation through
+                                            ��
+                                       ��                                      the network. Finally, to model the dynamic temporal evolution of
+              (a)
+                                                                               the incident, the TIID module explicitly models the physical process
+               Collision
+                                                                               of the incident’s diminishing impact over time and superimposes
+                                      �1
+                               �1�1
+
+
+
+
+                                                 Traffic Flow
+                 �2�2
+                                                                               it onto the base traffic evolution trend, thereby generating more
+                          � �3
+             ��
+              22
+                           3                                                   accurate and reliable long-term forecasts. The main contributions
+                               ��
+                                                                               of this paper are three-fold:
+                                33
+                                            ��
+                                       ��
+                                                                                    • A novel incident-guided spatio-temporal forecasting frame-
+               (b)
+                                                                                      work, IGSTGNN, is proposed. Instead of solely learning
+Figure 1: Illustration of a conventional model’s failure under                        from historical traffic patterns, this framework is designed
+incident conditions. (a) Depicts the road network under a                             to explicitly model the distinct spatio-temporal dynamics
+normal scenario, along with the typical daily traffic flow at                         induced by external incidents.
+node 𝑛 1 . (b) Depicts the same network during an incident                          • Two core components, ICSF and TIID, are proposed to model
+scenario with a collision at an intersection. The chart on the                        the incident’s impact from both spatial and temporal di-
+right focuses on the post-incident traffic flow at node 𝑛 1 : the                     mensions. The ICSF module is responsible for capturing
+ground truth (black solid line) drops sharply, while the tra-                         the initial, non-uniform spatial influence, while the TIID
+ditional model’s forecast (dark red dashed line) completely                           module models the subsequent dynamic dissipation of this
+misses this change. The pink vertical dashed line indicates                           impact over time.
+the incident’s start time, the pink vertical block highlights                       • A comprehensive, real-world dataset for incident-guided
+the two-hour impact duration, and the shaded red area quan-                           forecasting is constructed and released to the public. On this
+tifies the significant prediction error.                                              benchmark, the proposed IGSTGNN framework is shown
+                                                                                      to achieve state-of-the-art performance. Moreover, the gen-
+                                                                                      eralizability and effectiveness of the ICSF and TIID modules
+   To effectively integrate information from such incidents and
+                                                                                      are further demonstrated by the improvement of integrat-
+model their impact within traffic forecasting, three major chal-
+                                                                                      ing them into various existing models.
+lenges must be addressed. (1) Non-uniform Incident Impact
+on Spatial Domain. Incidents could occur at any location in the
+road network. Even if two incidents occur between the same pair                2   Preliminaries
+of traffic sensors, the sensors may still perceive different impacts           In this section, we formally define the fundamental data structures
+due to the varying distances between the accident points and the               and formulate the task of incident-aware traffic forecasting.
+sensors [32, 40]. (2) Dynamic Temporal Evolution of Impact.                       Definition 1. Traffic Network and Spatio-Temporal Time
+The influence of an incident is not a singular, static impulse but a           Series. The road network is represented as a weighted undirected
+dynamic process that evolves over time [3]. Failing to model this              graph G = (V, E), where V = {𝑣 1, . . . , 𝑣 𝑁 } is the set of 𝑁 traffic
+temporal decay is a primary cause of severe long-term prediction               sensors and E is the set of edges representing road connections.
+errors. (3) Diversity and Complexity of Incident Information.                  The spatial relationships between sensor nodes are described by
+The information associated with traffic incidents is characterized             the weighted adjacency matrix 𝑨 ∈ R𝑁 ×𝑁 . The dynamic traffic
+by both high diversity and complexity. Incidents are diverse in                conditions on this network are represented by a feature tensor
+their nature (e.g., a multi-vehicle collision versus a stalled car), and       𝑿 ∈ R𝑇 ×𝑁 ×𝐶 , where a slice 𝒙𝑡 ∈ R𝑁 ×𝐶 captures the state of all 𝑁
+each type induces a unique impact on traffic flow. Compounding                 sensors at time step 𝑡.
+this, the data describing any single incident is itself complex, often            Definition 2. Contextual Features. For incident-aware fore-
+presented in multi-modal and unstructured formats.                             casting, we incorporate two heterogeneous sources of contextual
+   To address the aforementioned challenges, we propose a novel                information: static sensor attributes and dynamic incident features.
+framework named the Incident-Guided Spatiotemporal Graph Neu-                  For each sensor 𝑣𝑖 ∈ V, its features are divided into two parts:
+ral Network (IGSTGNN). Our framework builds upon a traditional                 semantic attributes 𝒔𝑖,𝑓 that directly describe the road segment for
+                                                                           2
+Incident-Guided Spatiotemporal Traffic Forecasting
+
+
+feature encoding (e.g., road type, lane width) and spatial attributes                  non-recurrent incidents. As illustrated in Figure 2, the architecture
+𝒔𝑖,𝑠 that are used to determine spatial relationships and construct                    follows a three-stage pipeline: (1) an Incident-Context Spatial Fu-
+the network topology (e.g., latitude, longitude, Fwy, Abs PM). The                     sion (ICSF) Module to inject heterogeneous contextual information
+raw features for all sensors are consolidated in a matrix 𝑺 raw . For                  into the traffic representation; (2) a spatio-temporal (ST) model-
+each dynamic incident 𝑒𝑘 , its features are subdivided into three                      ing module to capture the propagation and evolution of incident
+parts: (1) intrinsic attributes 𝒆𝑘,i that describe the event itself (e.g.,             shocks within the network; and (3) a Temporal Incident Impact
+incident type and description); (2) auxiliary contextual attributes                    Decay (TIID) Module to model the long-term decaying effect of the
+𝒆𝑘,c (e.g., the incident’s relative position in the input sequence and                 incident’s impact and generate the final forecast.
+holiday status); and (3) spatial attributes 𝒆𝑘,s used for spatial anchor-
+ing (e.g., latitude, longitude, Fwy, and Abs PM). The raw features for                 3.1    Feature Encoder
+all incidents, encompassing these three categories, are consolidated                   The semantic attributes of the sensors (𝒔𝑖,𝑓 ) provide rich contextual
+in the matrix 𝑬 raw .                                                                  information about the road network, which is highly correlated with
+    Definition 3. Incident-Sensor Spatial Relationship Tensor.                         incident occurrence and impact [14]. Furthermore, an incident’s
+The spatial relationship between incidents and sensors is captured                     intrinsic (𝒆𝑘,𝑖 ) and contextual (𝒆𝑘,𝑐 ) attributes are indispensable for
+in a pre-defined tensor 𝑫 ∈ R𝑀 ×𝑁 ×3 . To comprehensively rep-                         the model to perceive the specific nature of each disruption.
+resent this relationship, we model it from three complementary                            Let 𝑺 𝑓 and 𝑬𝑖𝑐 denote the matrices consolidating these specific
+perspectives. First, we consider two distinct distance metrics: road                   non-spatial features for all sensors and incidents, respectively. We
+network distance is used to capture the primary, linear propa-                         design dedicated encoding functions, 𝜙𝑆 and 𝜙 𝐼 , to transform these
+gation of impact along direct road connections, while Euclidean                        feature matrices into dense vector representations:
+distance models the secondary, "spillover" effect on geographically
+                                                                                                             𝑺 = 𝜙𝑆 (𝑺 𝑓 ),   𝑰 = 𝜙 𝐼 (𝑬𝑖𝑐 ),                (2)
+proximate areas (e.g., adjacent surface streets). Second, because an
+incident’s impact is highly asymmetric and direction-dependent,                        where 𝑺 ∈ R𝑁 ×𝑑𝑠 and 𝑰 ∈ R𝑀 ×𝑑𝑒 are the resulting encoded rep-
+the upstream/downstream relationship is included as a criti-                           resentations for the sensors and incidents, respectively. Concur-
+cal feature to differentiate the severe effects on upstream traffic                    rently, the raw traffic time series 𝑿 is also projected into a high-
+from the often negligible effects on downstream traffic. For each                      dimensional hidden space via a linear layer to obtain its initial
+incident-sensor pair (𝑒𝑘 , 𝑣 𝑗 ), a corresponding 3-dimensional vector                 hidden state representation 𝑯 ∈ R𝑇ℎ ×𝑁 ×𝑑ℎ .
+𝑫𝑘 𝑗,: is constructed. Its first two components are proximity scores
+derived by applying a Gaussian kernel to the Euclidean and road                        3.2    Incident-Context Spatial Fusion
+network distances, respectively, while the third component is a bi-                    An incident’s impact is not uniform across the network since it
+nary indicator of their relative position (1 if the incident’s Absolute                is significantly dependent on factors like the distance from the
+Postmile is greater, 0 otherwise). The tensor 𝑫 thus encapsulates the                  event and the characteristics of the affected area. To account for
+multi-faceted and direction-dependent spatial relationship between                     this spatially heterogeneous impact, the module quantifies the in-
+incidents and sensors.                                                                 fluence of each incident on every sensor, thereby creating a traffic
+    Definition 4. Problem Statement. The task is formulated based                      representation that is contextually aware of the event.
+on a key assumption: the impact of incidents that occurred long                           As depicted in Figure 2(b), the ICSF module is designed to capture
+ago is already implicitly captured within the recent historical traffic                the initial, non-uniform spatial impact of an incident. By fusing
+data. However, an incident that occurs at the most recent time                         the encoded incident features (𝑰 ∈ R𝑀 ×𝑑𝑒 ) and sensor attributes
+step, 𝑡, presents a unique challenge, as its full impact has not yet                   (𝑺 ∈ R𝑁 ×𝑑𝑠 ) with the most recent traffic state (𝑯𝑡 ∈ R𝑁 ×𝑑ℎ ), guided
+propagated through the network and is not reflected in the historical                  by the pre-defined spatial relationship tensor (𝑫 ∈ R𝑀 ×𝑁 ×3 ), the
+sequence. Therefore, our task specifically focuses on predicting                       module produces an updated hidden state representation, 𝑯𝑡′ , which
+future traffic states by explicitly modeling the impact of these newly                 is now conditioned on the incident’s context.
+occurring incidents. Formally, let 𝑿 = (𝒙𝑡 −𝑇ℎ +1, . . . , 𝒙𝑡 ) denote the                Attention Component Projection. The core of the fusion
+historical traffic states and 𝒀ˆ = (𝒚ˆ𝑡 +1, . . . , 𝒚ˆ𝑡 +𝑇𝑝 ) denote the target        process is a scaled dot-product attention mechanism. To facilitate
+prediction sequence. Given an input instance comprising the set                        this, we linearly project the traffic hidden states 𝑯𝑡 and the encoded
+{𝑿, 𝑺 raw, 𝑬 raw, 𝑫}, which includes the historical traffic states, static             incident representations 𝑰 into three distinct subspaces:
+sensor attributes, and information for new incidents occurring at
+                                                                                                       𝑸 = 𝑯𝑡 𝑾𝑄 ,      𝑲 = 𝑰 𝑾𝐾 ,     𝑽 = 𝑰 𝑾𝑉 ,            (3)
+time 𝑡, the objective is to predict the future traffic states 𝒀ˆ for
+the next 𝑇𝑝 time steps. This task can be formulated as learning a                      where 𝑾𝑄 ∈ R𝑑ℎ ×𝑑𝑘 , 𝑾𝐾 ∈ R𝑑𝑒 ×𝑑𝑘 , and 𝑾𝑉 ∈ R𝑑𝑒 ×𝑑 𝑣 are learn-
+mapping function 𝑓 :                                                                   able projection matrices. The resulting 𝑸 ∈ R𝑁 ×𝑑𝑘 represents the
+                                                                                       current state of each sensor, 𝑲 ∈ R𝑀 ×𝑑𝑘 represents the properties
+                       𝒀ˆ = 𝑓 (𝑿, 𝑺 raw, 𝑬 raw, 𝑫; G, Θ),                    (1)
+                                                                                       of the incidents for matching, and 𝑽 ∈ R𝑀 ×𝑑 𝑣 contains the rich
+where Θ represents the learnable parameters of the model.                              information to be aggregated from the incidents.
+                                                                                          Contextual Information Fusion via Attention. The central
+3    Methodology                                                                       goal of this process is to compute a final attention weight matrix
+Our proposed framework, named the Incident-Guided Spatiotem-                           𝜶 that reflects not only the interplay between traffic states and
+poral Graph Neural Network (IGSTGNN), is designed to accurately                        incident semantics but also incorporates prior knowledge from the
+forecast traffic conditions by explicitly modeling the influence of                    road network topology.
+                                                                                   3
+                                                                                                                                        Lixiang Fan, Bohao Li, Tao Zou, Junchen Ye, and Bowen Du
+
+
+                                                                                                                  {�, �, �}
+        {�, ���� , ���� , �}                                                                                                            ����
+                                                                                ��:�−�
+                                                                                                                                                                  TIID
+                                                                                                                                                                                Prediction
+                                                                                                                                  Attention
+                          �3           �12
+                                       �
+                                             �1     �1            Feature                   ICSF                 GCN      ⊖                           ⊖          Module
+                 �  �33        �   2                                            {�� , �,             �'                 ����
+                                                                  Encoder
+               �3                                                                          Module                                RNN-Encoder                                                 �
+                                                                                 �, �}
+                                                                                                                                                                                   Layer
+                                                2
+                                           2�
+                                       �               ��                                                                                ����
+                                                    ��                                                                                                       �����
+                                                              �                                                                                                   ⨁
+                                                       ��
+                                                          �                                                  S-T Dependency Modeling
+                                                                      Dynamic Graph
+                                                                         Learning
+                                                                                                                   (a)
+
+        Incident                                                                                                                             Impact Weight
+                           �                                      �                                                                      �
+        Features                                                                                                                                                 Decay Factor
+
+                                                  Linear
+                                                                  �                            ��:�−�
+         Hidden                                                                                                                � � Linear                            ��
+       State at �         ��                                      �         ⊙              ⊙                                                      O �0 �1 �2 ⋯   �
+
+                                                                            �       MLP                                                                                         Temporal
+                                                                                           ⨁            �'                        MLP                                ⊗          Incident
+                                                                            �                                                                                                    Impact
+     ICSF Module                                                                                                          TIID Module
+                                                                   (b)                                                                                  (c)
+
+Figure 2: The overall architecture of our proposed IGSTGNN framework. (a) illustrates the main pipeline of the model, while
+(b) and (c) provide detailed views of the ICSF and TIID modules, respectively.
+
+
+   First, we compute the initial semantic relevance score matrix via                                              generate the final attention scores:
+scaled dot-product attention:
+                                                                                                                                     𝜶 = softmax(𝑔𝛼 ( 𝜶˜ ∥ 𝑺 ∥ 𝑫)),                              (7)
+                                                           𝑲 𝑸𝑇
+                                                    𝑨sem = √ ,                                      (4)           where 𝜶 are the final context-aware attention weights, 𝑔𝛼 is a fusion
+                                                             𝑑𝑘
+                                                                                                                  function implemented as an MLP, and ∥ denotes the concatenation
+where 𝑨sem is the resulting score matrix, and each element (𝑨sem )𝑘 𝑗                                             operation (with inputs broadcasted to compatible shapes).
+quantifies the semantic affinity between the 𝑘-th incident and the                                                    Weighted Aggregation. The final attention weights 𝜶 are used
+hidden state of the 𝑗-th sensor.                                                                                  to perform a weighted sum over the incident value representations
+    However, 𝑨sem is based purely on feature space similarity and                                                 𝑽 , creating the incident context vector 𝑪 for all sensor nodes:
+does not account for topological constraints of the road network.
+An incident should not directly influence a distant node with which                                                                               𝑪 = 𝜶 ⊤ 𝑽,                                     (8)
+it has no topological connection. To enforce this strong prior, we de-                                            where 𝑪 ∈ R𝑁 ×𝑑 𝑣 condenses the most relevant incident information
+fine a masking function, Mask(·), based on the spatial relationship                                               for each sensor.
+tensor 𝑫. It operates on each element of 𝑨sem as follows:                                                            Residual Fusion. Finally, the computed incident context 𝑪 is
+                    (                                                                                             added to the traffic hidden state 𝑯𝑡 via a residual connection, and
+                      (𝑨sem )𝑘 𝑗 if (𝑒𝑘 , 𝑣 𝑗 ) are connected in 𝑫
+         ′
+       (𝑨sem )𝑘 𝑗 =                                                . (5)                                          the result is normalized to produce the updated representation 𝑯𝑡′ :
+                      −∞         otherwise
+                                                                                                                                        𝑯𝑡′ = LayerNorm(𝑯𝑡 + 𝑪),                                 (9)
+   Subsequently, the masked score matrix, 𝑨′sem , is normalized via
+the softmax function over the incident dimension for each sensor                                                  where 𝑯𝑡′ serves as the final, incident-aware hidden state for the
+node to obtain the preliminary attention weights:                                                                 subsequent spatio-temporal modeling blocks.
+
+                                        𝜶˜ = softmax(𝑨′sem ),                                       (6)           3.3     Spatio-Temporal Dependency Modeling
+where 𝜶˜ is the resulting preliminary, spatially-aware weights.                                                   After the ICSF module injects the initial impact of an incident at
+   While the preliminary weights, 𝜶˜ , incorporate topological in-                                                the final time step, the ST modeling module is tasked with simu-
+formation, they do not yet consider the unique characteristics of                                                 lating how this disruption propagates through the network over
+each sensor’s location. Therefore, the preliminary weights 𝜶˜ , the                                               space and time. To effectively model this complex process, our ST
+broadcasted sensor features 𝑺, and the spatial relationship tensor                                                module adopts a decoupling principle, aiming to separately cap-
+𝑫 are concatenated and processed by a fusion function 𝑔𝛼 and a                                                    ture two distinct traffic patterns: the external influence propagated
+final softmax layer (also applied over the incident dimension) to                                                 from neighboring nodes, and the node’s own inherent temporal
+                                                                                                             4
+Incident-Guided Spatiotemporal Traffic Forecasting
+
+
+evolution. The module processes the incident-infused sequence                     the incident’s decay effect, the module first computes the incident’s
+𝑯 ′ ∈ R𝑇ℎ ×𝑁 ×𝑑ℎ iteratively through stacked decoupling blocks.                   initial spatial impact at the moment of occurrence, time 𝑡, which
+   At the core of each decoupling block is a multi-graph convolu-                 we term the initial incident context 𝑪init .
+tion operation, designed to capture rich spatial dependencies from                   This computation aims to distill the potential impact of the inci-
+heterogeneous adjacency relationships. We leverage three distinct                 dent on each node. Accordingly, the incident Key representation
+adjacency matrices simultaneously: (1) The pre-defined static adja-               𝑲 is first expanded and spatially masked by the relationship ten-
+cency matrix 𝑨, which describes the fixed physical road network                   sor 𝑫 to produce a localized incident representation, 𝑲context . This
+structure; (2) An adaptive adjacency matrix 𝑨ada , constructed from               step ensures an incident only affects its spatially connected nodes.
+learnable node embeddings to capture latent static spatial depen-                 This localized representation is then concatenated with the sensor
+dencies as                                                                        features 𝑺 (dimensionally aligned via broadcasting) and the spatial
+                   𝑨ada = softmax(ReLU(𝑬𝑢 𝑬𝑑𝑇 )),               (10)              relationship tensor 𝑫 itself. Finally, this fused tensor is processed
+where 𝑬𝑢 , 𝑬𝑑 ∈ R𝑁 ×𝑑𝑒𝑚𝑏 denote the learnable node embedding                      by a function 𝑔𝑐 to generate the initial incident context:
+matrices; and (3) A dynamic adjacency matrix 𝑨dyn [30], generated                                     𝑪init = 𝑔𝑐 (𝑲context ∥ 𝑺 ∥ 𝑫),               (13)
+to capture transient spatial correlations that evolve over time:
+                                                                                  where 𝑔𝑐 is a fusion function implemented as an MLP and ∥ denotes
+                                             dyn           dyn
+                            © (𝑬 dyn𝑾𝑄 )(𝑬 dyn𝑾𝐾 ) ª
+                                                  𝑇
+                                                                                  the concatenation operation.
+             𝑨dyn = softmax ­         √︁            ®,                (11)           The TIID module employs a temporal decay factor 𝜔𝜏 , which is
+                                        𝑑 dyn
+                            «                       ¬                             modeled by a Gaussian function [13]. For each future prediction
+where 𝑬 dyn ∈ R𝑁 ×𝑑dyn represents the dynamic features (a con-                    step 𝜏 ∈ {1, . . . ,𝑇𝑝 }, the decay factor is calculated based on its
+catenation of current traffic states and temporal embeddings), and                temporal distance from the incident’s occurrence:
+  dyn    dyn
+𝑾𝑄 , 𝑾𝐾 ∈ R𝑑dyn ×𝑑dyn are learnable projection matrices specific                                                          𝜏2
+                                                                                                                             
+to this module.                                                                                               𝜔𝜏 = exp − 2 ,                       (14)
+                                                                                                                         2𝜎𝑡
+   In the 𝑙-th decoupling block, the input 𝑯 (𝑙 −1) is first processed
+by an External Influence Component using multi-graph convo-                       where 𝜎𝑡 is a hyperparameter that controls the temporal decay rate.
+                                                                    (𝑙 )          The decay factors for all time steps are combined into a vector 𝝎 ∈
+lution (𝑔𝑆 ) to capture propagated spatial influences, yielding 𝑯 ext    .
+                                                                                  R𝑇𝑝 . The initial incident context 𝑪init is then linearly transformed
+The inherent information flow of the nodes is then isolated via a
+                                                                                  and modulated by this decay vector via broadcast multiplication,
+residual connection:
+                                                                                  yielding the final Temporal Incident Impact tensor 𝑪temp :
+                              (𝑙 )                (𝑙 )
+                           𝑯 res   = 𝑯 (𝑙 −1) − 𝑯 ext  ,              (12)
+                                                                                                        𝑪temp = 𝝎 ⊗ (𝑪init𝑾𝑐 ),                    (15)
+         (𝑙 )
+where 𝑯 res   represents the residual component of the hidden state,
+                                                                                  where ⊗ denotes broadcasted multiplication.
+intended to capture each node’s inherent trend.
+                                                                                     Finally, the temporal incident impact tensor 𝑪temp is integrated
+   Next, an Inherent Trend Component employs a combination
+                                                                                  with the base forecast from the spatio-temporal backbone, 𝑯 pred ,
+of a Recurrent Neural Network (RNN) and self-attention to process
+                               (𝑙 )                                               to generate the final prediction tensor 𝒀ˆ :
+the residual representation 𝑯 res   and produce the refined trend
+              (𝑙 )
+component 𝑯 inh . To obtain the final output of the 𝑙-th block, 𝑯 (𝑙 ) ,                                𝒀ˆ = 𝑔out (𝑯 pred + 𝑪temp ),               (16)
+                                                                     (𝑙 )
+this refined trend is then subtracted from the original residual, 𝑯 res   ,       where 𝑔out is a multi-layer perceptron serving as the prediction
+in a manner analogous to the residual calculation in Equation (12).               head.
+This final output, 𝑯 (𝑙 ) , subsequently serves as the input for the
+(𝑙 + 1)-th layer.                                                                 4     Experiments
+   After 𝐿 iterations, we accumulate the forecast parts generated                 In this section, we experimentally validate the effectiveness of the
+by the two components from each layer to obtain the final Mod-                    proposed IGSTGNN framework. Following an introduction to the
+eled Hidden State, 𝑯 pred . This output is a high-level representation            experimental setup (datasets, baselines, and metrics), we benchmark
+over the prediction horizon that captures the incident-conditioned                IGSTGNN against state-of-the-art models. The generalizability and
+spatio-temporal dynamics and provides a robust foundation for                     design superiority of the core ICSF and TIID modules are then veri-
+the subsequent TIID module to refine predictions via explicit decay               fied, followed by a detailed ablation study to assess the contribution
+modeling.                                                                         of each component.
+3.4     Temporal Incident Impact Decay                                            4.1    Experimental Settings
+A key characteristic of traffic incidents is the dynamic nature of
+                                                                                  This subsection details our experimental setup, encompassing four
+their impact, which evolves over time and naturally dissipates as
+                                                                                  key aspects: the datasets, the baseline models, the implementation
+the network recovers. Conventional models often fail to capture
+                                                                                  details, and the metrics.
+this temporal evolution. Therefore, our TIID module is specifically
+introduced to model this decay process, simulating the dissipation                4.1.1 Datasets. Our experimental data are sourced from the large-
+of an incident’s influence throughout the forecast horizon.                       scale XTraffic [14] benchmark dataset, which contains comprehen-
+   As shown in Figure 2(c), the module receives the base forecast’s               sive traffic flow and incident records from California for the year
+hidden states 𝑯 pred ∈ R𝑇𝑝 ×𝑁 ×𝑑𝑜𝑢𝑡 from the ST module. To model                  2023. To focus on freeway mainline traffic dynamics, we exclusively
+                                                                              5
+                                                                                                      Lixiang Fan, Bohao Li, Tao Zou, Junchen Ye, and Bowen Du
+
+
+select data from mainline sensors. All data is aggregated into 5-             their temporal modeling approach into: RNN-based (DCRNN [23],
+minute time windows. We constructed three distinct sub-datasets               AGCRN [6]), CNN-based (STGCN [41], GWNET [36]), attention-
+for our evaluation, corresponding to three different regions in Cali-         based (ASTGCN [15], STTN [38]), and recent dynamic graph-
+fornia: Alameda, Contra Costa, and Orange. Each dataset is parti-             based approaches (DSTAGNN [21], DGCRN [22], D2 STGNN [30],
+tioned into training, validation, and testing sets with a 70%/15%/15%         BiST [26]).
+ratio. Our task is formulated to predict the traffic conditions for the
+next 1 hour (12 steps) using the historical sequence from the past 1          4.1.3 Implementation Details. For our proposed IGSTGNN model,
+hour (12 steps). Detailed statistics of the datasets are presented in         we use the Adam optimizer with an initial learning rate of 0.002
+Table 1.                                                                      and an early stopping strategy (patience of 20 epochs) employed to
+   Feature Details. To fully utilize the incident context, we ex-             prevent overfitting. The batch size was set to 48 for the Alameda
+tracted rich attributes from the raw logs. The specific Sensor Meta-          and Contra Costa datasets, and adjusted to 24 for the larger Orange
+features (e.g., road type, speed limit) and Incident Information              dataset. Key architectural hyperparameters were configured as fol-
+Features (e.g., type, description, location) used in our model are            lows: in the feature encoding stage, we construct 8-dimensional and
+detailed in Table 2 and Table 3, respectively.                                32-dimensional embeddings for the 6 incident types and 30 incident
+                                                                              descriptions, respectively; the ST modeling module is composed of
+4.1.2 Baselines on Benchmarks. We compare our proposed IGST-                  5 decoupling blocks, where the dimension for both adaptive node
+GNN with a series of state-of-the-art spatio-temporal forecasting             and timestamp embeddings is set to 12; and in the TIID module,
+models. To ensure a fair comparison, our forecasting experiments              the temporal decay parameter 𝜎𝑡 is set to 1.0. All experiments were
+were implemented within the same software framework employed                  conducted on a server equipped with an Intel Xeon Gold 6138 CPU
+by LargeST [25], and we further adhered to the identical experi-              and an NVIDIA Tesla V100 (32GB) GPU1 .
+mental settings outlined within that work. The selected baselines
+include classic methods (HL [24], LSTM [18]) and a variety of spatio-         4.1.4 Evaluation Metrics. Model performance is evaluated using
+temporal graph models. The latter can be further categorized by               three standard metrics: Mean Absolute Error (MAE), Root Mean
+                                                                              Squared Error (RMSE), and Mean Absolute Percentage Error (MAPE),
+                                                                              where lower values indicate better performance.
+         Table 1: Statistics of the experimental datasets.
+
+                                                                              4.2     Performance Comparison with Baselines
+          Dataset           # Nodes     # Edges    # Incidents
+                                                                              We compare our proposed IGSTGNN model against all baselines on
+          Alameda              521       13,828       14,687                  the three datasets to evaluate its overall effectiveness. The detailed
+          Contra Costa         496       13,339       5,587                   quantitative results are summarized in Table 4, which reports the
+          Orange               990       29,142       18,700                  performance over three prediction horizons (15, 30, and 60 minutes
+                                                                              ahead) as well as the average performance.
+              Table 2: Description of Sensor Meta-features.                       The results clearly demonstrate the superiority of our proposed
+                                                                              IGSTGNN framework, which consistently outperforms all state-
+                                                                              of-the-art baselines across all datasets and prediction horizons.
+ Symbol           Feature Name          Type      Example                     For instance, on the Alameda dataset, IGSTGNN achieves an av-
+     𝑠1           Type                  String    Mainline                    erage MAE that is 5.65% lower than the second-best model. This
+     𝑠2           Surface               String    Asphalt                     consistent advantage strongly validates the effectiveness of our
+     𝑠3           Roadway Use           String    Commercial                  incident-aware design. Key observations are as follows:
+     𝑠4           Lane Width            Float     3.7                             Robustness in Long-Term Forecasting. IGSTGNN consis-
+     𝑠5           Design Speed Limit    Integer   105                         tently maintains its leading position in the most challenging long-
+   𝑠 6, 𝑠 7       Latitude, Longitude   Float     34.0522, -118.2437          term forecasting tasks. For example, on the Orange dataset, IGST-
+     𝑠8           Freeway Name          String    I-405                       GNN still maintains a significant 4.1% advantage in MAE over
+     𝑠9           Absolute Postmile     Float     23.15                       the strong second-best model, STTN, at Horizon 12. This directly
+                                                                              validates the effectiveness of our TIID module in capturing the dy-
+                                                                              namics of traffic recovery. This robustness is particularly important
+   Table 3: Description of Incident Information Features.                     for real-world deployment, where operators rely on stable forecasts
+                                                                              under rare but severe incidents.
+ Symbol           Feature Name          Type      Example                         Adaptability to Spatial Heterogeneity. IGSTGNN maintains
+                                                                              its leading performance despite the varying network structures and
+     𝑒1           Relative Position     Integer   11
+                                                                              incident distributions across the three datasets. This suggests that
+     𝑒2           Description           String    Traffic Collision
+                                                                              our ICSF module can effectively handle the spatial heterogeneity
+     𝑒3           Type                  String    Accident
+                                                                              of incident impacts by generating a customized incident impact
+     𝑒4           Holiday               Cat.      0
+                                                                              representation for each node.
+   𝑒 5, 𝑒 6       Latitude, Longitude   Float     34.0592, -118.4452
+     𝑒7           Absolute Postmile     Float     25.50
+     𝑒8           Freeway Name          String    I-405                       1 Code is available at https://github.com/fanlixiang/IGSTGNN.
+
+                                                                          6
+Incident-Guided Spatiotemporal Traffic Forecasting
+
+
+Table 4: Performance comparison on the Alameda, Contra Costa, and Orange datasets. The best results are in bold and the
+second-best results are underlined.
+
+                                          Horizon 3                  Horizon 6                     Horizon 12                   Average
+  Data          Method
+                                MAE       RMSE MAPE(%)       MAE     RMSE MAPE(%)          MAE     RMSE MAPE(%)        MAE     RMSE MAPE(%)
+                HL              15.60     26.44     18.62    18.48   31.50     21.61       24.86    41.63     26.98    19.06   32.24    21.72
+                LSTM            13.88     23.15     17.34    15.86   26.86     20.00       19.79    32.98     22.47    16.04   26.82    19.83
+                DCRNN           13.63     23.22     17.90    15.68   27.01     19.83       19.53    32.90     22.39    15.78   26.83    19.49
+                AGCRN           13.07     22.01     17.81    14.70   25.01     19.46       16.81    27.79     22.47    14.34   24.03    19.78
+                STGCN           15.73     25.30     22.26    17.68   28.88     28.14       21.31    35.43     29.70    17.79   29.09    25.65
+                GWNET           14.87     24.48     18.93    17.69   29.49     21.45       22.51    37.29     31.44    17.76   29.49    22.77
+  Alameda
+                ASTGCN          14.60     24.69     17.00    16.79   28.86     21.26       21.86    36.66     30.79    17.16   29.08    22.08
+                STTN            13.39     22.07     18.00    14.89   24.90     20.20       17.86    29.36     22.25    15.08   24.98    20.16
+                DSTAGNN         12.48     21.25     14.74    13.53   23.13     15.62       15.24    25.27     30.10    13.45   22.63    19.28
+                DGCRN           14.18     23.77     20.24    16.79   28.72     24.17       24.44    39.97     40.04    17.76   29.71    26.81
+                D2 STGNN        13.19     22.41     15.40    14.64   24.90     16.65       17.09    28.39     19.91    14.62   24.67    17.09
+                BiST            13.33     23.05     14.71    14.28   24.56     17.42       16.60    27.98     19.30    14.27   24.17    16.60
+                IGSTGNN         11.80     20.08     14.33    12.64   21.70     15.22       14.21   24.37      16.97    12.69   21.73    15.43
+                HL              16.47     27.85      16.58   18.64   31.28       20.65     23.44   37.52     24.65     19.15    31.71     19.95
+                LSTM            14.78     24.95      15.63   16.89   29.02       19.65     20.04   32.74     19.73     16.88    28.31     17.74
+                DCRNN           14.42     24.81      14.95   16.00   28.06       18.37     19.25   31.90     18.87     16.17    27.67     16.50
+                AGCRN           14.65     24.36      14.96   15.91   27.06       18.78     18.41   29.38     19.18     15.98    26.51     16.94
+                STGCN           16.39     24.66      13.85   20.75   30.82       14.93     23.12   33.77     19.85     19.71    29.35     15.46
+  Contra        GWNET           14.69     24.67      17.16   15.93   27.78       20.16     19.16   30.89     19.21     16.46    27.50     18.24
+  Costa         ASTGCN          14.94     25.38      15.75   17.15   29.25       22.72     20.44   33.00     27.42     17.31    28.68     20.93
+                STTN            14.23     23.95      15.48   15.32   26.14       19.00     18.32   29.06     19.95     15.59    26.02     17.19
+                DSTAGNN         14.35     24.51      14.75   15.48   26.32       19.02     16.56   27.19     16.83     15.28    25.74     16.65
+                DGCRN           15.62     25.32      18.44   19.38   30.73       29.05     29.01   43.17     42.05     20.39    31.70     28.00
+                D2 STGNN        12.91     21.76      17.26   14.03   23.47       20.45     16.01   25.70     23.89     14.09    23.31     20.19
+                BiST            13.31     23.29      14.57   14.67   25.88       19.16     16.59   27.12     18.04     14.62    25.13     16.18
+                IGSTGNN         12.50     21.37      14.14   13.44   22.83       16.01     14.81   24.13     17.95     13.43    22.50     15.84
+                HL              16.79     28.75      17.35   20.52   34.87       20.56     25.76   42.49     24.77     20.51    34.59     20.34
+                LSTM            14.47     24.70      15.43   16.94   29.53       17.63     20.66   34.91     19.61     17.02    29.24     17.29
+                DCRNN           14.07     24.22      14.24   16.11   27.73       15.92     19.11   32.57     18.00     16.11    27.68     15.95
+                AGCRN           14.48     23.44      20.74   16.48   27.73       19.84     18.34   30.79     22.61     16.20    27.19     20.79
+                STGCN           15.82     24.81      20.07   18.22   29.61       21.35     19.76   32.31     21.22     17.79    28.99     20.82
+                GWNET           14.69     24.70      16.33   17.14   29.77       19.07     19.95   33.81     21.12     16.99    29.01     18.40
+  Orange
+                ASTGCN          14.71     25.50      15.65   17.66   31.10       18.63     21.83   37.06     24.12     17.56    30.49     18.89
+                STTN            13.09     22.54      14.54   13.91   24.01       15.61     14.96   25.74     16.60     13.82    23.80     15.39
+                DSTAGNN         13.69     22.97      19.44   14.36   25.03       16.02     15.69   27.03     16.06     14.61    25.03     16.51
+                DGCRN           13.99     23.53      17.75   16.00   27.01       22.81     19.89   31.77     33.36     16.14    26.84     23.25
+                D2 STGNN        13.11     22.83      15.68   13.93   24.27       17.28     15.31   26.52     18.02     13.92    24.21     16.83
+                BiST            13.04     22.68      15.76   14.65   25.37       17.37     16.75   29.16     19.72     14.56    25.39     17.23
+                IGSTGNN         12.28     21.95      13.82   13.16   23.45       15.16     14.35   25.48     16.10     13.13    23.35     14.80
+
+
+4.3      Effectiveness of Proposed Modules                                       only, and both modules combined, evaluating their performance
+To validate the generalizability of our proposed ICSF and TIID                   changes across different datasets.
+modules as "plug-and-play" components, we conducted a module                        The results are visualized in Figure 3. It is clearly observable
+effectiveness study. To ensure a comprehensive evaluation, we                    that while integrating either the ICSF or TIID module alone brings
+selected several state-of-the-art STGNNs from our baselines that                 consistent performance gains to all tested baselines, combining
+represent distinct architectural paradigms: an RNN-based model                   both modules achieves the most significant improvements, demon-
+(AGCRN), a CNN-based model (GWNET), a Transformer-based                          strating a strong synergistic effect. For instance, on the Alameda
+model (STTN), and a hybrid model employing a spatio-temporal                     dataset, integrating the ICSF and TIID modules with the D2 STGNN
+decoupling framework (D2 STGNN). We integrated the ICSF and                      model separately yields MAE improvements of 8.85% and 9.85%,
+TIID modules with these models in three settings: ICSF only, TIID                respectively. When both modules were enabled concurrently, the
+
+
+                                                                             7
+                                                                                                     Lixiang Fan, Bohao Li, Tao Zou, Junchen Ye, and Bowen Du
+
+
+                                                                                                ICSF (Ours)         MLP Fusion          IMP Fusion
+                  RAW        + ICSF      + TIID          + BOTH
+                                                                                                 MAE                                    RMSE
+
+
+                                                                            Contra                                  Contra
+                                                                             Costa                                   Costa
+
+MAE
+
+
+                                                                             Alameda                                  Alameda
+
+
+                Alameda                           Contra Costa
+
+                                                                            Figure 4: Performance comparison (in terms of average MAE
+                                                                            and RMSE) of our ICSF module against MLP and IMP fusion
+                                                                            methods on the Alameda and Contra Costa datasets.
+RMSE
+
+
+                                                                            4.5         Ablation Study
+                                                                            To deeply investigate the effectiveness of our model design, we
+                Alameda                           Contra Costa
+                                                                            conduct a series of detailed ablation studies. We analyze the contri-
+                                                                            butions from two perspectives: (1) Module Ablation, where we
+Figure 3: Effectiveness of the ICSF and TIID modules. The fig-
+                                                                            remove the ICSF or TIID modules respectively, and (2) Feature Ab-
+ure compares the performance (MAE and RMSE) of baseline
+                                                                            lation, where we remove sensor meta-features, incident intrinsic
+models in their original form (Raw) versus after integrat-
+                                                                            attributes, or distance information.
+ing the modules separately (ICSF, TIID) and in combination
+(BOTH) on the Alameda and Contra Costa datasets.                            Table 5: Ablation study of IGSTGNN and its variants on
+                                                                            Alameda, Contra Costa, and Orange datasets. All metrics
+                                                                            are averaged over the 12-step prediction horizon.
+performance improvement soared to 13.23%, proving their func-
+tional complementarity. This trend is highly consistent across di-
+verse model architectures and datasets. These findings strongly                                                                          Average
+                                                                                 Data             Method
+                                                                                                                                MAE     RMSE MAPE(%)
+demonstrate that our proposed ICSF and TIID modules are not
+only effective on their own but also work synergistically as gen-                                 w/o ICSF                      13.23   22.68        17.27
+eral, "plug-and-play" enhancement components. They can empower                                    w/o TIID                      13.23   22.64        15.13
+other spatio-temporal forecasting models with the crucial capabili-                               w/o S (sensor attr.)          13.21   22.61        15.44
+                                                                                 Alameda
+ties of contextual fusion and temporal decay modeling required for                                w/o D (distance)              13.20   22.61        18.44
+handling traffic incidents.                                                                       w/o I (incident attr.)        13.09   22.48        15.96
+                                                                                                  IGSTGNN (Ours)                12.69   21.73        15.43
+4.4    Superiority of the ICSF Module                                                             w/o ICSF                      13.52   23.25        16.76
+                                                                                                  w/o TIID                      13.54   22.83        17.35
+Finally, to demonstrate the superiority of our designed ICSF module
+                                                                                                  w/o S (sensor attr.)          13.52   23.08        16.14
+compared to simpler fusion methods, we conduct a comparative                     Contra Costa
+                                                                                                  w/o D (distance)              13.55   23.24        17.16
+experiment. In this experiment, we replace the ICSF module within
+                                                                                                  w/o I (incident attr.)        13.59   22.99        15.80
+the full IGSTGNN framework with two alternatives: The first is                                    IGSTGNN (Ours)                13.43   22.50        15.84
+MLP, which simply concatenates the embedding vectors of all in-
+formation and fuses them through an MLP. The second is Iterative                                  w/o ICSF                      13.38   23.60        14.84
+Message Passing (IMP), which employs a more complex, message-                                     w/o TIID                      13.32   23.57        14.82
+passing-like mechanism where incident and node representations                                    w/o S (sensor attr.)          13.45   23.68        14.53
+                                                                                 Orange
+                                                                                                  w/o D (distance)              13.60   23.72        17.50
+undergo multiple rounds of interactive updates.
+                                                                                                  w/o I (incident attr.)        13.59   23.66        15.55
+   As shown in Figure 4, our proposed context-aware attention-
+                                                                                                  IGSTGNN (Ours)                13.13   23.35        14.80
+based ICSF module significantly outperforms both the MLP and IMP
+alternatives in terms of average MAE and RMSE on both datasets.
+Specifically, on the Alameda dataset, the MAE of ICSF is 10.3%                 Table 5 presents the quantitative results of the ablation study
+lower than that of MLP and 12.5% lower than that of IMP. This               across three datasets. Specifically, we removed each component or
+result validates our design choice: simple feature concatenation            feature input to isolate its contribution. The results consistently
+(MLP) is insufficient to capture the complex non-linear relation-           show that the full IGSTGNN achieves the best MAE/RMSE across
+ships between incidents, sensors, and traffic states, while overly          all three datasets, while MAPE is largely comparable with only
+complex interactions (IMP) may be difficult to optimize. In contrast,       minor variations in a few cases, supporting the overall effectiveness
+the attention mechanism in ICSF strikes a better balance between            of the proposed framework. We draw three key observations:
+capturing critical information and modeling complex relationships,             First, both the ICSF and TIID modules contribute consistently to
+thereby achieving superior performance.                                     performance. Removing either module increases MAE and RMSE
+                                                                        8
+Incident-Guided Spatiotemporal Traffic Forecasting
+
+
+across all datasets, though the magnitude varies by dataset. For             and sudden changes in traffic states [1, 2, 48]. Moreover, the multi-
+instance, on Alameda, removing ICSF or TIID increases the MAE                dimensional attributes of incidents—such as type, location, and
+to 13.23 (a 4.2% degradation compared to the full model), indicat-           duration—provide rich, quantifiable features for modeling traffic
+ing that modeling both the initial spatial heterogeneity and the             flow variations [46–48].
+temporal decay of incident impacts is important.                                 More recently, specialized incident-aware models have been pro-
+   Second, incorporating incident attributes (I) provides comple-            posed to better handle the irregularity and sparsity of incident
+mentary gains. The variant “w/o I” (removing incident type and               patterns. For example, DIGC-Net introduces a two-stage critical
+description inputs) shows a degradation (e.g., MAE increases from            incident discovery and impact representation learning pipeline,
+13.13 to 13.59 on Orange), suggesting that incident semantics offer          which identifies critical incidents and aggregates sequential in-
+additional discriminative cues beyond spatial proximity and sensor           cident information within a time window before fusing it with
+context.                                                                     spatio-temporal predictors [37]. In parallel, broader event-aware
+   Finally, spatial context features, including Distance (D) and             frameworks (beyond road incidents) have been explored for mo-
+Sensor Attributes (S), also play an important role. In particular,           bility forecasting under societal events such as holidays, severe
+removing distance information leads to a notable degradation (e.g.,          weather, and epidemics; EAST-Net leverages memory-augmented
+MAPE rises to 17.50 on Orange), confirming that precise spatial              dynamic parameter generation to enhance adaptivity under un-
+anchoring and road network context are crucial for modeling how              precedented events [34].
+incident impacts propagate through the traffic graph.                            Despite these advances, incident effects are often incorporated
+                                                                             through implicit feature fusion (e.g., concatenation/attention/sequence
+                                                                             aggregation) rather than being explicitly formulated as a spatio-
+5     Related Work
+                                                                             temporal propagation and attenuation process on the traffic net-
+This section reviews the relevant literature from two perspectives:          work. As a result, existing methods may still be limited in capturing
+the mainstream models for spatio-temporal traffic forecasting and            (i) heterogeneous spatial spread of localized disruptions and (ii) the
+related works about the impact of external incidents on traffic.             continuous temporal evolution and decay of incident impacts.
+
+5.1     Spatio-Temporal Traffic Forecasting                                  6   Conclusion
+Spatio-temporal traffic forecasting has evolved from traditional             In this paper, we proposed IGSTGNN, a novel framework designed
+statistical methods (e.g., ARIMA) and early deep learning models             to address the challenges of forecasting in incident-affected sce-
+(e.g., LSTM), which have limitations in capturing complex spatio-            narios. To systematically model an incident’s influence, the frame-
+temporal dependencies [8, 29, 41, 43]. Currently, the dominant               work utilized two core components: an Incident-Context Spatial
+paradigm involves combining Graph Neural Networks with vari-                 Fusion (ICSF) module to capture the non-uniform spatial impact,
+ous temporal modeling components. The core idea is to abstract               and a Temporal Incident Impact Decay (TIID) module to model the
+the traffic network as a graph, utilizing Graph Neural Networks              dynamic temporal evolution of the impact. Comprehensive exper-
+(GNNs) to capture spatial dependencies while combining them                  iments on multiple large-scale, real-world datasets demonstrated
+with Recurrent Neural Networks (RNNs), Convolutional Neural                  that the performance of IGSTGNN was significantly superior to
+Networks (CNNs), or attention mechanisms to model temporal                   state-of-the-art baseline models. Our work provides an effective and
+dynamics [7, 8, 10, 11, 16, 19, 27, 31, 35, 41].                             systematic solution for incident-guided spatio-temporal forecast-
+   Recent works have further explored decoupling complex spatio-             ing. To support reproducibility, we release the dataset to facilitate
+temporal patterns and adaptively learning the graph structure [19,           future research and fair comparisons. Moreover, the proposed ICSF
+31]. Based on their temporal modeling approach, these advanced               and TIID modules can be integrated as plug-and-play components,
+models can be categorized into: RNN-based (DCRNN [23], AGCRN [6]),           consistently improving several STGNN backbones. Future work
+CNN-based (STGCN [41], GWNET [36]), attention-based (AST-                    could explore extending the framework to incorporate a broader
+GCN [15], STTN [38]), and recent dynamic graph-based ap-                     range of external disturbances, and leveraging foundation models
+proaches (DSTAGNN [21], DGCRN [22], D2 STGNN [30], BiST [26]).               or agentic pipelines to extract and normalize incident semantics.
+Despite the great success of these graph-based deep learning models
+in learning from historical traffic data, their core design is oriented      Acknowledgments
+towards regular, periodic traffic patterns, which limits their abil-         This work was supported by the National Natural Science Foun-
+ity to model the atypical dynamics induced by external, abrupt               dation of China under Grant No. U2469205, and the Fundamental
+incidents.                                                                   Research Funds for the Central Universities of China under Grant
+                                                                             No. JKF-20240769.
+5.2     The Incident Impact in Traffic Analysis
+Incorporating external information has become a key research di-
+rection for improving traffic forecasting accuracy, especially when
+purely historical signals fail to explain abrupt state transitions [1,
+2, 46–48]. Among various external sources, traffic incidents (e.g.,
+accidents, road works, and control measures) have attracted sig-
+nificant attention due to their strong association with congestion
+                                                                         9
+                                                                                                                          Lixiang Fan, Bohao Li, Tao Zou, Junchen Ye, and Bowen Du
+
+
+References                                                                                           1109/ICDE48307.2020.00190
+ [1] A. Abadi, Tooraj Rajabioun, and Petros A. Ioannou. 2015. Traffic Flow Prediction           [18] Sepp Hochreiter and Jürgen Schmidhuber. 1997. Long short-term memory. Neural
+     for Road Transportation Networks With Limited Traffic Data. IEEE Transactions                   computation 9, 8 (1997), 1735–1780.
+     on Intelligent Transportation Systems 16 (2015), 653–662. https://doi.org/10.1109/         [19] Renhe Jiang, Zhaonan Wang, Jiawei Yong, Puneet Jeph, Quanjun Chen, Yasumasa
+     TITS.2014.2337238                                                                               Kobayashi, Xuan Song, Shintaro Fukushima, and Toyotaro Suzumura. 2023.
+ [2] Shams Forruque Ahmed, Sweety Angela Kuldeep, Sabiha Jannat Rafa, Javeria                        Spatio-Temporal Meta-Graph Learning for Traffic Forecasting. In Thirty-Seventh
+     Fazal, Mahfara Hoque, Gang Liu, and Amir H. Gandomi. 2024. Enhancement                          AAAI Conference on Artificial Intelligence, AAAI 2023, Thirty-Fifth Conference on
+     of traffic forecasting through graph neural network-based information fusion                    Innovative Applications of Artificial Intelligence, IAAI 2023, Thirteenth Symposium
+     techniques. Inf. Fusion 110 (2024), 102466. https://doi.org/10.1016/j.inffus.2024.              on Educational Advances in Artificial Intelligence, EAAI 2023, Washington, DC,
+     102466                                                                                          USA, February 7-14, 2023, Brian Williams, Yiling Chen, and Jennifer Neville (Eds.).
+ [3] Mansoor G. Al-Thani, Ziyu Sheng, Yuting Cao, and Yin Yang. 2024. Traffic                        AAAI Press, Washington, DC, USA, 8078–8086. https://doi.org/10.1609/AAAI.
+     Transformer: Transformer-based framework for temporal traffic accident predic-                  V37I7.25976
+     tion. AIMS Mathematics 9, 5 (2024), 12610–12629. https://doi.org/10.3934/math.             [20] Wei Ju, Yusheng Zhao, Yifang Qin, Siyu Yi, Jingyang Yuan, Zhiping Xiao, Xiao
+     2024617                                                                                         Luo, Xiting Yan, and Ming Zhang. 2024. COOL: A Conjoint Perspective on
+ [4] Ahmad Ali, Yanmin Zhu, and M. Zakarya. 2021. Exploiting dynamic spatio-                         Spatio-Temporal Graph Neural Network for Traffic Forecasting. Inf. Fusion 107
+     temporal graph convolutional neural networks for citywide traffic flows predic-                 (2024), 102341. https://doi.org/10.48550/arXiv.2403.01091
+     tion. Neural networks : the official journal of the International Neural Network           [21] Shiyong Lan, Yitong Ma, Weikang Huang, Wenwu Wang, Hongyu Yang, and
+     Society 145 (2021), 233–247. https://doi.org/10.1016/j.neunet.2021.10.021                       Pyang Li. 2022. DSTAGNN: Dynamic Spatial-Temporal Aware Graph Neural
+ [5] Jiyao An, Liang Guo, Wei Liu, Zhiqiang Fu, Ping Ren, Xinzhi Liu, and Tao Li.                    Network for Traffic Flow Forecasting. In International Conference on Machine
+     2021. IGAGCN: Information geometry and attention-based spatiotemporal graph                     Learning, ICML 2022, 17-23 July 2022, Baltimore, Maryland, USA (Proceedings
+     convolutional networks for traffic flow prediction. Neural Networks 143 (2021),                 of Machine Learning Research, Vol. 162), Kamalika Chaudhuri, Stefanie Jegelka,
+     355–367.                                                                                        Le Song, Csaba Szepesvári, Gang Niu, and Sivan Sabato (Eds.). PMLR, Baltimore,
+ [6] Lei Bai, Lina Yao, Can Li, Xianzhi Wang, and Can Wang. 2020. Adaptive graph                     Maryland, USA, 11906–11917. https://proceedings.mlr.press/v162/lan22a.html
+     convolutional recurrent network for traffic forecasting. Advances in neural                [22] Fuxian Li, Jie Feng, Huan Yan, Guangyin Jin, Fan Yang, Funing Sun, Depeng Jin,
+     information processing systems 33 (2020), 17804–17815.                                          and Yong Li. 2023. Dynamic graph convolutional recurrent network for traffic
+ [7] Razvan-Gabriel Cirstea, Bin Yang, Chenjuan Guo, Tung Kieu, and Shirui Pan.                      prediction: Benchmark and solution. ACM Transactions on Knowledge Discovery
+     2022. Towards Spatio- Temporal Aware Traffic Time Series Forecasting. In 38th                   from Data 17, 1 (2023), 1–21.
+     IEEE International Conference on Data Engineering, ICDE 2022, Kuala Lumpur,                [23] Yaguang Li, Rose Yu, Cyrus Shahabi, and Yan Liu. 2018. Diffusion Convolutional
+     Malaysia, May 9-12, 2022. IEEE, Kuala Lumpur, Malaysia, 2900–2913. https:                       Recurrent Neural Network: Data-Driven Traffic Forecasting. In 6th International
+     //doi.org/10.1109/ICDE53745.2022.00262                                                          Conference on Learning Representations, ICLR 2018, Vancouver, BC, Canada, April
+ [8] Fei Dai, Penggui Huang, Xiaolong Xu, Lianyong Qi, and M. Khosravi. 2020.                        30 - May 3, 2018, Conference Track Proceedings. OpenReview.net, Vancouver, BC,
+     Spatio-Temporal Deep Learning Framework for Traffic Speed Forecasting in IoT.                   Canada. https://openreview.net/forum?id=SJiHXGWAZ
+     IEEE Internet of Things Magazine 3 (2020), 66–69. https://doi.org/10.1109/IOTM.            [24] Yuxuan Liang, Kun Ouyang, Yiwei Wang, Ye Liu, Junbo Zhang, Yu Zheng, and
+     0001.2000031                                                                                    David S. Rosenblum. 2020. Revisiting Convolutional Neural Networks for City-
+ [9] Bowen Du, Hao Peng, Senzhang Wang, Md Zakirul Alam Bhuiyan, Lihong Wang,                        wide Crowd Flow Analytics. In Machine Learning and Knowledge Discovery in
+     Qiran Gong, Lin Liu, and Jing Li. 2019. Deep irregular convolutional residual                   Databases - European Conference, ECML PKDD 2020, Ghent, Belgium, September
+     LSTM for urban traffic passenger flows prediction. IEEE Transactions on Intelligent             14-18, 2020, Proceedings, Part I (Lecture Notes in Computer Science, Vol. 12457),
+     Transportation Systems 21, 3 (2019), 972–985.                                                   Frank Hutter, Kristian Kersting, Jefrey Lijffijt, and Isabel Valera (Eds.). Springer,
+[10] Shengdong Du, Tao Yang, Fei Teng, Junbo Zhang, Tianrui Li, and Yu Zheng.                        Ghent, Belgium, 578–594. https://doi.org/10.1007/978-3-030-67658-2_33
+     2024. Multi-scale feature enhanced spatio-temporal learning for traffic flow               [25] Xu Liu, Yutong Xia, Yuxuan Liang, Junfeng Hu, Yiwei Wang, Lei Bai, Chao
+     forecasting. Knowl. Based Syst. 294 (2024), 111787. https://doi.org/10.1016/j.                  Huang, Zhenguang Liu, Bryan Hooi, and Roger Zimmermann. 2023. Largest:
+     knosys.2024.111787                                                                              A benchmark dataset for large-scale traffic forecasting. Advances in Neural
+[11] Yuchen Fang, Fang Zhao, Yanjun Qin, Haiyong Luo, and Chenxing Wang. 2022.                       Information Processing Systems 36 (2023), 75354–75371.
+     Learning All Dynamics: Traffic Forecasting via Locality-Aware Spatio-Temporal              [26] Jiaming Ma, Binwu Wang, Pengkun Wang, Zhengyang Zhou, Xu Wang, and
+     Joint Transformer. IEEE Transactions on Intelligent Transportation Systems 23                   Yang Wang. 2025. BiST: A Lightweight and Efficient Bi-directional Model for
+     (2022), 23433–23446. https://doi.org/10.1109/TITS.2022.3197640                                  Spatiotemporal Prediction. Proc. VLDB Endow. 18, 6 (2025), 1663–1676. https:
+[12] Siyuan Feng, Shuqing Wei, Junbo Zhang, Yexin Li, Jintao Ke, Gaode Chen, Yu                      //www.vldb.org/pvldb/vol18/p1663-wang.pdf
+     Zheng, and Hai Yang. 2023. A macro–micro spatio-temporal neural network                    [27] Qiwei Ma, Wei Sun, Junbo Gao, Pengwei Ma, and Mengjie Shi. 2022. Spatio-
+     for traffic prediction. Transportation Research Part C: Emerging Technologies 156               temporal adaptive graph convolutional networks for traffic flow forecasting. IET
+     (2023), 104331. https://doi.org/10.1016/j.trc.2023.104331                                       Intelligent Transport Systems 17, 4 (Oct. 2022), 691–703. https://doi.org/10.1049/
+[13] Banishree Ghosh and J. Dauwels. 2021. Comparison of different Bayesian meth-                    itr2.12296
+     ods for estimating error bars with incident duration prediction. Journal of                [28] Boris Medina-Salgado, Eddy Sánchez-Delacruz, Maria del Pilar Pozos Parra, and J.
+     Intelligent Transportation Systems 26 (2021), 420 – 431. https://doi.org/10.1080/               Sierra. 2022. Urban traffic flow prediction techniques: A review. Sustain. Comput.
+     15472450.2021.1894936                                                                           Informatics Syst. 35 (2022), 100739. https://doi.org/10.1016/j.suscom.2022.100739
+[14] Xiaochuan Gou, Ziyue Li, Tian Lan, Junpeng Lin, Zhishuai Li, Bingyu Zhao,                  [29] Zheyi Pan, Yuxuan Liang, Weifeng Wang, Yong Yu, Yu Zheng, and Junbo Zhang.
+     Chen Zhang, Di Wang, and Xiangliang Zhang. 2024. XTraffic: A Dataset Where                      2019. Urban Traffic Prediction from Spatio-Temporal Data Using Deep Meta
+     Traffic Meets Incidents with Explainability and More. arXiv:2407.11477 [cs.LG]                  Learning. In Proceedings of the 25th ACM SIGKDD International Conference on
+     https://arxiv.org/abs/2407.11477                                                                Knowledge Discovery & Data Mining, KDD 2019, Anchorage, AK, USA, August
+[15] Shengnan Guo, Youfang Lin, Ning Feng, Chao Song, and Huaiyu Wan. 2019.                          4-8, 2019, Ankur Teredesai, Vipin Kumar, Ying Li, Rómer Rosales, Evimaria
+     Attention Based Spatial-Temporal Graph Convolutional Networks for Traf-                         Terzi, and George Karypis (Eds.). ACM, Anchorage, AK, USA, 1720–1730. https:
+     fic Flow Forecasting. In The Thirty-Third AAAI Conference on Artificial In-                     //doi.org/10.1145/3292500.3330884
+     telligence, AAAI 2019, The Thirty-First Innovative Applications of Artificial In-          [30] Zezhi Shao, Zhao Zhang, Wei Wei, Fei Wang, Yongjun Xu, Xin Cao, and Chris-
+     telligence Conference, IAAI 2019, The Ninth AAAI Symposium on Educational                       tian S. Jensen. 2022. Decoupled Dynamic Spatial-Temporal Graph Neural Net-
+     Advances in Artificial Intelligence, EAAI 2019, Honolulu, Hawaii, USA, Janu-                    work for Traffic Forecasting. Proc. VLDB Endow. 15, 11 (2022), 2733–2746.
+     ary 27 - February 1, 2019. AAAI Press, Honolulu, HI, USA, 922–929. https:                       https://doi.org/10.14778/3551793.3551827
+     //doi.org/10.1609/AAAI.V33I01.3301922                                                      [31] Xuxiang Ta, Zihan Liu, Xiao Hu, Le Yu, Leilei Sun, and Bowen Du. 2022. Adaptive
+[16] Liangzhe Han, Bowen Du, Leilei Sun, Yanjie Fu, Yisheng Lv, and Hui Xiong.                       Spatio-temporal Graph Neural Network for traffic forecasting. Knowl. Based Syst.
+     2021. Dynamic and Multi-faceted Spatio-temporal Deep Learning for Traffic                       242 (2022), 108199. https://doi.org/10.1016/j.knosys.2022.108199
+     Speed Forecasting. In KDD ’21: The 27th ACM SIGKDD Conference on Knowledge                 [32] Thanh Tran, Dan He, Jiwon Kim, and Mark Hickman. 2023. MSGNN: A Multi-
+     Discovery and Data Mining, Virtual Event, Singapore, August 14-18, 2021, Feida                  structured Graph Neural Network model for real-time incident prediction in
+     Zhu, Beng Chin Ooi, and Chunyan Miao (Eds.). ACM, Singapore, 547–555. https:                    large traffic networks. Transportation research part C: emerging technologies 156
+     //doi.org/10.1145/3447548.3467275                                                               (2023), 104354.
+[17] Xiaolin Han, Tobias Grubenmann, Reynold Cheng, Sze Chun Wong, Xiaodong Li,                 [33] Yi Wang, Changfeng Jing, Shisuo Xu, and Tao Guo. 2022. Attention based
+     and Wenya Sun. 2020. Traffic Incident Detection: A Trajectory-based Approach.                   spatiotemporal graph attention networks for traffic flow forecasting. Inf. Sci. 607
+     In 36th IEEE International Conference on Data Engineering, ICDE 2020, Dallas, TX,               (2022), 869–883. https://doi.org/10.1016/j.ins.2022.05.127
+     USA, April 20-24, 2020. IEEE, Dallas, TX, USA, 1866–1869. https://doi.org/10.              [34] Zhaonan Wang, Renhe Jiang, Hao Xue, Flora D. Salim, Xuan Song, and Ryosuke
+                                                                                                     Shibasaki. 2022. Event-Aware Multimodal Mobility Nowcasting. In Thirty-Sixth
+
+                                                                                           10
+Incident-Guided Spatiotemporal Traffic Forecasting
+
+
+     AAAI Conference on Artificial Intelligence, AAAI 2022, Thirty-Fourth Confer-                      Stockholm, Sweden, 3634–3640. https://doi.org/10.24963/ijcai.2018/505
+     ence on Innovative Applications of Artificial Intelligence, IAAI 2022, The Twel-             [42] Zhuoning Yuan, Xun Zhou, and Tianbao Yang. 2018. Hetero-ConvLSTM: A Deep
+     veth Symposium on Educational Advances in Artificial Intelligence, EAAI 2022                      Learning Approach to Traffic Accident Prediction on Heterogeneous Spatio-
+     Virtual Event, February 22 - March 1, 2022. AAAI Press, 4228–4236. https:                         Temporal Data. In Proceedings of the 24th ACM SIGKDD International Conference
+     //doi.org/10.1609/AAAI.V36I4.20342                                                                on Knowledge Discovery & Data Mining, KDD 2018, London, UK, August 19-23,
+[35] Cong Wu, Hui Ding, Zhongwang Fu, and Ning Sun. 2024. Multi-Scale Spatio-                          2018, Yike Guo and Faisal Farooq (Eds.). ACM, London, UK, 984–992. https:
+     Temporal Attention Networks for Network-Scale Traffic Learning and Forecast-                      //doi.org/10.1145/3219819.3219922
+     ing. Sensors 24, 17 (2024), 5543. https://doi.org/10.3390/S24175543                          [43] Weibin Zhang, Yinghao Yu, Yong Qi, Feng Shu, and Yinhai Wang. 2019. Short-
+[36] Zonghan Wu, Shirui Pan, Guodong Long, Jing Jiang, and Chengqi Zhang. 2019.                        term traffic flow prediction based on spatio-temporal analysis and CNN deep
+     Graph WaveNet for Deep Spatial-Temporal Graph Modeling. In Proceedings of                         learning. Transportmetrica A: Transport Science 15 (2019), 1688 – 1711. https:
+     the Twenty-Eighth International Joint Conference on Artificial Intelligence, IJCAI                //doi.org/10.1080/23249935.2019.1637966
+     2019, Macao, China, August 10-16, 2019, Sarit Kraus (Ed.). ijcai.org, Macao, China,          [44] Xu Zhang, Shunjie Wen, Liang Yan, Jiangfan Feng, and Ying Xia. 2024. A hybrid-
+     1907–1913. https://doi.org/10.24963/IJCAI.2019/264                                                convolution spatial–temporal recurrent network for traffic flow prediction. Com-
+[37] Qinge Xie, Tiancheng Guo, Yang Chen, Yu Xiao, Xin Wang, and Ben Y. Zhao.                          put. J. 67, 1 (2024), 236–252.
+     2020. Deep Graph Convolutional Networks for Incident-Driven Traffic Speed                    [45] Ling Zhao, Yujiao Song, Chao Zhang, Yu Liu, Pu Wang, Tao Lin, Min Deng, and
+     Prediction. In CIKM ’20: The 29th ACM International Conference on Information                     Haifeng Li. 2019. T-GCN: A temporal graph convolutional network for traffic
+     and Knowledge Management, Virtual Event, Ireland, October 19-23, 2020, Math-                      prediction. IEEE transactions on intelligent transportation systems 21, 9 (2019),
+     ieu d’Aquin, Stefan Dietze, Claudia Hauff, Edward Curry, and Philippe Cudré-                      3848–3858.
+     Mauroux (Eds.). ACM, 1665–1674. https://doi.org/10.1145/3340531.3411873                      [46] Yi Zhou, Yihan Liu, Nianwen Ning, Li Wang, Zixing Zhang, Xiaozhi Gao, and
+[38] Mingxing Xu, Wenrui Dai, Chunmiao Liu, Xing Gao, Weiyao Lin, Guo-Jun Qi,                          Ning Lu. 2023. Integrating knowledge representation into traffic prediction: a
+     and Hongkai Xiong. 2021. Spatial-Temporal Transformer Networks for Traffic                        spatial–temporal graph neural network with adaptive fusion features. Complex
+     Flow Forecasting. arXiv:2001.02908 [eess.SP] https://arxiv.org/abs/2001.02908                     & Intelligent Systems 10 (2023), 2883–2900. https://doi.org/10.1007/s40747-023-
+[39] Zhijian Xu, Hao Wang, and Qiang Xu. 2025. Intervention-Aware Forecasting:                         01299-7
+     Breaking Historical Limits from a System Perspective. arXiv:2405.13522 [cs.LG]               [47] Jiawei Zhu, Xing Han, Hanhan Deng, Chao Tao, Ling Zhao, Pu Wang, Tao Lin,
+     https://arxiv.org/abs/2405.13522                                                                  and Haifeng Li. 2020. KST-GCN: A Knowledge-Driven Spatial-Temporal Graph
+[40] Yaqin Ye, Yue Xiao, Yuxuan Zhou, S. Li, Yuanfei Zang, and Yixuan Zhang. 2023.                     Convolutional Network for Traffic Forecasting. IEEE Transactions on Intelligent
+     Dynamic multi-graph neural network for traffic flow prediction incorporating                      Transportation Systems 23 (2020), 15055–15065. https://doi.org/10.1109/TITS.
+     traffic accidents. Expert Syst. Appl. 234 (2023), 121101. https://doi.org/10.2139/                2021.3136287
+     ssrn.4382825                                                                                 [48] Jiawei Zhu, Qiongjie Wang, Chao Tao, Hanhan Deng, Ling Zhao, and Haifeng
+[41] Bing Yu, Haoteng Yin, and Zhanxing Zhu. 2018. Spatio-Temporal Graph Convolu-                      Li. 2020. AST-GCN: Attribute-Augmented Spatiotemporal Graph Convolutional
+     tional Networks: A Deep Learning Framework for Traffic Forecasting. In Proceed-                   Network for Traffic Forecasting. IEEE Access 9 (2020), 35973–35983. https:
+     ings of the Twenty-Seventh International Joint Conference on Artificial Intelligence,             //doi.org/10.1109/ACCESS.2021.3062114
+     IJCAI-18. International Joint Conferences on Artificial Intelligence Organization,
+
+
+
+
+                                                                                             11
+                                                                                                                           Lixiang Fan, Bohao Li, Tao Zou, Junchen Ye, and Bowen Du
+
+
+A Appendix                                                                                        A.3    Supplementary Experimental Results
+A.1 Data Processing Details                                                                       A.3.1 Performance by Incident Type. To evaluate the generalization
+                                                                                                  capability of IGSTGNN across different disturbances, we analyzed
+The construction of the final dataset involved a multi-stage pipeline,
+                                                                                                  the model’s performance on subsets of test data filtered by incident
+ensuring precise alignment between traffic time series and incident
+                                                                                                  type. As shown in Table 7, IGSTGNN consistently achieves low
+logs:
+                                                                                                  prediction errors across diverse categories, outperforming baselines
+      • Data Filtering and Selection: We began by loading the                                     even when they are enhanced with incident features.
+        raw sensor metadata and incident logs. To create focused
+        and manageable datasets, we filtered this data to include                                 Table 7: Performance comparison (MAE) across different in-
+        only mainline sensors from three specific California coun-                                cident types on the Alameda dataset.
+        ties (Alameda, Contra Costa, and Orange) for the year 2023.
+      • Temporal Alignment: The continuous traffic sensor read-
+        ings were aggregated into discrete 5-minute time windows.                                  Incident Type           IGSTGNN (Ours)       DSTAGNN+I            D2 STGNN+I
+        Each incident record was then precisely aligned and mapped                                 Hazard                       12.82                 13.02                13.37
+        to a single 5-minute window based on its occurrence times-                                 Accident                     13.22                 13.52                14.17
+        tamp. This step is crucial for synchronizing the incident                                  Breakdown                    12.40                 13.01                12.94
+                                                                                                   Weather                      8.50                  9.36                 10.56
+        information with the traffic time series.
+                                                                                                   Other                        14.25                 14.47                14.98
+      • Geocoding and Spatial Relation Tensor Construction:                                        Police                       15.11                 15.62                16.22
+        To compute spatial relationships, a unified coordinate sys-
+        tem is required. While sensors had latitude and longitude,
+        incidents were located by postmiles. We used the official                                 A.3.2 ICSF Module Superiority Study. In this section, we compare
+        Caltrans Postmile Query Tool to convert incident post-                                    ICSF with two representative baseline fusion approaches, which
+        miles into precise latitude and longitude coordinates. With                               are detailed below.
+        this information, we constructed the spatial relationship
+        tensor (𝑫), whose three dimensions for each incident-sensor                                  MLP Fusion. This method serves as a simple fusion baseline. It
+        pair represent their Gaussian-transformed Euclidean dis-                                  simply concatenates all relevant feature vectors (e.g., incident
+        tance, Gaussian-transformed road network distance, and                                    and sensor representations) into a single, flattened vector. This
+        their binary upstream/downstream relationship.                                            combined vector is then processed by a Multi-Layer Perceptron
+      • Feature Engineering and Data Splitting: Additional                                        (MLP) to produce a fused output, without explicitly modeling any
+        time-based features, such as the time of day and day of the                               structural or spatial relationships.
+        week, were engineered from the timestamps. Finally, the                                      IMP Fusion (Iterative Message Passing). This is a more complex,
+        complete time-ordered dataset for each region was chrono-                                 graph-inspired approach. In this mechanism, incident and sensor
+        logically split into training (70%), validation (15%), and test-                          nodes are treated as nodes in a bipartite graph. For a fixed number of
+        ing (15%) sets.                                                                           iterations, they exchange information through a message-passing
+                                                                                                  process, where each node updates its representation based on the
+A.2       Incident Taxonomy                                                                       aggregated messages from its neighbors in the previous round.
+To clarify the scope of external disturbances modeled in this study,
+we list the specific incident types and descriptions included in our                                               ICSF (Ours)           MLP Fusion           IMP Fusion
+
+dataset in Table 6. The dataset covers 6 major categories and 30                                                                         MAPE
+
+fine-grained descriptions.                                                                                      Contra
+                                                                                                                 Costa
+
+   Table 6: Taxonomy and Definitions of Incident Types.
+
+ Incident Type   Typical Examples              Key Definitions / Clarification                                   Alameda
+
+ Hazard          Traffic Hazard, Debris        Impediments obstructing traffic flow (e.g.,
+                                               objects/animals).
+ Accident        1141 En Route, Collision      Vehicle collisions. “1141”: Injury acci-
+                                               dent requiring ambulance response.                 Figure 5: MAPE (%) results of the ICSF module superiority
+ Breakdown       Disabled Vehicle, Flat Tire   Vehicles stopped due to mechanical fail-
+                                               ures (non-collision).
+                                                                                                  study.
+ Weather         Fog, Wind, Rain, Snow         Adverse atmospheric conditions affecting
+                                               visibility/friction.
+ Other           Fire, Sigalert, Roadwork      Misc. events. “Fire”: Vehicle or roadside             The MAPE results, shown in Figure 5, demonstrate the superior-
+                                               fire.                                              ity of our proposed ICSF module. On both datasets, ICSF achieves
+ Police          Police Activity, Advisory     Law enforcement activities not directly
+                                               involving collisions.
+                                                                                                  the lowest MAPE. This result validates our design choice: simple
+                                                                                                  feature concatenation (MLP) is insufficient to capture complex spa-
+                                                                                                  tial relationships, while an overly complex iterative method (IMP)
+                                                                                                  may be difficult to optimize. In contrast, our ICSF module strikes
+                                                                                                  a more effective balance between fusion effectiveness and model
+                                                                                                  complexity.
+                                                                                             12
+

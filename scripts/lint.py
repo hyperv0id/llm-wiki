@@ -20,7 +20,38 @@ import sys
 from collections import defaultdict
 
 WIKI = os.path.join(os.path.dirname(__file__), "..", "wiki")
+RAW = os.path.join(os.path.dirname(__file__), "..", "raw")
 TODAY = datetime.date.today()
+
+
+def check_disguised_pdfs():
+    """被 git 跟踪的 raw/ 文件不得实为 PDF。
+
+    `*.pdf` 被 .gitignore 排除，但把 PDF 改名成 .md/.txt 就能绕过（raw/equal-snr.md
+    曾因此让一份 35MB 的 PDF 进了 git 历史）。这里按魔数查，不依赖扩展名。
+    """
+    import subprocess
+
+    try:
+        tracked = subprocess.run(
+            ["git", "ls-files", "raw"],
+            cwd=os.path.dirname(RAW),
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.split()
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return []
+    hits = []
+    for rel in tracked:
+        path = os.path.join(os.path.dirname(RAW), rel)
+        try:
+            with open(path, "rb") as f:
+                if f.read(5) == b"%PDF-":
+                    hits.append(f"{rel} — 被跟踪文件实为 PDF（改名绕过了 .gitignore 的 *.pdf）")
+        except OSError:
+            continue
+    return hits
 
 ALLOWED_TYPES = {"concept", "technique", "entity", "source-summary", "analysis"}
 META_PAGES = {"index", "log", "overview"}
@@ -86,7 +117,6 @@ def main():
     target_names = resolve_targets(args.targets, pages)
 
     severe, warn, info = [], [], []
-
     def add(bucket, page, msg):
         bucket.append(f"{page} — {msg}")
 
@@ -167,6 +197,9 @@ def main():
 
         if inbound[name] == 0:
             add(warn, name, "孤立页面（无任何其他页面链入）")
+
+    for msg in check_disguised_pdfs():
+        add(severe, "raw/", msg)
 
     if args.text:
         print(f"Checked {len(target_names)} page(s) (total wiki: {len(pages)})")

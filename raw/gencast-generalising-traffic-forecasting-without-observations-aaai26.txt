@@ -1,0 +1,671 @@
+                                      The Fortieth AAAI Conference on Artificial Intelligence (AAAI-26)
+
+
+
+
+       Generalising Traffic Forecasting to Regions Without Traffic Observations
+                      Xinyu Su1,2 * , Majid Sarvi1 , Feng Liu1 , Egemen Tanin1 , Jianzhong Qi1†
+                          1
+                              School of Computing and Information Systems, The University of Melbourne
+              2
+                  Artificial Intelligence Thrust, The Hong Kong University of Science and Technology (Guangzhou)
+                        {suxs3@student., majid.sarvi@, feng.liu1@, etanin@, jianzhong.qi@}unimelb.edu.au
+
+
+
+
+                              Abstract
+  Traffic forecasting is essential for intelligent transportation
+  systems. Accurate forecasting relies on continuous observa-                       t         t+1                       t         t+1
+  tions collected by traffic sensors. However, due to high de-               (a) Scattered unobserved locations    (b) Unobserved region
+  ployment and maintenance costs, not all regions are equipped
+  with such sensors. This paper aims to forecast for regions                                                              Forecast
+                                                                                                  ST Model
+  without traffic sensors, where the lack of historical traffic                                                     Unobserved Region
+  observations challenges the generalisability of existing mod-                         (c) Incorporating static auxiliary information
+  els. We propose a model named GenCast, the core idea of
+  which is to exploit external knowledge to compensate for the                 Expert              Physical
+  missing observations and to enhance generalisation. We in-                  Knowledge           Principles
+  tegrate physics-informed neural networks into GenCast, en-                                                          Forecast
+                                                                                                  ST Model
+  abling physical principles to regularise the learning process.                                                  Unobserved Region
+  We introduce an external signal learning module to explore                    Whole Region       Dynamic
+  correlations between traffic states and external signals such as
+                                                                                                   Signals
+  weather conditions, further improving model generalisability.
+  Additionally, we design a spatial grouping module to filter lo-            (d) Ours: Integrating physics priors and dynamic external signals
+  calised features that hinder model generalisability. Extensive
+  experiments show that GenCast consistently reduces forecast-
+  ing errors on multiple real-world datasets.                                Figure 1: Illustration of the problem setting and modelling
+                                                                             strategies. Upper: (a) Scattered unobserved locations vs.
+                                                                             (b) Unobserved region (focus). Blue bubbles = observed
+Code — https://github.com/suzy0223/GenCast
+                                                                             locations; red hollow bubbles = unobserved ones; and red
+Extended version — https://arxiv.org/abs/2508.08947                          solid bubbles = targets. Lower: Comparison of different
+                                                                             modelling strategies: (c) Static auxiliary features (e.g., POIs,
+                                                                             geo-coordinates); (d) Physics priors and dynamic external
+                         Introduction                                        signals (e.g., weather) for improving generalisation (ours).
+Traffic forecasting is essential for intelligent transporta-
+tion systems, enabling optimisations such as real-time route
+planning and transportation scheduling. Accurate traffic                     locations of interest without sensors, i.e., unobserved loca-
+forecasting yields substantial social and economic bene-                     tions (Zheng et al. 2023; Xu et al. 2025), while extrapola-
+fits by improving travel efficiency, reducing congestion-                    tion models take a step further and forecast for such loca-
+related losses, and supporting sustainable urban develop-                    tions (Hu et al. 2023, 2024c). Although these models have
+ment (Zheng et al. 2020; Qi et al. 2022). However, high de-                  produced promising results for scattered unobserved loca-
+ployment costs of traffic sensors often result in their sparse               tions (Fig. 1a), they struggle when applied to large continu-
+and limited spatial coverage (Wu et al. 2021), creating a gap                ous regions without traffic sensors (Fig. 1b), i.e., traffic fore-
+between limited traffic observations and the need for fine-                  casting for unobserved regions (Su et al. 2024).
+grained, wide-coverage forecasting.
+                                                                                We consider traffic forecasting for a region without traffic
+   To bridge this gap, recent works study kriging and extrap-
+                                                                             observations that is adjacent to (or enclosed by) observed
+olation. Kriging models estimate current traffic conditions at
+                                                                             regions. As Fig. 1b illustrates, the region with red hollow
+   * Work partially done after Xinyu Su joined The Hong Kong                 bubbles does not have traffic observations at current time t,
+University of Science and Technology (Guangzhou).                            which is adjacent to the region with observations as denoted
+    †
+      Corresponding author.                                                  by the blue bubbles. We aim to forecast for the unobserved
+Copyright © 2026, Association for the Advancement of Artificial              region for a future time (the red bubbles at time t + 1). This
+Intelligence (www.aaai.org). All rights reserved.                            setting is practical due to the staged deployment of sensors
+
+
+                                                                     15761
+or unbalanced regional development (Su et al. 2024).                          sic spatial-temporal patterns. The resulting groups enable
+   The state-of-the-art (SOTA) model for this setting,                        GenCast to learn shared patterns of a group and suppress dis-
+STSM (Su et al. 2024), masks locations in observed regions                    ruptive signals local to individual locations (Lin et al. 2023).
+that are similar to the unobserved region and is trained to                      Overall, our contributions are summarised as follows:
+forecast for such locations, with the aim to generalise to un-                   (1) We propose a traffic forecasting model, GenCast, that
+observed regions. The similarity is defined based on static                   aims to generalise to regions without observations.
+auxiliary features, i.e., POI categories and geo-coordinates                     (2) We design (i) a physical principle-guided loss to-
+(Fig. 1c), which, however, do not capture the dynamic na-                     gether with continuously differentiable spatial embeddings
+ture of traffic patterns, thus limiting generalisation capacity.              and (ii) a cross-domain fusion module to fuse dynamic
+   Another work, KITS (Xu et al. 2025), creates virtual                       weather signals with traffic observations. These modules
+nodes at random locations and trains a model to forecast for                  guide GenCast to generalise to regions without traffic ob-
+such nodes, instead of masking the already-observed loca-                     servations through external knowledge and signals.
+tions. It implicitly assumes scattered unobserved locations                      (3) We propose a spatial grouping module that filters
+of a known density (the virtual nodes are created to match                    out noisy localised signals while preserving region-invariant
+this density), thereby introducing a structural prior that lim-               patterns to further strengthen model generalisability.
+its generalisability to large continuous unobserved regions.                     (4) We conduct extensive experiments on real-world
+   To address these limitations, we propose to exploit more                   datasets. The results show that GenCast consistently excels
+versatile forms of guidance to enhance the generalisation of                  SOTA baselines, reducing forecasting errors by up to 3.1%.
+traffic forecasting models to regions without traffic observa-
+tions. We explore two guidance signals: (1) physical prin-
+ciples that encode inherent traffic dynamics generalisable                                          Related Work
+across regions; and (2) dynamic external signals available                    Kriging and extrapolation aim to infer current or fu-
+across regions that closely correlate with traffic patterns.                  ture observations at unobserved locations (Hu et al. 2023,
+These guidance signals offer a principled way to bridge the                   2024a,b,c). However, as discussed in the introduction, ex-
+gap between observed and unobserved regions. Accordingly,                     isting methods often struggle to generalise, particularly to
+we propose a traffic forecasting model generalisable to un-                   regions without traffic observations. Next, we briefly review
+observed regions named GenCast.                                               representative strategies to improve model generalisation.
+   To incorporate physical principles, we exploit the                            Physics-guided approaches have been proposed to en-
+Lighthill–Whitham–Richards (LWR) equation (Lighthill                          hance generalisability of spatial-temporal models (Hwang
+and Whitham 1955; Richards 1956) as a soft learning con-                      et al. 2021; Hettige et al. 2024; Verma, Heinonen, and Garg
+straint (i.e., a loss term). LWR governs the relationships be-                2024). In the context of traffic forecasting, these approaches
+tween traffic density and flow in a road network. Using it                    fall into two categories: (1) simulating latent dynamics via
+poses two technical challenges: (1) The LWR equation con-                     neural ODEs or energy-based models (Ji et al. 2022; Wang
+siders both traffic density and flow, while density data are                  et al. 2022), which typically require fully observed traffic
+typically unavailable. (2) Applying LWR in model learning                     data to initialise hidden model states; and (2) imposing traf-
+requires partial derivative over space, while most traffic fore-              fic flow constraints (e.g., LWR) via physics-informed neu-
+casting models consider a graph over locations of interest                    ral networks (PINNs) (Raissi, Perdikaris, and Karniadakis
+which are discrete and not directly differentiable.                           2019; Shi, Mo, and Di 2021; Zhang et al. 2024), which often
+   To address these challenges, we reformulate the LWR                        assume continuous spatial locations. Our model introduces
+constraint based on traffic speed, yielding a physical con-                   differentiable spatial embeddings to enable PINNs on traffic
+straint without requiring explicit density/flow data. We in-                  graphs, which are discrete.
+troduce two continuous spatial embeddings that enable au-                        Other studies use external signals to enhance forecast-
+tomatic differentiation: (i) SE-L, a large language model                     ing performance by capturing invariant spatial-temporal pat-
+(LLM)-based embedding that encodes semantic attributes                        terns from external datasets (Li et al. 2024) or environmen-
+(e.g., POIs and road structure); and (ii) SE-H, a GeoHash-                    tal signals (e.g., weather, events) (Mystakidis and Tjortjis
+based embedding that preserves spatial locality. These em-                    2024; Zhou et al. 2024; Su et al. 2025a; Ruan et al. 2025)
+beddings serve as differentiable proxies for locations on a                   These studies use such signals to help detect irregular events
+graph, enabling residual-based physical loss computation.                     or handle short-term missing data. The use of such signals
+   To further utilise dynamic external signals, we exploit                    to guide model generalisation to unobserved regions, com-
+global weather observations from ECMWF (Muñoz Sabater                        bined with advanced spatial-temporal graph networks, re-
+2019), for their universal availability and strong correlation                mains underexplored. A full discussion is provided in Ap-
+with dynamic traffic patterns (Nigam and Srivastava 2023).                    pendix A of our online technique report (Su et al. 2025b).
+We introduce an attention-based fusion module to learn the
+correlations between weather and traffic patterns.
+   Beyond introducing external guidance signals, it is also
+                                                                                                    Preliminaries
+crucial to filter patterns local to individual locations (e.g., in-           Region and Region Graph. Following Su et al. (2024),
+duced by a traffic accident) that are non-generalisable to un-                we represent a region as a graph G = (V, E), where V de-
+observed regions. We propose a spatial grouping module that                   notes N locations of interest and E represents their connec-
+dynamically learns to group locations based on their intrin-                  tions based on spatial proximity. Each location is associated
+
+
+                                                                      15762
+with a feature vector, forming a matrix L ∈ RN ×F that en-                thereby achieving generalisation to the unobserved region.
+codes static attributes such as geo-coordinates, road network             As both views share identical pipelines, we omit subscripts
+information, or regional descriptors. The specific features,              Go and Gm o hereafter. Further backbone details are in Ap-
+which can be raw attributes or embeddings, may vary across                pendix B (Su et al. 2025b).
+different methods. For each vi ∈ V , we use xi to denote the
+series of traffic observations at location vi and xti ∈ RC to             Our Proposed Modules. We power GenCast with four
+denote the C different types of observations (e.g., speed and             modules to achieve high generalisability to unobserved re-
+volume) at time t, if there are such observations collected.              gions: spatial and temporal encoder, external signal en-
+                                                                          coder, spatial grouping module, and physics-informed
+Observed and Unobserved Regions. We consider two                          module (coloured in almond).
+disjoint but adjacent regions (i.e., graphs): an observed re-                We design a spatial-temporal encoder to embed node
+gion Go = (Vo , Eo ) and an unobserved region Gu =                        geo-locations and time indices into differentiable represen-
+(Vu , Eu ), where Vo ∩ Vu = ∅. We denote No = |Vo | and                   tations (Lenc and TEenc ), enabling back-propagation for
+Nu = |Vu |. Graphs Go and Gu together form the input re-                  model optimisation guided by a physical principle-based
+gion graph G = (V, E), where V = Vo ∪ Vu , N = No + Nu                    loss. These embeddings are fused with the input Xt−T +1:t
+and Eo + Eu ⊆ E.                                                          through an STE layer to produce the initial representation
+Weather Data. We collect weather data from the ECMWF                      H0 ∈ RT ×N ×D , where D is the hidden dimensionality.
+ERA5 dataset (Muñoz Sabater 2019), provided in a gridded                    To further utilise dynamic external signals, we match the
+format with 9 km × 9 km resolution. For each grid cell i at               nodes with weather data by their geo-locations. We denote
+time t, the weather observation is denoted as xtw,i ∈ RCw ,               the matched weather data by Xt−T wx
+                                                                                                              w +1:t
+                                                                                                                     . An external signal
+where Cw = 4 is the number of weather attributes (2-meter                 encoder (i.e., a cross-attention module) fuses these signals
+temperature, surface net solar radiation, surface runoff, and             with H0 , producing an enriched representation H0f use .
+total precipitation). We denote the full weather observations                Then, H0f use is fed into the ST model as part of the con-
+at time t as Xtw ∈ RNw ×Cw , where Nw is the number of                    trastive learning process. To improve model generalisability,
+grid cells overlapping the input region G.                                we encourage the learning of essential patterns by filtering
+Problem Statement. Given region G = (V, E) = Go ∪                         out localised signals. We introduce a spatial grouping mod-
+Gu , location features L corresponding to V , traffic obser-              ule that softly assigns each node to a small number of spa-
+vations Xt−T   +1:t
+                    for Go over the past T time steps, and                tial groups via learnable weights. To avoid group represen-
+           Go
+                                                                          tations being impacted by ad hoc local features, we apply an
+weather observations Xt−Tw
+                             w +1:t
+                                    for G over the past Tw time           entropy loss Lspg to promote confident, near one-hot assign-
+steps (T and Tw may vary and hence are denoted differ-
+ently), we aim to learn a function f to forecast the traffic              ments. This allows each node to primarily contribute to one
+                      ′                                                   representative group, supporting clearer group-level repre-
+conditions X̂t+1:t+T
+              Gu        for Gu over the next T ′ time steps:              sentations and better generalisation to unobserved regions.
+                  ′
+        X̂t+1:t+T = f (Xt−T +1:t
+                                 ; Xt−T w +1:t
+                                               ; G; L).     (1)              Besides outputting learned graph representations as men-
+          Gu            Go          w
+                                                                          tioned earlier, the ST model also produces forecasts
+ We note that observed (or unobserved) regions (locations)                           ′
+                                                                          X̂t+1:t+T , which are fed into the physics-informed mod-
+refer to regions (locations) with (or without) traffic observa-           ule with an automatic differentiation step to compute spatial
+tions. Both types of regions (locations) have weather obser-              and temporal derivatives. A residual R is computed based
+vations from the ECMWF ERA5 dataset.                                      on LWR. The physics loss Lphy minimises this residual to
+                                                                          encourage confinement to physical laws of traffic dynamics.
+                      Methodology
+Model Overview                                                            Model Training. GenCast is optimised with a loss func-
+                                                                          tion of four terms, a forecast loss Lpred that encourages ac-
+Fig. 2 overviews GenCast. The backbone (in gray) adopts                   curate forecasts at the masked locations, plus the contrastive
+a contrastive architecture with a pseudo-observation gen-                 loss Lcl , spatial grouping loss Lspg , and physics loss Lphy as
+erator, following (Su et al. 2024). Each epoch constructs                 mentioned above. Note that, except for Lcl , all other losses
+a masked graph Gm   o by randomly masking a subgraph of
+                                                                          are computed based on the masked graph Gm        o to simulate
+Go , producing two input views: original XGo t−T +1:t and                 unobserved locations and enhance generalisation.
+               t−T +1:t
+masked XGm   o          . Pseudo-observations are generated                            L = Lpred + λLcl + µLspg + θLphy                (2)
+for masked locations to compute spatial (geo-coordinate)
+and temporal (traffic-series) similarity matrices, which feed              Here, θ and µ are hyper-parameters. The contrastive learn-
+GCNs and TCNs to capture respective dependencies.                         ing loss weighting follows Su et al. (2024).
+   The two views are processed by GCNs and TCNs (i.e., a
+                                                                          Model Inference. For inference, we first compute pseudo-
+spatial-temporal model (Wu et al. 2019)) to produce fore-
+                                         ′              ′                 observations for the unobserved locations, and let graph
+casts and graph representations Zt+T Go and Zt+T Gm        o ,            G = Go + Gu with pseudo-observations (for Gu ) be Gm .
+with representations taken from the final time step t + T ′               Then, the model forward process described above is run to
+following Liu et al. (2022). A contrastive loss, Lcl , is ap-             generate forecasts for Gm , from which forecasts for the un-
+                 ′             ′
+plied over Zt+T
+              Go   and Zt+TGmo
+                                 to promote consistent fore-              observed locations can be extracted.
+casts with and without masked (i.e., unobserved) locations,                 Next, we detail the four proposed modules of GenCast.
+
+
+                                                                  15763
+                                                                                                                      Physics Residual
+                                           𝑙𝑏                                              Free Flow Traffic                                            Physics Loss
+                                                                                                                     𝜕𝑋෠                  𝜕𝑋෠
+                                                                         0     1             Speed 𝑋𝑓𝑠𝑝𝑑        𝑅=       + (2𝑋෠ − 𝑋𝑓𝑠𝑝𝑑 )           𝐿𝑝ℎ𝑦 = Huber_𝑙𝑜𝑠𝑠(R)
+                                                     Matching                      2                                 𝜕𝑡                   𝜕𝑙
+                                      N′
+                                                    Geo-locations        3     4           Forecast 𝑋෠𝐺𝑡:𝑡+𝑇′        Forecasting Loss
+     0   1        𝑋𝐺𝑡−𝑇+1:𝑡                                                                             𝑚
+             2
+                     𝑚
+                     𝑜
+                                                                                                        𝑜
+                                                                                                                                                       Masked locations with
+    3                                                               ST Model                                                                           pseudo-observation
+         4
+                              STE          External Signal                                   Graph-view
+                                                                                                                     Contrastive Loss                  Observed locations
+                              Layer           Encoder                Spatial                Representation
+     0   1                                                          Grouping
+             2                                                                                                                                         Data flow
+    3    4                                                                                   Assignment          Spatial Grouping Loss
+                                   Temporal                   Spatial
+                                  Embedding                  Embedding                       Weights 𝑊𝑠          𝐿𝑠𝑝𝑔 = ℋ(𝑊𝑠 [𝑖, : ])                  Gradient Path
+                 𝑋𝐺𝑡−𝑇+1:𝑡
+                    𝑜
+
+
+
+
+Figure 2: Overview of GenCast. From the observed graph Go , a masked view Gm        o is formed by randomly masking a subgraph.
+Temporal and spatial embeddings are fused with both view inputs via a spatial-temporal embedding (STE) layer to produce
+                  0
+initial features Hm and H 0 , respectively. External signals (weather) are aligned to nodes by geo-coordinates and fused with
+node features through an external signal encoder, yielding fused representations. These are passed to a spatial-temporal (ST)
+model with a spatial grouping module, producing forecasts, graph representations, and learnable soft grouping scores for each
+node. The training objective combines: (1) forecast loss (Lpred ), (2) contrastive loss for cross-view consistency (Lcl ), (3) group-
+aware regularisation (Lspg ), and (4) a physics loss (Lphy ) computed from LWR residuals to enforce traffic-dynamic constraints.
+
+
+Spatial and Temporal Encoder                                                               layer output, discarding the special tokens [CLS] and [SEP],
+We encode temporal and spatial features into differentiable                                produces L′hash ∈ RNo ×S×dbert . Here, S is reused to de-
+embeddings to enable physics residual computation.                                         note the GeoHash string length, and dbert is the embedding
+                                                                                           dimensionality. To capture semantic dependencies within
+Temporal Embedding. We construct a time embedding                                          L′hash , we feed it into a multi-layer Transformer encoder,
+TE that captures daily traffic cycles. Each observed time                                  and we apply mean pooling along the character dimension
+step is assigned a position index within the day (TE[i] = i                                of the output to obtain the SE-H, Lhash ∈ RNo ×dhash .
+mod Td ), where Td is the number of time intervals per day.                                   We use Lenc to denote spatial embeddings (Lllm or
+The time embedding TE is encoded using sinusoidal func-                                    Lhash ) when the context is clear. We add TEenc and Lenc
+tions to produce
+           h  a smooth    andcontinuousi representation:                               to obtain STE, and concatenate it with Xt−T +1:t as H0 .
+                      TE              TE
+TEenc = sin 2π · Td , cos 2π · Td .                                                        External Signal Encoder
+                                                                                           For external weather signals, each traffic location vi is
+Spatial Embedding. We introduce two spatial feature en-                                    matched to its nearest weather station sj based on proximity:
+coding strategies: (1) LLM-based spatial embedding (SE-
+                                                                                              Xwx,i = Xw,j ∗ (i) , where j ∗ (i) = arg min dist(vi , sj ),                      (3)
+L) and (2) GeoHash-based spatial embedding (SE-H). They                                                                                             sj ∈Sw
+differ in their input features (and hence processing mecha-                                 where Sw denotes the set of all weather stations, and Xwx,i
+nisms) to suit different location feature availability settings.                           is the external signal assigned to location vi . After matching,
+   LLM-based spatial embedding. SE-L is computed with                                      we obtain an external signal tensor Xwx ∈ RTw ×No ×Cw ,
+two steps: (i) location description generation and (ii) em-                                where Tw is the weather window length and Cw is the num-
+bedding generation. Location description generation con-                                   ber of weather features. Empirically, we associate each traf-
+structs textual descriptions for each location by prompt-                                  fic observation with a 12-hour weather context in the past,
+ing an LLM (Sun et al. 2025) with geo-coordinates, ge-                                     i.e., Tw =12, to account for the lasting impact of weather.
+ometric properties of the surrounding area, POI informa-                                      To capture traffic–weather interdependencies, we apply
+tion and attributes of the nearest road segments (see Ap-                                  cross-attention by projecting H0 into queries Q, and Xwx
+pendix B (Su et al. 2025b)). The location description of S                                 into keys K and values V. Temporal attention scores
+tokens, Lt ∈ RNo ×S , is fed into a frozen LLaMA3 8B In-                                   αt,t′ are used to aggregate weather signals: Htwx =
+struct (Meta 2024). The final token embedding from the last                                PTw              t′                   T ×No ×D
+                                                                                               t′ =1 αt,t′ V , yielding Hwx ∈ R             . Recall that D
+hidden layer of the model is SE-L, Lllm ∈ RNo ×dllm .                                      is the hidden dimensionality.
+   GeoHash-based spatial embeddings. When location fea-                                       We use gated fusion to fuse weather and traffic signals:
+tures are unavailable beyond the geo-coordinates, we use
+                                                                                                  H0f use = ReLU FCh z ⊙ H0 + (1 − z) ⊙ Hwx
+                                                                                                                                                                       
+                                                                                                                                                                            ,
+GeoHash (Niemeyer 2008) to compute spatial embeddings                                                                                                                           (4)
+                                                                                                        z = σ FCs (H0 ) + FCt (Hwx ) ,
+                                                                                                                                    
+SE-H. There are two main steps: (i) GeoHash string gener-
+ation and (ii) embedding generation. GeoHash string gen-                                    where FC denotes linear layers, σ(·) is the sigmoid func-
+eration applies GeoHash coding on the geo-coordinates of                                   tion, and ⊙ denotes element-wise multiplication. The fused
+a location to convert them into a fixed-length alphanumeric                                output H0f use is then passed through the ST model to gen-
+string, the length of which decides spatial precision. The em-                                                                                  ′
+                                                                                           erate node-level forecasts X̂t+1:t+T
+                                                                                                                        Gm      and graph representa-
+bedding generation step then embeds the GeoHash string us-                                                 ′             ′
+                                                                                                                          o
+
+ing a pre-trained character-BERT (Li 2023). The last hidden                                tions Zt+T
+                                                                                                  Go  and Zt+T
+                                                                                                           Gmo
+                                                                                                               for loss computation.
+
+
+                                                                                   15764
+Spatial Grouping Module                                                  speed – the speed at which vehicles travel under low traf-
+We adopt spatial grouping to softly cluster locations into la-           fic density, and ρmax denotes the maximum traffic density,
+tent groups (see Fig. 9 in Appendix B (Su et al. 2025b)), en-            where vehicles are fully packed. This can also be written as:
+                                                                                                                        
+abling GenCast to capture shared group-level patterns and                                                         x
+                                                                                             ρ = ρmax 1 −                              (8)
+filter out ad hoc patterns at individual locations, with the                                                    xf spd
+help of an entropy regularisation term.                                  Putting it into Eq. 7 yields:
+                                                                                                                 
+    We add a spatial grouping module to each layer of the                              ρmax ∂x               2x     ∂x
+                                                                                   −             + ρmax 1 −            =0              (9)
+ST model. For the output feature map Hl ∈ RNo ×T ×D                                    xf spd ∂t            xf spd ∂l
+from the l-th layer, we first perform temporal average pool-              Multiplying both sides by − ρfmax
+                                                                                                            x spd
+                                                                                                                   gives: ∂x
+                                                l                                                                         ∂t + (2x −
+ing to obtain a static spatial representation H′ ∈ RNo ×D .                       ∂x
+We then divide the D channels into cg (a hyperparameter)                 xf spd ) ∂l = 0. The left-hand side is the physics residual R:
+channel groups and reshape the representation into Zl ∈                                         ∂x                  ∂x
+              ′
+                                                                                           R=      + (2x − xf spd )                  (10)
+R(No ·cg)×d , where d′ = D/cg, producing No × cg sam-                                           ∂t                  ∂l
+                                                                            Further details on the derivation of the physics residual
+ples. This transformation enables the model to capture fine-
+                                                                         are in Appendix B (Su et al. 2025b).
+grained features across channel partitions.                                 As the system is not assumed to be closed, the model en-
+                         l
+    We also project H′ ∈ RNo ×D to obtain a learnable                    forces local flow conservation across connected segments
+Wc ∈ RNo ×(sg·cg·cg) , where sg is the number of spatial                 consistent with LWR principles. The Huber loss (Huber
+groups (a hyperparameter). Then, we reshape it to obtain                 1992) penalises violations of flow conservation to enforce
+Wc ∈ R(sg·cg)×(No ·cg) , and we map Wc to obtain the rep-                these physical constraints
+resentations of group centres as: C = Softmax(Wc )Zl ∈                                        Lphy = Huber(R, δ).                    (11)
+            ′
+R(sg·cg)×d , i.e., the representation of each group centre is             Here, δ denotes the Huber threshold. To account for dataset-
+determined by all input samples.                                         specific error scales, we adopt an adaptive strategy. After a
+    The group assignment score is computed via a distance-               warm-up run (an epoch using the RMSE loss), we compute
+based softmax, where cdist(·, ·) computes the pairwise Eu-               the τ -quantile of the physical residuals to set δ, where τ is a
+clidean distances between all location samples and centres:              tunable hyperparameter. Notably, when τ = 100%, the Hu-
+                                                                       ber loss reduces to RMSE. The model is then re-initialised
+     Ws = Softmax −cdist(Zl , C) ∈ R(No ·cg)×(sg·cg) .     (5)           and trained using the Huber loss with this fixed δ.
+                                                                            During model training, Eq. 10 becomes:
+   GenCast encourages each sample to be confidently as-
+signed to a representative group, suppressing the influence                                ∂ X̂               ∂ X̂
+                                                                                   R=           + 2X̂ − Xf spd ·       ,             (12)
+of ad hoc features at individual locations that introduce in-                            ∂TEenc                  ∂Lenc
+                                                                                                  ′
+consistent signals and obscure generalisable group-level pat-             where X̂ = X̂t+1:t+T     denotes model forecasts based on
+terns. To this end, we apply an entropy minimisation loss on                             Gmo
+
+the soft assignment weights:                                             the masked graph, and Xf spd ∈ RN ×1 represents estimated
+                               N ·cg
+                                                                         free-flow speed at each location (Xiong, Zhou, and Bennett
+                          1    X                                         2023). The partial derivatives with respect to TEenc and
+               Lspg =                H(Ws [i, :]),         (6)
+                        N · cg i=1                                       Lenc are computed via automatic differentiation.
+
+  where Ws [i, :] denotes the soft assignment weights of                                        Experiments
+the i-th sample to all sg · cg latent groups, forming a                  Experimental Setup
+probability distribution over group assignments. H(p) =
+   P
+− j pj log(pj + ϵ), where pj denotes the soft assignment                 Datasets. We evaluate GenCast on four highway (PEMS-
+                                                                         Bay, PEMS07, PEMS08, METR-LA) datasets and one ur-
+probability of a sample to the j-th latent group. Lower en-
+                                                                         ban (Melbourne) dataset, sampled every 5 or 15 minutes (de-
+tropy will encourage sharper group membership.
+                                                                         tails in Appendix C (Su et al. 2025b)). We use ERA5-Land
+Physics-informed Module                                                  weather data (Muñoz Sabater 2019) (hourly, 9km×9km)
+                                                                         with four traffic-related variables: temperature, solar radia-
+The physics-informed module introduces a constraint with
+the LWR model (Lighthill and Whitham 1955; Richards                      tion, precipitation, and runoff. Region and road network
+1956). LWR describes the evolution of traffic density over               data for GenCast-L are from OpenStreetMap (2018).
+space (location l) and time (t) using a conservation law for-               Following prior work (Zheng et al. 2023; Su et al. 2024),
+mulated as Eq. 7, where ρ = ρ(l, t) denotes traffic density,             we use traffic records from the past two hours to forecast for
+andx = x(l, t) represents traffic velocity (i.e., speed).                the next two hours, i.e., T = T ′ = 2 hours. Each dataset
+                                                                         is split into training, validation, and test sets in a 4:1:5 spa-
+                        ∂ρ   ∂(ρx)
+                           +       = 0.                    (7)           tial ratio, ensuring spatial adjacency within each split. Lo-
+                        ∂t    ∂l
+                                                                         cations in the training and validation sets are treated as ob-
+   As traffic density observations are not commonly avail-               served, while test locations are unobserved. The space-based
+able, we rewrite the equation using velocity, assuming a                 split is performed horizontally or vertically based on geo-
+closed system with a functional density-velocity relation-               coordinates. We generate four spatial splits per dataset and
+ship (Greenshields   1935;
+                        Xiong, Zhou, and Bennett 2023):
+                                                                        report results on average. Temporally, the first 70% of data
+                    ρ
+x = xf spd 1 − ρmax , where xf psd denotes the free flow                 is used for training, and the remaining 30% for testing.
+
+
+                                                                 15765
+                                                                               9.5                                       10.0
+Competitors. We compare with a transductive Kriging                                        w/-all     w/o-wx                              w/-all     w/o-wx
+model GE-GAN (Xu et al. 2020), inductive Kriging models                                    w/o-phy    w/o-SE                              w/o-phy    w/o-SE
+                                                                               9.0                                            9.5
+IGNNK (Wu et al. 2021), INCREASE (Zheng et al. 2023)                                       w/o-spg    w/o-TE                              w/o-spg    w/o-TE
+                                                                          RMSE                                      RMSE
+and KITS (Xu et al. 2025), and the SOTA model for unob-                        8.5                                            9.0
+served region forecasting STSM (Su et al. 2024).
+                                                                               8.0                                            8.5
+Implementation Details. All baselines use their default                                  GenCast-H     GenCast-L                        GenCast-H     GenCast-L
+                                                                                                  Model                                          Model
+settings. For imputation-based models, we adapt their ob-
+                                                                                           (a) PEMS07                                   (b) PEMS-Bay
+jective to forecast future values. Our model is trained with
+Adam (initial lr = 0.01), batch size 32, and masking ratio
+σm = 0.5, tuning hyperparameters on the validation set. All               Figure 3: Ablation study results. We include results on the
+experiments are run on an NVIDIA A100 (80GB) GPU. We                      other datasets in the appendix. Same below.
+report RMSE, MAE, MAPE, and R2 – the first three measure
+errors and R2 reflects improvement over historical averages.                     8              GenCast-L                  8                  GenCast-L
+More details are in Appendix C.1 (Su et al. 2025b).                                             GenCast-L-w/o-spg                             GenCast-L-w/o-spg
+                                                                                 6                                         6
+
+Results                                                                   Density4                                  Density4
+
+                                                                                 2                                         2
+Overall Results. Table 1 reports forecast errors averaged
+over two hours (24 time steps for highway datasets, and                          0                                         0
+                                                                                     0        1      2         3                    0       1      2          3
+8 time steps for urban traffic datasets). Our model, with                                    Entropy of Ws                                 Entropy of Ws
+either variant GenCast-H (using GeoHash embeddings) or                                   (a) Ws of Layer 1                          (b) Ws of Layer 2
+GenCast-L (using LLM embeddings), consistently outper-
+forms all competitors. Our model reduces forecast errors
+                                                                          Figure 4: SPG entropy: GenCast-L vs. w/o-spg (PEMS07).
+by up to 3.1% and increases R2 by up to 125.6% on the
+Melbourne dataset. We further conducted paired t-tests and
+Wilcoxon signed-rank tests between our model and the best
+baseline across all datasets. The results show that our model             weather), respectively; w/o-SE and w/o-TE remove spa-
+consistently outperforms the baselines with statistically sig-            tial and temporal embeddings, respectively, together with
+nificant improvements p ≪ 10−8 .                                          the physics constraint. As Fig. 3 shows, all variants lead to
+                                                                          higher errors, confirming the effectiveness of the modules.
+   STSM, the SOTA model, is the best baseline in most cases
+                                                                             For GenCast-L, the physics constraint is particularly im-
+(16 out of 20). GE-GAN and IGNNK underperform due to
+                                                                          portant, as the frozen spatial embeddings are less effective
+limited information flow. GE-GAN relies on static similar-
+                                                                          without additional guidance. This is evidenced by the high
+ity, while IGNNK struggles with message propagation path
+                                                                          errors of w/o-TE, where only spatial embeddings are used.
+construction. INCREASE iteratively masks and reconstructs
+                                                                          In contrast, GenCast-H uses simpler, trainable spatial em-
+nodes using partial observations and static similarities, over-
+                                                                          beddings, which function without physical constraints.
+looking dynamic dependencies. KITS creates virtual nodes
+                                                                             In contrast, w/o-spg has similar impact across datasets,
+inside the observed region. This setup limits generalisability
+                                                                          showing its generalise applicability. We further compare the
+to outside, unobserved regions, which is our setting.
+                                                                          entropy of spatial grouping weights Ws between GenCast-L
+Comparison between Spatial Embedding Strategies.                          and its w/o-spg variant across all splits on PEMS07 (Fig. 4).
+As shown in Table 1, GenCast-L achieves better perfor-                    GenCast-L has sharp peaks near zero entropy, suggesting
+mance on PEMS07 and PEMS08, while GenCast-H per-                          confident and sparse (i.e., close to one-hot) assignments.
+forms better on PEMS-Bay, METR-LA, and Melbourne. We                      The variant w/o-spg has more flat distributions and higher
+attribute this discrepancy to the quality of SE-L. PEMS-Bay               entropy, reflecting more diffuse and ambiguous groupings.
+and METR-LA data were collected long ago (Table 3, Ap-                    These results confirm that our spatial grouping module ef-
+pendix C.1 (Su et al. 2025b)), whereas SE-L uses up-to-                   fectively encourages confident group selection, filtering out
+date OpenStreetMap information. Changes in the physical                   localised features that could otherwise harm generalisation.
+environment over time may result in a mismatch between                    Parameter Study. We study the impact of key hyperpa-
+the generated embeddings and the conditions at the data                   rameters, including the number of spatial/channel groups in
+collection time. In addition, the Melbourne dataset spans a               the grouping module, loss weights θ, µ, τ , and weather win-
+small, homogeneous CBD area, making it difficult for SE-L                 dow length Tw . Results in Appendix C.4 (Su et al. 2025b)
+to capture distinctive spatial features or meaningful prop-               show that GenCast performs well under consistent settings
+agation patterns. In contrast, SE-H is generated from geo-                across datasets, i.e., GenCast does not need heavy tuning.
+coordinates and is updated during training, making it more
+adaptable and robust to different environments.                           Impact of Unobserved Ratio. We vary the ratio of un-
+                                                                          observed nodes in G from 0.2 to 0.8 on all datasets. Each
+Ablation Study. We compare GenCast with five variants:                    dataset is split horizontally or vertically, and results are av-
+w/o-phy, w/o-spg, and w/o-wx remove the physics con-                      eraged over four setups. Fig. 5 compares the top three base-
+straint, spatial grouping loss, and cross-domain encoder (i.e.,           lines with our model. GenCast consistently performs the
+
+
+                                                                  15766
+             Dataset                 Metric             GE-GAN                  IGNNK             INCREASE            STSM        KITS    GenCast-H   GenCast-L     Improve
+                                     RMSE↓               20.772                  11.398              8.399             8.390      9.574     8.285       8.253        1.64%
+                                     MAE↓                15.436                   9.016              5.396             5.111      5.150     5.116       5.073        0.74%
+              PEMS07
+                                     MAPE↓                0.270                   0.179              0.124             0.123      0.135     0.122       0.121        1.63%
+                                     R2 ↑                -4.174                  -0.618              0.168            0.169       0.094     0.193       0.197       16.57%
+                                     RMSE↓               23.405                  10.646              8.375             7.925      8.182     7.880       7.863        0.79%
+                                     MAE↓                17.613                   8.138              5.097             4.899     4.863      4.776       4.728        2.78%
+              PEMS08
+                                     MAPE↓                0.298                   0.160              0.118             0.114      0.115     0.113       0.112        1.75%
+                                     R2 ↑                -6.531                  -0.642              0.031            0.136       0.083     0.146       0.150       10.51%
+                                     RMSE↓               25.801                  10.051              8.860             8.773      9.435     8.683       8.692        1.03%
+                                     MAE↓                24.822                   6.596              5.339             5.390     5.270      5.192       5.139        2.49%
+             PEMS-Bay
+                                     MAPE↓                0.407                   0.160              0.134             0.134      0.138     0.131       0.131        2.10%
+                                     R2 ↑                -5.856                  0.042               0.196            0.210       0.094     0.228       0.225        8.43%
+                                     RMSE↓               32.303                  14.825             13.151            12.952     13.916    12.720      12.886        1.79%
+                                     MAE↓                26.371                  12.119              9.062             9.010     8.910      8.792       8.799        1.33%
+             METR-LA
+                                     MAPE↓                0.507                   0.311              0.272             0.270      0.293     0.265       0.267        1.85%
+                                     R2 ↑                -4.901                  -0.258              0.025            0.048      -0.086     0.086       0.063       79.58%
+                                     RMSE↓               10.233                  14.262              9.579             9.175     10.026     9.009       9.258        1.81%
+                                     MAE↓                 7.891                  12.296              7.627             7.308      7.971     7.083       7.253        3.08%
+             Melbourne
+                                     MAPE↓                0.374                   0.939              0.408             0.388     0.415      0.366       0.370        2.27%
+                                     R2 ↑                -0.213                  -1.810             -0.042            0.027      -0.165     0.061       0.012       125.56%
+
+Table 1: Overall model performance. “↓”/“↑” indicate lower/larger is better. The best baseline results are underlined, and the
+best results are in bold. “Improve” means the errors reduced by GenCast-L compared with the best baseline model.
+
+   10.5                                                   11.0
+                    INCREASE         GenCast-L                             INCREASE         GenCast-L
+                                                                                                                                                 PEMS-Bay (Ring Split)
+   10.0                                                   10.5                                                           Model
+       9.5
+                    STSM             GenCast-H
+                                                          10.0
+                                                                           STSM             GenCast-H                                     RMSE↓    MAE↓ MAPE↓            R2 ↑
+                    KITS                                                   KITS
+                                                                                                                         GE-GAN           26.073   25.147   0.411      -6.395
+RMSE                                                   RMSE
+       9.0                                                    9.5
+       8.5                                                    9.0                                                        IGNNK            12.881   10.056   0.198      -0.808
+       8.0                                                    8.5                                                        INCREASE          8.662    5.126   0.126       0.178
+       7.5                                                    8.0
+                                                                                                                         STSM              8.599   5.052    0.129       0.189
+       7.0                                                    7.5
+             0.2   0.3   0.4   0.5   0.6   0.7   0.8                0.2   0.3   0.4   0.5   0.6   0.7   0.8              KITS              9.087    4.942   0.134       0.098
+                    Unobserved Ratio                                       Unobserved Ratio
+                                                                                                                         GenCast-H         8.323    4.929   0.123       0.241
+                   (a) PEMS07                                         (b) PEMS-Bay                                       GenCast-L         8.583    4.734   0.125       0.191
+                                                                                                                         Improve          3.21%    4.21%    2.38%      27.51%
+        Figure 5: Model performance vs. unobserved ratio.                                                                                                NREL
+                                                                                                                         Model
+                                                                                                                                          RMSE↓ MAE↓ MAPE↓               R2 ↑
+                                                                                                                         GE-GAN           12.142    9.169   7.444      -0.358
+best, confirming its robustness against the unobserved ratio.                                                            IGNNK            13.732   10.444   2.409      -0.697
+                                                                                                                         INCREASE          8.534    6.045   2.730       0.177
+Impact of Space Splits. The relative position of the ob-                                                                 STSM              7.733   5.050    1.789       0.326
+served and unobserved regions may also impact model per-                                                                 KITS              8.704    5.513   1.776       0.314
+formance. We test model robustness with a ring split on                                                                  GenCast-w/wx      7.620    4.770   1.750       0.345
+PEMS-Bay, reflecting city layouts. Experiments show that                                                                 Improve          1.46%    5.54%    1.46%      5.83%
+GenCast again consistently outperform all baseline models,
+achieving up to a 27.5% improvement in R2 (Table 2).                                                                    Table 2: Results on PEMS-Bay (Ring Split) and NREL.
+Domain Generalisability of GenCast. We further adapt
+GenCast to the solar power NREL dataset (NREL 2018),
+using GenCast-w/wx (i.e., without spatial embeddings or                                                               hance generalisation to unobserved regions. It employs two
+physics constraints) due to domain complexity. As shown                                                               continuously differentiable spatial embeddings to support
+in Table 2, it still outperforms all baselines, demonstrating                                                         physics-informed learning. A spatial grouping module fil-
+strong generalisability.                                                                                              ters localised, non-transferable features. We evaluated Gen-
+                                                                                                                      Cast on real-world traffic datasets. The results show that it
+Additional Results. See Appendix C (Su et al. 2025b).                                                                 consistently outperforms SOTA models across different set-
+                                                                                                                      tings, achieving up to 3.1% reduction in forecast error and up
+                                           Conclusion                                                                 to 125.6% improvement in R2 . Although GenCast achieves
+We proposed a model named GenCast to address the chal-                                                                strong generalisation across regions, the relatively low R2
+lenges in traffic forecasting for unobserved regions. Unlike                                                          indicates room for improvement. Future work will focus
+purely data-driven approaches, GenCast uses physics knowl-                                                            on balancing cross-region generalisability and local fidelity
+edge and external spatial-temporal data (e.g., weather) to en-                                                        through adaptive or hybrid modelling strategies.
+
+
+                                                                                                              15767
+                  Ethical Statement                                     Lin, K.-Y.; Du, J.-R.; Gao, Y.; Zhou, J.; and Zheng, W.-S.
+All datasets used in this study are publicly available and do           2023. Diversifying Spatial-temporal Perception for Video
+not contain any personally identifiable information. There              Domain Generalization. NeurIPS, 56012–56026.
+are no ethical concerns associated with this work.                      Liu, X.; Liang, Y.; Huang, C.; Zheng, Y.; Hooi, B.; and Zim-
+                                                                        mermann, R. 2022. When Do Contrastive Learning Signals
+                  Acknowledgments                                       Help Spatio-Temporal Graph Forecasting? In SIGSPATIAL,
+                                                                        5:1–5:12.
+This work is in part supported by the Australian Research
+Council (ARC) via Discovery Projects DP230101534 and                    Meta. 2024. LLaMA Models. https://www.llama.com/. Ac-
+DP240101006. Jianzhong Qi is supported by ARC Future                    cessed: 2025-03-01.
+Fellowship FT240100170. Feng Liu is supported by the                    Muñoz Sabater, J. 2019. ERA5-Land Hourly Data from
+ARC with grant numbers DE240101089, LP240100101,                        1950 to Present. https://cds.climate.copernicus.eu/cdsapp#
+DP230101540 and the NSF&CSIRO Responsible AI pro-                       !/dataset/reanalysis-era5-land. Accessed: 2025-07-30.
+gram with grant number 2303037.                                         Mystakidis, A.; and Tjortjis, C. 2024. Traffic Congestion
+                                                                        Prediction and Missing Data: A Classification Approach Us-
+                                                                        ing Weather Information. International Journal of Data Sci-
+                       References                                       ence and Analytics, 1–20.
+Greenshields, B. D. 1935. A Study of Traffic Capacity. Pro-             Niemeyer, G. 2008. GeoHash. https://github.com/davetroy/
+ceedings of the Highway Research Board, 448–477.                        geohash. Accessed: 2025-03-01.
+Hettige, K. H.; Ji, J.; Xiang, S.; Long, C.; Cong, G.; and              Nigam, A.; and Srivastava, S. 2023. Hybrid Deep Learning
+Wang, J. 2024. AirPhyNet: Harnessing Physics-Guided                     Models for Traffic Stream Variables Prediction during Rain-
+Neural Networks for Air Quality Prediction. In ICLR.                    fall. Multimodal Transportation, 100052.
+Hu, J.; Liang, Y.; Fan, Z.; Chen, H.; Zheng, Y.; and Zimmer-            NREL. 2018. Solar Power Data for Integration Stud-
+mann, R. 2023. Graph Neural Processes for Spatio-temporal               ies. https://www.nrel.gov/grid/solar-power-data.html. Ac-
+Extrapolation. In KDD, 752–763.                                         cessed: 2025-03-01.
+Hu, J.; Liang, Y.; Fan, Z.; Liu, L.; Yin, Y.; and Zimmer-               OpenStreetMap. 2018. OpenStreetMap US Northeast Data
+mann, R. 2024a. Decoupling Long-and Short-term Patterns                 Dump. https://download.geofabrik.de/. Accessed: 2023-03-
+in Spatiotemporal Inference. IEEE Transactions on Neural                01.
+Networks and Learning Systems, 16328–16340.                             Qi, J.; Zhao, Z.; Tanin, E.; Cui, T.; Nassir, N.; and Sarvi, M.
+Hu, J.; Liu, X.; Fan, Z.; Liang, Y.; and Zimmermann, R.                 2022. A Graph and Attentive Multi-Path Convolutional Net-
+2024b. Towards Unifying Diffusion Models for Probabilis-                work for Traffic Prediction. IEEE Transactions on Knowl-
+tic Spatio-temporal Graph Learning. In SIGSPATIAL, 135–                 edge and Data Engineering, 6548–6560.
+146.                                                                    Raissi, M.; Perdikaris, P.; and Karniadakis, G. E. 2019.
+Hu, J.; Liu, X.; Fan, Z.; Yin, Y.; Xiang, S.; Ramasamy,                 Physics-informed Neural Networks: A Deep Learning
+S.; and Zimmermann, R. 2024c. Prompt-Based Spatio-                      Framework for Solving Forward and Inverse Problems In-
+Temporal Graph Transfer Learning. In CIKM, 890–899.                     volving Nonlinear Partial Differential Equations. Journal of
+Huber, P. J. 1992. Robust Estimation of a Location Parame-              Computational physics, 686–707.
+ter. In Breakthroughs in Statistics: Methodology and distri-            Richards, P. I. 1956. Shock Waves on the Highway. Opera-
+bution, 492–518.                                                        tions Research, 42–51.
+Hwang, J.; Choi, J.; Choi, H.; Lee, K.; Lee, D.; and Park, N.           Ruan, W.; Dang, X.; Zhou, Z.; Lyu, S.; and Liang, Y. 2025.
+2021. Climate Modeling with Neural Diffusion Equations.                 A Retrieval Augmented Spatio-Temporal Framework for
+In ICDM, 230–239.                                                       Traffic Prediction. arXiv:2508.16623.
+Ji, J.; Wang, J.; Jiang, Z.; Jiang, J.; and Zhang, H. 2022.             Shi, R.; Mo, Z.; and Di, X. 2021. Physics-informed Deep
+STDEN: Towards Physics-guided Neural Networks for Traf-                 Learning for Traffic State Estimation: A Hybrid Paradigm
+fic Flow Prediction. In AAAI, 4048–4056.                                Informed by Second-order Traffic Models. In AAAI, 540–
+Li, H. 2023. Char-BERT: Character-level BERT Model.                     547.
+https://huggingface.co/lhy/char-bert-base-uncased.       Ac-            Su, X.; Liu, F.; Chang, Y.; Tanin, E.; Sarvi, M.; and Qi, J.
+cessed: 2025-03-01.                                                     2025a. Dualcast: A model to Disentangle Aperiodic Events
+Li, Z.; Xia, L.; Shi, L.; Xu, Y.; Yin, D.; and Huang, C.                from Traffic Series. In IJCAI.
+2024. OpenCity: Open Spatio-temporal Foundation Mod-                    Su, X.; Qi, J.; Tanin, E.; Chang, Y.; and Sarvi, M. 2024.
+els for Traffic Prediction. arXiv:2408.10269.                           Spatial-temporal Forecasting for Regions without Observa-
+Lighthill, M. J.; and Whitham, G. B. 1955. On Kinematic                 tions. In EDBT, 488–500.
+Waves. II. A Theory of Traffic Flow on Long Crowded                     Su, X.; Sarvi, M.; Liu, F.; Tanin, E.; and Qi, J. 2025b. Gen-
+Roads. Proceedings of the Royal Society of London. Series               eralising Traffic Forecasting to Regions without Traffic Ob-
+A. Mathematical and Physical Sciences, 317–345.                         servations. arXiv:2508.08947.
+
+
+                                                                15768
+Sun, F.; Chang, Y.; Tanin, E.; Karunasekera, S.; and Qi,
+J. 2025. FlexiReg: Flexible Urban Region Representation
+Learning. In Proceedings of the ACM SIGKDD Conference
+on Knowledge Discovery and Data Mining, 2702–2713.
+Verma, Y.; Heinonen, M.; and Garg, V. 2024. ClimODE:
+Climate and Weather Forecasting with Physics-informed
+Neural ODEs. In ICLR.
+Wang, J.; Ji, J.; Jiang, Z.; and Sun, L. 2022. Traffic Flow
+Prediction based on Spatiotemporal Potential Energy Fields.
+IEEE Transactions on Knowledge and Data Engineering,
+9073–9087.
+Wu, Y.; Zhuang, D.; Labbe, A.; and Sun, L. 2021. Induc-
+tive Graph Neural Networks for Spatiotemporal Kriging. In
+AAAI, 4478–4485.
+Wu, Z.; Pan, S.; Long, G.; Jiang, J.; and Zhang, C. 2019.
+Graph WaveNet for Deep Spatial-Temporal Graph Model-
+ing. In IJCAI.
+Xiong, H.; Zhou, X.; and Bennett, D. A. 2023. Detecting
+Spatiotemporal Propagation Patterns of Traffic Congestion
+from Fine-grained Vehicle Trajectory Data. International
+Journal of Geographical Information Science, 1157–1179.
+Xu, D.; Wei, C.; Peng, P.; Xuan, Q.; and Guo, H. 2020. GE-
+GAN: A Novel Deep Learning Framework for Road Traffic
+State Estimation. Transportation Research Part C: Emerg-
+ing Technologies, 102635.
+Xu, Q.; Long, C.; Li, Z.; Ruan, S.; Zhao, R.; and Li, Z.
+2025. KITS: Inductive Spatio-temporal Kriging with Incre-
+ment Training Strategy. In AAAI, 12945–12953.
+Zhang, J.; Mao, S.; Yang, L.; Ma, W.; Li, S.; and Gao, Z.
+2024. Physics-informed Deep Learning for Traffic State
+Estimation based on the Traffic Flow Model and Compu-
+tational Graph Method. Information Fusion, 101971.
+Zheng, C.; Fan, X.; Wang, C.; and Qi, J. 2020. GMAN: A
+Graph Multi-Attention Network for Traffic Prediction. In
+AAAI, 1234–1241.
+Zheng, C.; Fan, X.; Wang, C.; Qi, J.; Chen, C.; and Chen, L.
+2023. INCREASE: Inductive Graph Representation Learn-
+ing for Spatio-Temporal Kriging. In WWW, 673–683.
+Zhou, Z.; Lyu, G.; Huang, Y.; Wang, Z.; Jia, Z.; and Yang,
+Z. 2024. SDformer: Transformer with Spectral Filter and
+Dynamic Attention for Multivariate Time Series Long-term
+Forecasting. In IJCAI.
+
+
+
+
+                                                               15769
+

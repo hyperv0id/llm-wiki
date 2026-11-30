@@ -1,0 +1,1962 @@
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+000
+001
+      HEPHAESTUS: H IERARCHICAL P ERIODIC H ETERO -
+002   GENEOUS A DAPTIVE S PATIO -T EMPORAL U NIFIED
+003
+004   S YSTEM FOR T RAFFIC F ORECASTING
+005
+006
+       Anonymous authors
+007
+       Paper under double-blind review
+008
+009
+010
+011                                                A BSTRACT
+012
+013            Accurate traffic forecasting requires modeling complex spatio-temporal dynamics
+014            characterized by multi-scale temporal patterns, periodic dependencies, and spatial
+015            heterogeneity. While recent advances in spatio-temporal graph neural networks
+016
+               (STGNNs) have improved predictive performance, they often rely on fixed archi-
+               tectures that lack adaptivity to input-driven variations in temporal granularity and
+017
+               spatial connectivity. In this work, we propose HEPHASTUS1 , a novel framework
+018
+               that unifies adaptive multi-scale temporal modeling, explicit periodicity-aware at-
+019            tention, and dynamic spatial heterogeneity learning within a lightweight, scalable
+020            architecture. Our approach introduces three key components: (i) an Adaptive
+021            Multi-Scale Mixture of Experts (AMS-MoE) that deeply integrates multi-scale
+022            modeling with expert routing, using a dynamic router to automatically assign in-
+023            put sequences of different time scales to specialized experts, each expert focuses
+024            on temporal feature extraction at a specific scale (e.g., local fluctuations or long-
+025            term trends), with scale weights adaptively adjusted according to the time-varying
+026            input characteristics, enabling collaborative capture of global dependencies and
+027
+               local details; (ii) a Periodic Temporal Attention (PTA) mechanism that explicitly
+               captures daily and weekly patterns via parameterized period matrices; and (iii) a
+028
+               Heterogeneous Spatial Attention (HSA) module that balances global structure and
+029
+               local specificity through node embeddings and a learnable pattern library, with
+030            low parametric cost. Experiments on six real-world traffic datasets,PeMS-BAY,
+031            METR-LA, PEMS03 and others, show that the proposed method achieves state-
+032            of-the-art performance across MAE, RMSE, and MAPE, with consistent gains
+033            over existing baselines. Ablation studies confirm the necessity of each design
+034            choice. Our results highlight the importance of adaptive, structured modeling in
+035            capturing the intrinsic dynamics of urban traffic.
+036
+037
+038   1    I NTRODUCTION
+039
+040   Accurate traffic forecasting is a cornerstone of intelligent transportation systems (ITS), enabling
+041   proactive traffic management, route guidance, and urban planning. However, the task remains highly
+042
+      challenging due to the complex spatio-temporal dynamics in traffic networks—characterized by in-
+      tricate spatial dependencies among road segments and multi-granularity temporal patterns across
+043
+      various timescales (e.g., short-term fluctuations, daily cycles, and weekly trends). Moreover, traffic
+044
+      patterns exhibit significant spatial heterogeneity and evolve dynamically over time, further compli-
+045   cating accurate modeling.
+046
+047   Over the past decade, Spatio-Temporal Graph Neural Networks (STGNNs) have become the dom-
+048
+      inant paradigm for traffic prediction, effectively combining graph-based spatial modeling with
+      sequential temporal learning. Early methods either treated traffic data as independent time se-
+049
+      ries (Drucker et al., 1996; Ariyo et al., 2014) or relied on fixed graph structures to model spatial
+050
+      relationships (Yu et al., 2018; Li et al., 2018). While foundational, these approaches often fail to
+051
+052       1
+            In Greek mythology, Hephaestus was renowned for his ability to create intricate tools and structures
+053   through adaptive craftsmanship—a fitting analogy for our model’s multi-scale adaptive routing and hetero-
+      geneous fusion mechanisms.
+
+
+                                                          1
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+054
+      capture the dynamic and heterogeneous nature of real-world traffic systems. Subsequent models in-
+055   corporated attention mechanisms to disentangle periodic dependencies (Guo et al., 2019), integrate
+056   node identity information (Shao et al., 2022a; Liu et al., 2023a), or leveraged pre-training strategies
+057   for long-term pattern extraction (Shao et al., 2022b; Han et al., 2024; Gao et al., 2024). Despite
+058   these advances, most existing methods employ rigid architectural designs that struggle to adapt to
+059   varying temporal granularities and spatial configurations in real traffic data.
+060
+      A critical limitation lies in modeling multi-scale temporal dynamics. Although recent works have
+061   explored hierarchical or multi-resolution architectures (Liu et al., 2022; Shabani et al., 2023; Wu
+062   et al., 2023; Wang et al., 2024b), they typically adopt fixed scale decomposition strategies that cannot
+063   flexibly respond to the intrinsic dynamics of input sequences. This rigidity hinders their ability to
+064   simultaneously capture transient shocks and persistent periodic trends. In the spatial domain, many
+065   models rely on static adjacency matrices based on geographic distance, which fail to reflect time-
+066   varying connectivity and functional similarities among sensors. While adaptive (Wu et al., 2019)
+067   and dynamic graph learning approaches (Li et al., 2023; Shin & Yoon, 2024) have been proposed,
+068   they often incur high parameter costs or fail to balance global consistency with local specificity in
+069
+      large-scale networks.
+070   To address these challenges, we propose HEPHASTUS, a novel spatio-temporal forecasting frame-
+071   work that unifies adaptive multi-scale temporal modeling, periodicity-aware attention, and dynamic
+072   spatial heterogeneity learning within an efficient and scalable architecture. Our approach introduces
+073   three key innovations. First, we design an Adaptive Multi-Scale Mixture of Experts (AMS-MoE)
+074   module that enables input-dependent decomposition and fusion of temporal patterns across multiple
+075
+      scales via a differentiable routing mechanism—moving beyond fixed-scale modeling. Second, we
+      propose a Periodic Temporal Attention (PTA) mechanism that explicitly models daily and weekly
+076
+      periodicities through learnable period matrices PD and PW , enhancing long-term dependency cap-
+077
+      ture via spatio-temporal decoupled computation. Third, we develop a Heterogeneous Spatial At-
+078   tention (HSA) mechanism grounded in node embeddings Se and a learnable pattern library P L,
+079   achieving a dynamic trade-off between shared global structures and node-specific behaviors with
+080   low parametric overhead (O(N r + rCD)).
+081
+      Extensive experiments on six real-world traffic datasets—PeMS-BAY, METR-LA, PEMS03,
+082
+      PEMS04, PEMS07, and PEMS08—demonstrate that HEPHASTUS achieves state-of-the-art
+083
+      (SOTA) performance across major evaluation metrics, including MAE, RMSE, and MAPE, con-
+084   sistently outperforming existing baselines. Ablation studies validate the effectiveness and necessity
+085   of each component. In summary, this work advances spatio-temporal modeling in traffic forecasting
+086   by introducing a unified, adaptive, and efficient framework that better aligns with the multi-scale,
+087   periodic, and heterogeneous nature of real-world traffic systems.
+088
+089
+090
+      2   R ELATED W ORK
+091
+092   Spatio-Temporal Graph Neural Networks (STGNNs). Early traffic forecasting methods (Drucker
+093
+      et al., 1996; Ariyo et al., 2014) relied on classical time series models but failed to capture spatial
+      dependencies. With the rise of graph neural networks, Yu et al. (2018) pioneered a purely convolu-
+094
+      tional architecture for spatio-temporal graph modeling, establishing a foundational framework. Li
+095
+      et al. (2018) modeled traffic flow as a diffusion process on directed graphs and introduced diffu-
+096   sion graph convolution to better capture spatial dynamics. To address periodic patterns, Guo et al.
+097   (2019) decomposed temporal dependencies into recent, daily, and weekly components, using atten-
+098   tion mechanisms to model them separately. More recently, Shao et al. (2022a); Liu et al. (2023a)
+099   proposed incorporating spatial and temporal identity embeddings to resolve sample indistinguisha-
+100   bility without relying on complex graph structures. Concurrently, pre-training frameworks such as
+101   those in Shao et al. (2022b); Han et al. (2024); Gao et al. (2024) have shown effectiveness in captur-
+102   ing long-term spatio-temporal patterns from historical data, which are then transferred or integrated
+103   into downstream forecasting models.
+104   Multi-Scale Temporal Modeling. Multi-scale and hierarchical architectures have demonstrated
+105   success across domains including computer vision, NLP, and time series analysis. By capturing
+106   features at varying temporal granularities, these models can better represent both transient fluctu-
+107   ations and persistent trends. Liu et al. (2022) proposed a pyramid attention mechanism to extract
+      hierarchical temporal representations. Shabani et al. (2023) progressively refines predictions across
+
+
+                                                         2
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+108
+      scales and introduces cross-scale normalization to mitigate distribution shifts. Wu et al. (2023)
+109   transforms 1D time series into 2D tensors via Fourier-based reparameterization, enabling 2D con-
+110   volutions to model intra- and inter-scale dynamics. Wang et al. (2024b;a) decompose time series
+111   into multi-scale components and mix seasonal and trend patterns in both fine-to-coarse and coarse-
+112   to-fine manners, effectively aggregating microscopic and macroscopic information. However, most
+113   existing approaches employ fixed scale decomposition strategies and lack the ability to adaptively
+114   adjust the modeling hierarchy based on input dynamics—a limitation our work aims to overcome.
+115   Dynamic Spatial Modeling. Conventional GNN-based methods often rely on static adjacency ma-
+116   trices (e.g., distance-based graphs) to define the topology of traffic networks. However, real-world
+117   multivariate time series typically lack explicit graph structures, necessitating data-driven discovery
+118   of node relationships. Moreover, traffic network topologies exhibit significant temporal variability
+119   due to changing traffic conditions, rendering static graphs insufficient. To this end, Wu et al. (2019)
+120   introduced a learnable adaptive adjacency matrix, allowing the model to infer latent spatial depen-
+121   dencies from data. Li et al. (2023) further advanced this idea by dynamically generating adjacency
+122   matrices at each time step, significantly improving adaptability in complex urban environments.
+123
+      Shin & Yoon (2024) constructed progressive graphs by learning trend similarities between nodes,
+      combined with diffusion causal convolution and gated activation units for enhanced temporal model-
+124
+      ing. While effective, such methods often incur high parameter overhead or lack explicit mechanisms
+125
+      to balance global consistency with local specificity—challenges addressed in our approach.
+126
+127
+128   3     P ROBLEM D EFINITION
+129
+130   Given a historical traffic sequence Xt−H+1:t ∈ RN ×H×d over the past H time steps, the goal of
+131   traffic forecasting is to predict the future F time steps by learning a model M(·) with parameters θ.
+132   Formally, this can be expressed as:
+133                                                    M(·)
+134
+                                 [Xt−H+1 , . . . , Xt ] −−−→ [Xt+1 , . . . , Xt+F ],                     (1)
+                                                         θ
+135
+136
+      where each observation Xi ∈ RN ×d , N denotes the number of spatial nodes (e.g., sensors), and d
+      is the feature dimension. In our setting, d = 1, representing either traffic volume or speed.
+137
+138
+139   4     M ETHODOLOGY
+140
+141   4.1   M ODEL A RCHITECTURE
+142
+143   The overall architecture of HEPHASTUS illustrated in Figure 1,Input sequences are first normal-
+144
+      ized via RevIN (Kim et al., 2022). The normalized data are processed by the AMS-MoE module,
+      which decomposes the input into multiple scales using Moving-Patch and routes to top-K experts
+145
+      via a learnable router. Each expert contains stacked ST-Blocks, where Periodic Temporal Attention
+146
+      (PTA) captures daily/weekly patterns using periodic embeddings, and Heterogeneous Spatial At-
+147   tention (HSA) models spatial dependencies through node-specific transformations from a low-rank
+148   pattern library. The outputs of selected experts are aggregated and passed to an MLP predictor, fol-
+149   lowed by inverse RevIN for denormalization. The entire framework is end-to-end trainable, enabling
+150   adaptive, efficient, and structured spatio-temporal learning.
+151
+152   4.2   A DAPTIVE M ULTI -S CALE M IXTURE OF E XPERTS A RCHITECTURE
+153
+154   To enable adaptive multi-scale modeling tailored to the intrinsic characteristics of each input time
+155   series, we design a Adaptive Multi-Scale Mixture of Experts (AMS-MoE) architecture. This
+156   framework consists of two main components: (1) Temporal-aware routing mechanism that dy-
+157   namically assigns importance weights to multiple scale-specific “experts”, and (2) Adaptive aggre-
+158
+      gation module that combines expert outputs according to these weights.
+159   Moving-Patch. We propose an enhanced patching mechanism that improves upon existing ap-
+160   proaches in (Nie et al., 2023) and (Chen et al., 2024) by introducing dynamic temporal context
+161   through overlapping patches with boundary preservation. Given an input sequence of length H, the
+      method processes the data in three key phases:
+
+
+                                                         3
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+162
+        6                                    Predictor                                        Periodic Temporal Attention
+163                                                                                                                                  …               𝐑𝐻×𝑁×𝐷
+        5                        Multi-Scale Aggregator
+164                                                                              Weight
+165    Multi-Scale Transformer ST-Blocks                                                                       Multi-Head Temporal Cross-Attention
+                                                         ..
+166                                                       .
+
+167                                      Heterogeneous Spatial Attention                              Linear                    Linear                Linear
+
+168                        ST-Block                                                                      Q                      K                              V
+
+                                             Periodic Temporal Attention
+169                                                                                                                …                𝐑𝐻×𝑁×𝐶                         𝐑𝐻×𝑁×𝐶
+             L×                                                                                                                                           …
+170                                                                                                              H
+                                                                                                                   …                𝐑𝐻×𝑁×𝐶
+171                                                                                                                                                       H
+                                 4       Heterogeneous Spatial Attention
+172                        ST-Block                                                           Heterogeneous Spatial Attention
+173                                                                                                                                      …           𝐑𝑁×𝐻×𝐷
+                                 3           Periodic Temporal Attention
+174
+175                                                                                                                  Multi-Head Spatial Cross-Attention
+
+176     Patch Size Selection(Top K)
+            PatchSize S1      PatchSize S2       PatchSize S3     …     PatchSize SM
+177                                                                                                   Linear                         Linear      Gated Fusion Linear
+
+                                                                                                         Q                      K                             V
+178
+        2                  Moving-Patch & Multi-Scale Router
+179                                                                                                                …                𝐑𝑁×𝐻×𝐶                         𝐑𝑁×𝐻×𝐶
+        1                               RevIN Layer                                                                                                       …
+180                                                                                                              N
+                                                                                                                   …                𝐑𝑁×𝐻×𝐶
+                                                                                                                                                          N
+181                                  Original Time Series
+
+182
+183                                                             Figure 1: Overview of HEPHASTUS.
+184
+185
+             1. Left-Padding with Boundary Replication: To maintain temporal continuity at sequence
+186
+                boundaries, we extend the input by prepending P − 1 copies of the initial element:
+187
+188                            X̃ = [Xt−H+1 , . . . , Xt−H+1 , Xt−H+1 , Xt−H+2 , . . . , Xt ] ∈ RN ×(H+P −1)×d                                                              (2)
+                                     |         {z          }
+189                                                             P −1
+190             where P is the patch size.
+191
+             2. Sliding Patch Extraction: We then extract overlapping patches with stride 1 across the
+192
+                extended sequence:
+193
+194                                     pi = [X̃i , X̃i+1 , . . . , X̃i+P −1 ] ∈ RN ×P ×d                        for       i = 0, . . . , H − 1,                            (3)
+195                                                   H−1
+                    This generates H patches P = {pi }i=0 ∈ RN ×H×P ×d with dense temporal coverage.
+196
+                                                                  (P ·d)×C
+197          3. Linear Projection: Apply learnable weight W ∈ R                                                           to flatten and project patches:
+                                                                                                               N ×H×C
+198                                                                    H = reshape(P) · W ∈ R                               ,                                               (4)
+199
+                    where reshape(·) flattens last two dimensions.
+200
+201   Temporal-Aware Expert Routing. Each “expert” in our AMS-MoE corresponds to a Transformer
+202   encoder operating at a fixed patch size, representing one temporal resolution. To determine which
+203   scales are most relevant for the current input, we introduce a temporal decomposition-based
+204   router, which extracts key temporal features from the raw input sequence Xt ∈ RN ×H×C .
+205   For each candidate patch size pi ∈ {p1 , . . . , pM }, we apply the moving-patch operation and to
+206   combine these multi-scale representations through a gating mechanism:
+207
+208
+                   Xpatch = Softmax(F(Xt )) · [MovingPatchp1 (Xt ), . . . , MovingPatchpM (Xt )],                                                                           (5)
+209
+210   where F(·) : RN ×H×C → RN ×M is a learnable projection layer that produces fusion weights for
+211   each patch size. These components are concatenated with the original input and passed through a
+212   linear transformation to yield a compact temporal representation Xh ∈ Rd .
+213
+      Based on Xh , the router computes soft assignment probabilities over all available patch sizes (i.e.,
+214
+      experts):
+215
+                             R(Xh ) = Softmax (Xh Wr + ϵ · Softplus(Xh Wnoise )) ,                                               ϵ ∼ N (0, 1),                              (6)
+
+
+                                                                                          4
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+216
+      where Wr , Wnoise ∈ Rd×M are trainable parameters, and M denotes the total number of patch sizes.
+217   The injected noise encourages exploration during training and prevents premature convergence to
+218   suboptimal scales.
+219
+220
+      Finally, we enforce sparsity via Top-K selection:
+221                                         
+                                              R(Xh )i if i ∈ TopK(R(Xh ))
+222                              R(Xh )i =                                                               (7)
+                                              0         otherwise.
+223
+224
+225   This yields a sparse gating vector R(Xh ) ∈ RM , assigning non-zero weights only to the top-K
+226   selected scales.
+227   Multi-Scale Output Aggregation. Let Xit = MovingPatchpi (Xt ) ∈ RN ×H×C denote the i-th
+228   Moving-Patch branch with patch size Si . Ei denote the i-th ST-Block. The final aggregated output
+229   is computed as:
+230                                     M
+                                        X
+231                                           S R̄(Xh )i > 0 · R̄(Xh )i · Ei (Xit ),
+                                                            
+                               Xout =                                                                    (8)
+232                                     i=1
+233
+234
+      where S(·) is the indicator function ensuring only activated experts contribute to the output.
+235   This formulation mirrors classical MoE designs but extends it to the multi-scale time-series domain
+236   by incorporating temporal-aware routing and dynamic alignment of heterogeneous outputs.
+237
+238   4.3   P ERIODIC T EMPORAL ATTENTION M ECHANISM
+239
+240   Traffic flow data exhibits strong periodic patterns, especially on a daily and weekly basis. To better
+241   capture such temporal regularities in the self-attention mechanism, we introduce an enhanced time-
+242   aware attention module that incorporates learnable periodic embeddings.
+243
+      Let H ∈ RN ×H×C be the input. We define two learnable periodic embedding matrices:
+244
+245                                   PD ∈ RLD ×dtid ,       PW ∈ RLW ×dtiw ,                            (9)
+246
+247   where LD = 288 (5-minute intervals per day), LW = 288 × 7, and dtid , dtiw are embedding dimen-
+248   sions. For each time step t, we retrieve embeddings based on t mod LD and t mod LW , forming a
+249   concatenated periodic embedding:
+250                                                                       H
+251
+                       Pe = [PD [t mod LD , :] ∥ PW [t mod LW , :]]t=1 ∈ RH×(dtid +dtiw ) .            (10)
+252
+253   Next, we apply a linear projection using a trainable weight matrix Wqt ∈ R(dtid +dtiw )×D to trans-
+254   form Pe into a query-compatible representation:Pe′ = Pe Wqt ∈ RH×D .This projected embed-
+255   ding is then broadcast across all spatial nodes to form the final time-aware query tensor:Qt =
+256   Broadcast(Pe′ ) ∈ RN ×H×D .The key Kt and value Vt tensors are computed following standard
+257   self-attention procedures via learnable projections:
+258
+                                         Kt = HWkt ,         Vt = HWvt ,                               (11)
+259
+260   where Wkt , Wvt ∈ RC×D are learnable projection matrices, resulting in Kt , Vt ∈ RN ×H×D .The
+261   cross-attention score are subsequently computed as:
+262
+263
+                                                                 Qt Kt⊤
+                                                                         
+264                                       At = softmax            √           ,                        (12)
+265                                                                 D
+266
+267   with At ∈ RN ×H×H encoding temporal dependencies across distinct spatial nodes. The output of
+268   the periodic temporal transformer, denoted Zt ∈ RN ×H×D , is then obtained via Zt = At Vt .We
+269   further incorporate layer normalization, residual connections, and a multi-head mechanism in the
+      design.
+
+
+                                                         5
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+270
+      4.4    H ETEROGENEOUS S PATIAL ATTENTION M ECHANISM
+271
+272   To address the spatial indistinguishability problem in traffic forecasting, we propose a novel spatial
+273   attention mechanism that explicitly models both shared and node-specific patterns across the road
+274   network. Let H ∈ RN ×H×C denote the input spatiotemporal feature tensor. First, we introduce
+275   a learnable node embedding matrix Se ∈ RN ×r , which is randomly initialized and updated end-
+276   to-end during training. This matrix captures intrinsic characteristics of each node. To incorporate
+277   temporal dynamics, we broadcast Se across the time dimension to obtain S̃e ∈ RN ×H×r .
+278   The query representation Qs is computed by first applying a linear transformation on H:
+279
+280                                                Q′ = HWqs1 ,        Wqs1 ∈ RC×dq ,                                                 (13)
+281
+282   where Q′ ∈ RN ×H×dq . Then, we concatenate Q′ with S̃e , followed by another linear projection:
+283
+                                         Qs = [S̃e ∥ Q′ ]Wqs2 ,             Wqs2 ∈ R(r+dq )×D ,                                       (14)
+284
+285   resulting in Qs ∈ RN ×H×D .
+286
+      Next, we design two complementary value representations: one for capturing shared global patterns
+287
+      (Vsc ) and another for modeling node-specific behaviors (Vss ).
+288
+289   Common Linear. The shared component is obtained via a globally shared weight matrix:
+290
+                                         Vsc = HWvc ∈ RN ×H×D ,                        Wvc ∈ RC×D .                                   (15)
+291
+292
+293
+       A. Gated Fusion Linear                       B. Common Linear   Node Embedding          Pattern Library   C. Specific Linear
+294                                                          C×D                 1×r                    C×D                  C×D
+
+295                                                                              …                       …
+                                1-
+296
+                                                    N                  N                   r                     N
+297                         σ
+                                                              …                                                               …
+                                                                                 …
+298      Common Linear          Specific Linear
+299
+300
+                                     Figure 2: The structure of the Gated Fusion Linear.
+301
+302
+303
+      Specific Linear. For the node-specific component, directly assigning an individual transformation
+      matrix per node would result in excessive parameterization (O(N × C × D)). Instead, inspired
+304
+      by tensor decomposition techniques, we decompose the full parameter tensor into low-rank com-
+305
+      ponents. Specifically, we define a pattern library tensor P L ∈ Rr×C×D and reuse the previously
+306   defined node embeddings Se ∈ RN ×r to generate adaptive transformations through tensor multipli-
+307   cation:
+308                                 X r
+                              (i)
+309                         Wvs   =     Se [i, k] · P L[k, :, :] ∈ RC×D , ∀i ∈ [N ].               (16)
+310                                               k=1
+
+311                                                                        (i)
+      This yields a set of node-adaptive matrices {Wvs }N    i=1 , enabling efficient yet expressive node-
+312   specific mappings:
+313                                    (i)              (i)
+                                     Vss   = H[i, :, :]Wvs  , ∀i ∈ [N ],                              (17)
+314
+315   which are concatenated to form Vss ∈ RN ×H×D .
+316   Gated Fusion. We then dynamically fuse Vsc and Vss using a gating mechanism. Concatenating
+317   these along the channel axis and passing through a sigmoid function produces λ ∈ [0, 1]:
+318
+319                                          λ = σ([Vsc ∥ Vss ]Wg ),             Wg ∈ R2D×1 ,                                         (18)
+320
+321   To enable element-wise modulation, we expand λ into a full-sized gate tensor Λ ∈ RN ×H×D by
+322   broadcasting it across the spatial and temporal dimensions. The final fused value representation
+323   is then computed via the Hadamard product:Vs = Λ ◦ Vsc + (1 − Λ) ◦ Vss .where ◦ denotes the
+      Hadamard (element-wise) product, and 1 is a tensor of ones with the same shape as Λ.
+
+
+                                                                       6
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+324
+      Finally, the key representation Ks is derived similarly to standard self-attention via Ks = HWks ,
+325   With all components ready, we compute spatial cross-attention along the spatial axis:
+326
+                                                            Qs Ks⊤
+                                                                   
+327
+                                          As = softmax       √        ,                            (19)
+328                                                            D
+329
+330   with As ∈ RH×N ×N encoding spatial dependencies across distinct time frames. The output of the
+331   heterogeneous spatial transformer, denoted Zs ∈ RN ×H×D , is then obtained via Zs = As Vs .We
+332   further incorporate layer normalization, residual connections, and a multi-head mechanism in the
+333   design.
+334
+335   4.5   L OSS F UNCTION
+336
+337   We adopt MAE as the prediction loss function:
+338
+                                                           F   N
+339                                                  1 XX
+340                  Lp = M AE Xt+1:t+F , X̂t+1:t+F =             Xi,j − X̂i,j .                           (20)
+                                                      N F i=1 j=1
+341
+342
+      When training models with a Mixture-of-Experts (MoE) architecture, optimizing solely for predic-
+343   tion error often induces severe load imbalance across experts. A well-documented issue is routing
+344   collapse (Shazeer et al., 2017), wherein the router converges to consistently selecting only a small
+345   subset of experts, thereby starving the remaining experts of training signals. To counteract this, we
+346   adopt an auxiliary balancing loss following the methodology of (Fedus et al., 2022; Dai et al., 2024),
+347   which explicitly encourages uniform utilization across all experts and mitigates routing collapse.:
+348
+349                       M                           T                                         T
+                          X                       1 X                                       1X
+350            Laux = M         fi ri ,   fi =          I(Expert i selected at t),   ri =         si,t .   (21)
+351                       i=1
+                                                 KT t=1                                     T t=1
+352
+353
+      Here, fi denotes the token assignment frequency to expert i, while ri represents the mean router
+      probability for that expert.
+354
+355   Combining the prediction loss and auxiliary loss functions yields the model’s total loss function as:
+356
+357                                                 L = Lp + αLaux .                                       (22)
+358
+359
+360   5     E XPERIMENTS
+361
+362   5.1   E XPERIMENTAL S ETUP
+363
+      Datasets. We evaluate our method on six real-world traffic forecasting benchmarks: METR-LA,
+364
+      PEMS-BAY, PEMS03, PEMS04, PEMS07, and PEMS08, covering both traffic speed and volume
+365   prediction tasks. These datasets provide sensor graphs to model spatial dependencies. For repro-
+366   ducibility and fair comparison, all experiments are conducted on the BasicTS (Liang et al., 2022)
+367   platform. Further dataset statistics and preprocessing details are provided in Appendix A.2.1.
+368
+      Implementation. Our model is implemented in PyTorch and trained on a single GeForce RTX
+369
+      4090 GPU. We use standard train/validation/test splits. The model is optimized using Adam with a
+370
+      decaying learning rate and early stopping. Detailed hyperparameter settings, training configurations,
+371   and optimization strategies are included in Appendix A.2.2.
+372
+373   Metrics. We employ three standard evaluation metrics for traffic forecasting, i.e, MAE, RMSE and
+374
+      MAPE. Following previous work, we select the average performance of all predicted 12 horizons
+      on the PEMS03, PEMS04, PEMS07 and PEMS08 datasets. To evaluate the METR-LA and PEMS-
+375
+      BAY datasets, we compare the performance on horizon 3, 6 and 12 (15, 30, and 60 min).
+376
+377   Baselines. We compare against a comprehensive set of baselines, including STGNNs, Identity-
+      aware models, and Transformer-based models. Selected models include STGCN (Yu et al., 2018),
+
+
+                                                            7
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+378                                                                                        Table 1: Performance on METR-LA and PEMS-BAY.
+379
+                      Datasets                              Metrics   STGCN     DCRNN      GWNet     ASTGCN   AGCRN    MTGNN   DGCRN     STID      STAEformer    GMAN       PDFormer    STWave    iTransformer    PatchTST   PathFormer   HEPHASTUS
+380                                                         MAE         2.73       2.65       2.65    3.08     2.86     2.68    2.65      2.83         2.71        2.79       2.83         2.82       3.21           3.38       3.12         2.62
+                                               Horizon 3
+                                                            RMSE        5.28       5.19       5.21    6.12     5.51     5.15    5.18      5.56         5.23        5.52       5.45         5.57       7.16           7.33       6.93         5.13
+381                                            (15 min)
+                                                            MAPE       7.07%      6.93%      6.99%   8.16%    7.26%    6.89%   6.86%    7.78%        6.96%       7.46%       7.77%       7.51%      8.38%          8.69%       7.96%        6.76%
+
+
+      METR-LA
+                                                            MAE         3.21       3.06       3.12    3.79     3.22     3.08    3.06      3.19         3.06        3.16        3.2         3.21       4.15           4.29       3.96         2.93
+382                                            Horizon 6
+                                               (30 min)
+                                                            RMSE        6.36       6.31       6.26    7.62     6.48     6.16    6.19      6.57         6.18        6.53       6.46         6.66       8.66           9.46       7.85         6.05
+                                                            MAPE       8.68%      8.42%      8.39%   10.65%   8.99%    8.21%   8.11%     9.39%        8.41%       8.69%      9.19%        9.31%     9.98%          11.33%      10.55%       8.12%
+383                                            Horizon 12
+                                                            MAE
+                                                            RMSE
+                                                                        3.56
+                                                                        7.39
+                                                                                   3.55
+                                                                                   7.36
+                                                                                              3.55
+                                                                                              7.26
+                                                                                                      4.95
+                                                                                                      9.81
+                                                                                                               3.62
+                                                                                                               7.46
+                                                                                                                        3.49
+                                                                                                                        7.26
+                                                                                                                                3.42
+                                                                                                                                7.18
+                                                                                                                                          3.55
+                                                                                                                                          7.55
+                                                                                                                                                       3.43
+                                                                                                                                                       7.21
+                                                                                                                                                                   3.46
+                                                                                                                                                                   7.23
+                                                                                                                                                                              3.62
+                                                                                                                                                                              7.47
+                                                                                                                                                                                           3.56
+                                                                                                                                                                                           7.54
+                                                                                                                                                                                                      5.55
+                                                                                                                                                                                                     11.29
+                                                                                                                                                                                                                     5.82
+                                                                                                                                                                                                                    12.39
+                                                                                                                                                                                                                                5.06
+                                                                                                                                                                                                                                9.92
+                                                                                                                                                                                                                                             3.34
+                                                                                                                                                                                                                                             7.06
+                                                (60 min)
+                                                            MAPE       10.32%     10.34%     9.98%   14.92%   10.27%   9.81%   9.79%    10.95%       10.09%      10.05%      10.91%      10.81%     15.51%         15.74%      15.09%       9.76%
+384                                                         MAE         1.36       1.32       1.31    1.45     1.35     1.36    1.33      1.31         1.31        1.35       1.32         1.33       1.47           1.49       1.43         1.31
+                                               Horizon 3
+                                                            RMSE        2.86       2.81       2.83    3.15     2.88     2.81    2.79      2.81         2.80        2.88       2.83         2.85      3.20           3.28        3.12         2.83
+385                                            (15 min)
+                                                            MAPE       2.89%      2.73%      2.68%   3.05%    2.93%    2.83%   2.82%    2.78%        2.77%       2.88%       2.78%       2.81%      3.08%          3.07%       3.06%        2.71%
+
+
+      PEMS-BAY
+                                                            MAE         1.72       1.68       1.63    1.98     1.68     1.66    1.67      1.64         1.66        1.67       1.64         1.65      2.03           2.06        2.01         1.65
+                                               Horizon 6
+386                                            (30 min)
+                                                            RMSE
+                                                            MAPE
+                                                                        3.84
+                                                                       3.86%
+                                                                                   3.75
+                                                                                  3.73%
+                                                                                              3.82
+                                                                                             3.71%
+                                                                                                      4.63
+                                                                                                     4.46%
+                                                                                                               3.77
+                                                                                                              3.75%
+                                                                                                                        3.79
+                                                                                                                       3.79%
+                                                                                                                                3.78
+                                                                                                                               3.72%
+                                                                                                                                          3.73
+                                                                                                                                        3.73%
+                                                                                                                                                       3.71
+                                                                                                                                                     3.71%
+                                                                                                                                                                   3.86
+                                                                                                                                                                 3.81%
+                                                                                                                                                                              3.79
+                                                                                                                                                                             3.71%
+                                                                                                                                                                                           3.73
+                                                                                                                                                                                         3.69%
+                                                                                                                                                                                                      4.81
+                                                                                                                                                                                                    4.41%
+                                                                                                                                                                                                                     4.85
+                                                                                                                                                                                                                   4.47%
+                                                                                                                                                                                                                                4.82
+                                                                                                                                                                                                                               4.38%
+                                                                                                                                                                                                                                             3.68
+                                                                                                                                                                                                                                            3.66%
+
+387                                            Horizon 12
+                                                            MAE
+                                                            RMSE
+                                                                        2.12
+                                                                        4.65
+                                                                                   1.99
+                                                                                   4.53
+                                                                                              2.01
+                                                                                              4.61
+                                                                                                      2.72
+                                                                                                      6.25
+                                                                                                               1.96
+                                                                                                               4.53
+                                                                                                                        1.93
+                                                                                                                        4.46
+                                                                                                                                1.92
+                                                                                                                                4.43
+                                                                                                                                          1.91
+                                                                                                                                          4.42
+                                                                                                                                                       1.89
+                                                                                                                                                       4.41
+                                                                                                                                                                   1.97
+                                                                                                                                                                   4.49
+                                                                                                                                                                              1.91
+                                                                                                                                                                              4.43
+                                                                                                                                                                                           1.92
+                                                                                                                                                                                           4.39
+                                                                                                                                                                                                      2.85
+                                                                                                                                                                                                      6.79
+                                                                                                                                                                                                                     2.92
+                                                                                                                                                                                                                     6.87
+                                                                                                                                                                                                                                2.76
+                                                                                                                                                                                                                                6.63
+                                                                                                                                                                                                                                             1.88
+                                                                                                                                                                                                                                             4.38
+                                                (60 min)
+                                                            MAPE       4.81%      4.89%      4.67%   6.25%    4.56%    4.61%   4.52%    4.55%        4.53%       4.54%       4.51%       4.51%      6.52%          6.67%       6.26%        4.46%
+388
+389
+390
+      DCRNN (Li et al., 2018), GWNet (Wu et al., 2019), ASTGCN (Guo et al., 2019), AGCRN (Bai
+391
+      et al., 2020), MTGNN (Wu et al., 2020), DGCRN (Li et al., 2023), STID (Shao et al., 2022a),
+392   STAEformer (Liu et al., 2023a), GMAN (Zheng et al., 2020), PDFormer (Jiang et al., 2023),
+393   STWave (Fang et al., 2023), iTransformer (Liu et al., 2023c), PatchTST (Nie et al., 2023), and
+394   PathFormer (Chen et al., 2024). A complete description of baseline selection and implementation is
+395   provided in Appendix A.2.3.
+396
+397   5.2                                           OVERALL P ERFORMANCE
+398
+399   The results summarized in Table 1 and Table 2. HEPHASTUS achieves state-of-the-art perfor-
+400   mance across six real-world traffic forecasting benchmarks, consistently outperforming a wide
+401
+      range of baseline methods, including classical spatio-temporal graph neural networks (STGNNs),
+      attention-based models, and recent patch-based or identity-aware architectures. Key findings in-
+402
+      clude: (1) Consistent performance gains across both speed and volume datasets, and scalability
+403
+      to networks of varying sizes, from 170 to 883 sensors; (2) Significant advantages over patch-
+404   based models like PatchTST and PathFormer, which suffer from lack of spatial awareness and rigid
+405   patching; HEPHASTUS uses adaptive multi-scale routing and heterogeneous fusion for dynamic,
+406   input-aware scale selection and integrated spatio-temporal modeling. (3) Outperformance of strong
+407   STGNNs (e.g., GWNet, AGCRN, MTGNN) and dynamic models (e.g., DGCRN), highlighting the
+408   effectiveness of jointly modeling adaptive temporal granularity, explicit periodicity, and dynamic
+409   spatial heterogeneity, achieving higher accuracy with lower parametric complexity through struc-
+410   tured priors. (4) STID and STAEformer decouple the dependency on predefined graphs by encoding
+411   node locations and temporal patterns into vectors, achieving certain competitiveness in some sce-
+412
+      narios. However, their ability to model dynamic spatio-temporal patterns remains insufficient, as
+      evidenced by their relatively poor performance on the METR-LA and PEMS03 datasets. Over-
+413
+      all, HEPHASTUS demonstrates that a unified, adaptive, and structured approach is essential for
+414
+      capturing the complexity of urban traffic, with its core innovations proving both effective and neces-
+415   sary across diverse forecasting scenarios.For a more detailed discussion of the overall performance,
+416   please refer to the Appendix A.3.
+417
+418                                                                     Table 2: Performance on PEMS03, PEMS04, PEMS07, and PEMS08.
+419
+      Datasets Metrics STGCN DCRNN GWNet ASTGCN AGCRN MTGNN DGCRN                                                                   STID     STAEformer GMAN PDFormer STWave iTransformer PatchTST PathFormer HEPHASTUS
+420
+
+
+
+
+                 PEMS08 PEMS07 PEMS04 PEMS03
+                                                    MAE         15.81      15.49      14.52      16.53    15.31    14.89    14.63    15.33        15.38        14.83       15.16       15.06       19.26          19.89       19.01         14.76
+421                                                 RMSE        27.53      27.09      25.28      29.16    26.59    25.36    26.33    27.41        27.59        25.45       26.32       26.57       31.06          32.63       30.15         25.21
+                                                    MAPE       16.15%     15.56%     15.46%     16.65%   15.85%   15.16%   14.99%   16.43%       15.97%       15.68%      15.86%      15.56%      19.31%         19.63%      19.23%        14.58%
+422                                                 MAE         19.73      19.65      18.82      20.15    19.32    19.23    19.12    18.35        18.33        19.28       18.96       18.42       23.86          27.25       21.95         18.21
+                                                    RMSE        31.56      31.15      30.06      31.78    30.96    31.08    30.52    29.86        30.23        31.12       30.64       30.16       37.26          42.86       34.26         29.83
+423                                                 MAPE       13.52%     13.41%     13.14%     14.12%   13.17%   13.26%   13.05%   12.53%       12.39%       13.19%      12.88%      12.53%      16.26%         17.94%      15.99%        12.01%
+                                                    MAE        22.19      21.19      20.52       23.98    20.46   21.26    20.18    19.61        19.49        21.25       19.91       19.90        27.32          29.81       27.26         19.18
+424                                                 RMSE       35.86      34.23      33.43       38.85    34.56   34.78    33.64    32.69        32.73        34.21       33.53       33.55        45.69          47.11       43.26         32.65
+                                                    MAPE       9.46%      9.11%      8.86%      10.26%    8.89%   8.95%    8.78%    8.31%        8.26%        9.02%       8.52%       8.39%       12.06%         12.70%      11.83%        8.13 %
+425
+                                                    MAE         16.26      15.26     14.69       17.52    15.68    15.26   14.93    14.21        14.02        15.07       14.81       13.89        18.68          20.79       18.25        13.56
+426                                                 RMSE        25.48      24.37     23.62       27.16    24.81    24.52   23.96    23.35        23.41        24.23       23.75       23.81        32.19          33.75       31.49        23.39
+                                                    MAPE       10.86%     10.19%     9.58%      11.29%   10.46%   10.63%   9.81%    9.32%        9.28%        9.96%       9.56%       9.21%       12.13%         12.78%      11.98%        8.96%
+427
+428
+429   5.3                                           A BLATION S TUDY
+430
+431   To validate the contribution of each component in HEPHASTUS, we conduct a comprehensive
+      ablation study on METR-LA, PEMS-BAY, PEMS04, and PEMS08, with results summarized in
+
+
+                                                                                                                                             8
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+432
+      Table 3.We consider the following variants: w/o AMS-MoE (single fixed patch size P = 3), w/o
+433   PTA (standard temporal attention without periodic encodings), w/o HSA (shared value projection,
+434   no node-specific spatial modeling), Fixed-Scale MoE (multi-scale experts with uniform routing
+435   weights), and Noisy-Routing Only (router without Top-K sparsification).
+436
+      Results show that the full model achieves the best performance across all metrics and datasets.
+437
+      Removing AMS-MoE leads to the largest performance drop, confirming the importance of input-
+438
+      adaptive multi-scale modeling. The degradation from removing PTA or HSA highlights the value of
+439   explicit periodicity modeling and dynamic spatial heterogeneity learning. Notably, Fixed-Scale MoE
+440   underperforms the full model, demonstrating that adaptive scale selection is critical for capturing
+441   diverse temporal patterns. Noisy-Routing Only performs better than non-adaptive variants but worse
+442   than full routing, suggesting that sparsity enhances efficiency without sacrificing expressiveness.
+443   These results confirm that each component is necessary and that their combination yields synergistic
+444   gains. See Appendix A.4 for full details.
+445
+446
+                   Table 3: Ablation study on METR-LA, PEMS-BAY, PEMS04, and PEMS08.
+447
+                                    METR-LA               PEMS-BAY                   PEMS04                   PEMS08
+448     Model
+                             MAE RMSE MAPE(%) MAE RMSE MAPE(%) MAE RMSE MAPE(%) MAE RMSE MAPE(%)
+449
+        HEPHASTUS (Full)     3.36   7.06    9.76   1.88    4.38       4.46   18.21   29.83    12.01   13.56   23.39    8.96
+450     w/o AMS-MoE          3.51   7.28   10.21   1.96    4.57       4.72   19.12   30.78    12.65   14.49   24.37    9.78
+451     w/o PTA              3.45   7.19   10.03   1.92    4.48       4.61   18.78   30.31    12.38   13.98   23.85    9.42
+        w/o HSA              3.48   7.21   10.15   1.94    4.51       4.58   18.96   30.45    12.41   14.12   24.03    9.51
+452     Fixed-Scale MoE      3.47   7.23   10.08   1.93    4.49       4.55   18.83   30.26    12.27   14.01   23.92    9.34
+453     Noisy-Routing Only   3.41   7.15    9.92   1.90    4.43       4.50   18.54   30.09    12.18   13.78   23.61    9.24
+
+454
+455
+      5.4   PARAMETER S ENSITIVITY A NALYSIS
+456
+457   We evaluate the sensitivity of HEPHASTUS to three key hyperparameters on METR-LA and
+458   PEMS08, with results summarized in Figure 3. The number of experts M governs the model’s
+459   capacity to capture multi-scale temporal patterns. When M is too small (e.g., 2), the model lacks
+460   sufficient scale diversity to differentiate transient fluctuations from longer-term dynamics. Increas-
+461   ing M to 4 enables the adaptive router to assign specialized experts more precisely according to
+462   input characteristics, enhancing representational flexibility. Further increasing M leads to expert re-
+463
+      dundancy and routing instability, with diminishing or even slightly negative returns, indicating that
+      M = 4 strikes an optimal balance between expressiveness and efficiency.
+464
+465   The top-K sparsity factor K controls the activation density in dynamic routing, directly affecting
+466   generalization. With K = 1, the routing is overly sparse, limiting collaboration among experts and
+467   creating information bottlenecks. K = 2 achieves an effective trade-off—retaining the regulariza-
+468   tion benefits of sparsity while allowing sufficient expert interaction for robust feature integration.
+469
+      Larger K (e.g., 4) approaches dense activation, weakening the selectivity of routing and increas-
+      ing susceptibility to overfitting, particularly in noisy or complex scenarios. Meanwhile, the rank
+470
+      dimension r of the pattern library in HSA determines the capacity to model heterogeneous spatial
+471
+      dependencies. A small r constrains the diversity of learnable spatial patterns, limiting discrimination
+472   among functionally distinct nodes. At moderate r (e.g., 8), the low-rank structure captures dominant
+473   spatial heterogeneities effectively, with computational and parameter costs significantly lower than
+474   node-wise modeling. Performance plateaus beyond this point, confirming that HSA achieves strong
+475   efficiency and scalability. Overall, HEPHASTUS demonstrates robustness across settings, validat-
+476   ing its design of adaptive, sparse, and low-rank mechanisms for scalable spatio-temporal forecasting.
+477   More detailed analysis can be found in the Appendix A.5.
+478
+479   5.5   E FFICIENCY S TUDY
+480
+481   To comprehensively evaluate the practical deployment potential of HEPHASTUS, we conduct a
+482
+      systematic efficiency comparison with state-of-the-art baselines on the PEMS04 dataset(batch size
+      B=16). As shown in Table 4, we analyze multiple efficiency metrics including parameter count,
+483
+      training/inference time, and GPU memory usage.
+484
+485   As shown in the table, models using TCNs, such as STGCN, GWNet, perform relatively well be-
+      cause of the high computational efficiency of convolution. In comparison, the next three models
+
+
+                                                                  9
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+486                   1 X P E H U  R I  ( [ S H U W V   0     0 ( 7 5  / $                    7 R S  .  6 S D U V L W \   .     0 ( 7 5  / $             3 D W W H U Q  % D Q N  ' L P H Q V L R Q   U     0 ( 7 5  / $        1 X P E H U  R I  ( [ S H U W V   0     3 ( 0 6                       7 R S  .  6 S D U V L W \   .     3 ( 0 6                 3 D W W H U Q  % D Q N  ' L P H Q V L R Q   U     3 ( 0 6  
+                                                                                                                                                                  
+487                                                                                                                                                                                                                                                                                                                                                                                                    
+                                                                                                                                                                                                                                                   
+                                                                                                                                                                                                                                                                                                                                                  
+                                                                                                                                                                                                                                                                                                                                                                                                                           
+488                                                                                                                                          
+                                                                                                                                                                                                                                                                                                                                                                       
+                                                                                                                                            
+                                                                                                                                                                                                                                                                                                                                                                                                   
+489    0 $ (                                                        0 $ (                                                                    0 $ (                                                                   0 $ (
+                                                                                                                                                                                                                                                                                   
+                                                                                                                                                                                                                                                                                                                      0 $ (                                                                   0 $ (                                                            
+                                                                                                                                                                                                        
+490                                                                                                                                                                                                                                                                                                                                                                                 
+                                                                                                                                                                                                                                                                                                                                                                                                                            
+                                                                                                                                                                                                                                                                                                             
+491                                                                                                                                                                                                                                                                                                                                                                                     
+492                                                                                                                                                               
+                                                                                                                                                                                                                                                                                                                                                                                                                                         
+                                                      0                                                                             .                                                                           U                                                                       0                                                                           .                                                                            U
+493
+494
+                                                                        Figure 3: Parameter Sensitivity Analysis on METR-LA and PEMS08.
+495
+496
+497
+498   with GCRU architecture show a notable efficiency gap due to the iterative nature of RNNs that
+499   intrinsically presents a disadvantage. Additionally, Transformer-based models like STAEformer,
+500
+      STWave, PDFormer and PathFormer are even worse due to their quadratic computational com-
+      plexity. Memory consumption analysis reveals that HEPHASTUS utilizes 5475MB GPU memory,
+501
+      which is lower than PDFormer (8295MB) and PathFormer (6652MB). This reduction in memory
+502
+      footprint, while maintaining competitive predictive performance, highlights our architectural opti-
+503   mizations for resource-constrained environments.
+504
+505   The efficiency analysis demonstrates that HEPHASTUS strikes an effective balance between model
+506
+      capacity and computational requirements, making it suitable for both research and practical deploy-
+      ment scenarios where computational resources are a consideration.
+507
+508
+509                                                                                                                 Table 4: Efficiency comparison on PEMS04 dataset.
+510
+        Model                                                                                    #Params                            Train Time / Iteration                                            Train Time / Epoch                                          Inference Time / Iteration                                                     Inference Time / Epoch                                                   GPU Memory Usage
+511
+        STGCN (Yu et al., 2018)                                                                         297K                                                  21ms                                                             13.12s                                                           11ms                                                                        2.28s                                                           1090MB
+512     GWNet (Wu et al., 2019)                                                                         311K                                                  37ms                                                             23.49s                                                           13ms                                                                        2.79s                                                           1078MB
+
+513     DCRNN (Li et al., 2018)                                                                         372K                                                  153ms                                                           97.3s                                                            68ms                                                                       14.43s                                                            2216MB
+        AGCRN (Bai et al., 2020)                                                                        749K                                                   72ms                                                          45.51s                                                            27ms                                                                        5.63s                                                            2226MB
+514     DGCRN (Li et al., 2023)                                                                         207K                                                  235ms                                                         149.18s                                                           183ms                                                                       38.67s                                                            1898MB
+
+515     STAEformer Liu et al. (2023a)                                                                 1355K                                                    71ms                                                            45.04s                                                           26ms                                                                        5.44s                                                           4666MB
+        STWave Fang et al. (2023)                                                                     882K                                                     68ms                                                            43.25s                                                           30ms                                                                        6.37s                                                           3190MB
+516     PDFormer (Jiang et al., 2023)                                                                 1263K                                                    81ms                                                            51.72s                                                           34ms                                                                        7.18s                                                           8295MB
+        PathFormer (Chen et al., 2024)                                                                1133K                                                   156ms                                                            99.47s                                                           39ms                                                                        8.13s                                                           6652MB
+517
+        HEPHASTUS                                                                                       716K                                                  98ms                                                             62.07s                                                           31ms                                                                        6.49s                                                           5475MB
+518
+519
+520
+521
+      5.6                     C ASE S TUDY
+522
+523   To qualitatively validate the adaptive routing behavior of AMS-MoE, we visualize two sample pre-
+524   dictions from PEMS-BAY and PEMS04. As illustrated in Figure 4, during peak hours with rapid
+525   traffic variations (e.g., morning and evening rush), the router predominantly selects experts with
+526   smaller patch sizes, enabling fine-grained capture of transient fluctuations. In contrast, during off-
+527   peak periods with smoother traffic patterns, the router shifts preference to experts with larger patch
+528   sizes, emphasizing long-term trend modeling. This input-dependent scale selection demonstrates
+529   AMS-MoE’s ability to dynamically align temporal granularity with traffic dynamics, enhancing
+530   both local detail preservation and global pattern extraction.More detailed analysis can be found in
+531
+      the Appendix A.6.
+532
+533
+534   6                 C ONCLUSION
+535
+536   In this study, we focus on multi-scale modeling technique for traffic time series forecasting, i.e.,
+537   multi-scale temporal modeling, MoE-based dynamic routing. Our model achieve the SOTA perfor-
+538   mance on six traffic benchmarks. Further studies demonstrate that our model can effectively capture
+539   intrinsic spatio-temporal dependencies. Instead of designing complicated models, our study shows
+      a promising direction for addressing the challenges in traffic forecasting.
+
+
+                                                                                                                                                                                                                                           10
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+540
+      E THICS S TATEMENT
+541
+542
+      This research presents a traffic forecasting methodology with potential applications in intelligent
+543
+      transportation systems. While our work focuses on improving predictive accuracy, we recognize
+544   several ethical considerations:
+545
+546   Data Privacy: All datasets used in this study are publicly available and contain only aggregated,
+547
+      anonymized traffic measurements without personally identifiable information.
+548   Societal Impact: Accurate traffic forecasting can contribute to reduced congestion, lower emis-
+549   sions, and improved urban mobility. However, deployment in real-world systems requires careful
+550   consideration of fairness, as biased predictions could disproportionately affect certain communities.
+551   We encourage practitioners to validate model performance across diverse geographic and socioeco-
+552   nomic contexts.
+553   Misuse Potential: While traffic prediction itself is benign, the technology could potentially be
+554   misused for surveillance or traffic control that restricts mobility. We advocate for transparent de-
+555   ployment with appropriate oversight mechanisms.
+556
+557
+558
+      R EPRODUCIBILITY S TATEMENT
+559
+560
+      To ensure reproducibility, we provide the following:
+561   Code Availability: Our implementation will be made publicly available upon acceptance.
+562
+      Datasets: All datasets (METR-LA, PEMS-BAY, PEMS03/04/07/08) are publicly accessible through
+563
+      established benchmarks.
+564
+565   Experimental Details:
+566
+            • Complete hyperparameter settings and training configurations are provided in the appendix
+567
+568         • We use standard train/validation/test splits consistent with prior work
+569
+            • All experiments are conducted on the BasicTS platform for fair comparison
+570
+571         • Evaluation metrics (MAE, RMSE, MAPE) follow community standards
+572
+      Computational Resources: Experiments were run on a single GeForce RTX 4090 GPU, with train-
+573
+      ing times typically under 12 hours per dataset.
+574
+575   We are committed to supporting reproducibility and will release code, configuration files, and de-
+576   tailed instructions to facilitate replication of our results.
+577
+578
+      R EFERENCES
+579
+580   Adebiyi Ariyo Ariyo, Aderemi Oluyinka Adewumi, and Charles K. Ayo. Stock price prediction
+581     using the ARIMA model. In UKSim 2014, pp. 106–112. IEEE, 2014.
+582
+583   Lei Bai, Lina Yao, Can Li, Xianzhi Wang, and Can Wang. Adaptive graph convolutional recurrent
+584
+        network for traffic forecasting. In NeurIPS, 2020.
+585
+      Peng Chen, Yingying Zhang, Yunyao Cheng, Yang Shu, Yihang Wang, Qingsong Wen, Bin Yang,
+586
+        and Chenjuan Guo. Pathformer: Multi-scale transformers with adaptive pathways for time series
+587     forecasting. In International Conference on Learning Representations (ICLR), 2024.
+588
+589   Damai Dai, Chengqi Deng, Chenggang Zhao, RX Xu, Huazuo Gao, Deli Chen, Jiashi Li, Wangding
+590     Zeng, Xingkai Yu, Y Wu, et al. Deepseekmoe: Towards ultimate expert specialization in mixture-
+591     of-experts language models. arXiv preprint arXiv:2401.06066, 2024.
+592
+593   Harris Drucker, Christopher J. C. Burges, Linda Kaufman, Alexander J. Smola, and Vladimir Vap-
+        nik. Support vector regression machines. In NeurIPS, pp. 155–161, 1996.
+
+
+                                                       11
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+594
+      Yuchen Fang, Yanjun Qin, Haiyong Luo, Fang Zhao, Bingbing Xu, Liang Zeng, and Chenxing
+595     Wang. When spatio-temporal meet wavelets: Disentangled traffic forecasting via efficient spectral
+596     graph attention networks. In 2023 IEEE 39th International Conference on Data Engineering
+597     (ICDE), pp. 517–529. IEEE, 2023.
+598
+599   William Fedus, Barret Zoph, and Noam Shazeer. Switch transformers: Scaling to trillion parameter
+600
+       models with simple and efficient sparsity. Journal of Machine Learning Research, 23(120):1–39,
+       2022.
+601
+602   Haotian Gao, Renhe Jiang, Zheng Dong, Jinliang Deng, Yuxin Ma, and Xuan Song. Spatial-
+603     temporal-decoupled masked pre-training for spatiotemporal forecasting. In Proceedings of the
+604     Thirty-Third International Joint Conference on Artificial Intelligence, pp. 3998–4006, 2024.
+605
+      Shengnan Guo, Youfang Lin, Ning Feng, Chao Song, and Huaiyu Wan. Attention based spatial-
+606
+        temporal graph convolutional networks for traffic flow forecasting. In AAAI, 2019.
+607
+608   Jindong Han, Weijia Zhang, Hao Liu, Tao Tao, Naiqiang Tan, and Hui Xiong. Bigst: Linear com-
+609      plexity spatio-temporal graph neural network for traffic forecasting on large-scale road networks.
+610      Proceedings of the VLDB Endowment, 17(5):1081–1090, 2024.
+611
+      Chao Huang, Junbo Zhang, Yu Zheng, and Nitesh V. Chawla. Deepcrime: Attentive hierarchical
+612     recurrent networks for crime prediction. ACM, 2018.
+613
+614   Jiawei Jiang, Chengkai Han, Wayne Xin Zhao, and Jingyuan Wang. Pdformer: Propagation delay-
+615      aware dynamic long-range transformer for traffic flow prediction. In AAAI, pp. 4365–4373, 2023.
+616   Taesung Kim, Jinhee Kim, Yunwon Tae, Cheonbok Park, Jang-Ho Choi, and Jaegul Choo. Re-
+617     versible instance normalization for accurate time-series forecasting against distribution shift. In
+618     International Conference on Learning Representations (ICLR), 2022.
+619
+620   Fuxian Li, Jie Feng, Huan Yan, Guangyin Jin, Fan Yang, Funing Sun, Depeng Jin, and Yong Li.
+621
+        Dynamic graph convolutional recurrent network for traffic prediction: Benchmark and solution.
+        ACM Transactions on Knowledge Discovery from Data, 17(1):1–21, 2023.
+622
+623   Yaguang Li, Rose Yu, Cyrus Shahabi, and Yan Liu. Diffusion convolutional recurrent neural net-
+624     work: Data-driven traffic forecasting. In ICLR. OpenReview.net, 2018.
+625
+      Zhonghang Li, Chao Huang, Lianghao Xia, Yong Xu, and Jian Pei. Spatial-temporal hypergraph
+626
+        self-supervised learning for crime prediction. 2022.
+627
+628   Yubo Liang, Zezhi Shao, Fei Wang, Zhao Zhang, Tao Sun, and Yongjun Xu. Basicts: An open source
+629     fair multivariate time series prediction benchmark. In International Symposium on Benchmarking,
+630     Measuring and Optimization, pp. 87–101. Springer, 2022.
+631
+      Hangchen Liu, Zheng Dong, Renhe Jiang, Jiewen Deng, Jinliang Deng, Quanjun Chen, and Xuan
+632
+        Song. Spatio-temporal adaptive embedding makes vanilla transformer sota for traffic forecast-
+633     ing. In Proceedings of the 32nd ACM International Conference on Information and Knowledge
+634     Management, pp. 4125–4129, 2023a.
+635
+636   Shizhan Liu, Hang Yu, Cong Liao, Jianguo Li, Weiyao Lin, Alex X. Liu, and Schahram Dustdar.
+637
+        Pyraformer: Low-complexity pyramidal attention for long-range time series modeling and fore-
+        casting. In ICLR. OpenReview.net, 2022.
+638
+639   Xu Liu, Yutong Xia, Yuxuan Liang, Junfeng Hu, Yiwei Wang, Lei Bai, Chao Huang, Zhenguang
+640     Liu, Bryan Hooi, and Roger Zimmermann. Largest: A benchmark dataset for large-scale traffic
+641     forecasting. CoRR, abs/2306.08259, 2023b. doi: 10.48550/arXiv.2306.08259. URL https:
+642     //doi.org/10.48550/arXiv.2306.08259.
+643
+      Yong Liu, Tengge Hu, Haoran Zhang, Haixu Wu, Shiyu Wang, Lintao Ma, and Mingsheng Long.
+644
+        itransformer: Inverted transformers are effective for time series forecasting. arXiv preprint
+645     arXiv:2310.06625, 2023c.
+646
+647   Yuqi Nie, Nam H. Nguyen, Phanwadee Sinthong, and Jayant Kalagnanam. A time series is worth
+        64 words: Long-term forecasting with transformers. In ICLR. OpenReview.net, 2023.
+
+
+                                                       12
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+648
+      Mohammad Amin Shabani, Amir H. Abdi, Lili Meng, and Tristan Sylvain. Scaleformer: Itera-
+649    tive multi-scale refining transformers for time series forecasting. In International Conference on
+650    Learning Representations (ICLR), 2023.
+651
+652   Zezhi Shao, Zhao Zhang, Fei Wang, Wei Wei, and Yongjun Xu. Spatial-temporal identity: A simple
+653     yet effective baseline for multivariate time series forecasting. In CIKM, pp. 4454–4458. ACM,
+654
+        2022a.
+655   Zezhi Shao, Zhao Zhang, Fei Wang, and Yongjun Xu. Pre-training enhanced spatial-temporal
+656     graph neural network for multivariate time series forecasting. In SIGKDD, pp. 1567–1577. ACM,
+657     2022b.
+658
+659
+      N Shazeer, A Mirhoseini, K Maziarz, A Davis, Q Le, G Hinton, and J Dean. The sparsely-gated
+        mixture-of-experts layer. Outrageously large neural networks, 2017.
+660
+661   Yuyol Shin and Yoonjin Yoon. Pgcn: Progressive graph convolutional networks for spatial–temporal
+662     traffic forecasting. Intelligent Transportation Systems, IEEE Trans. on (T-ITS), 25(7):12, 2024.
+663
+664
+      Shiyu Wang, Jiawei Li, Xiaoming Shi, Zhou Ye, Baichuan Mo, Wenze Lin, Shengtong Ju, Zhixuan
+        Chu, and Ming Jin. Timemixer++: A general time series pattern machine for universal predictive
+665
+        analysis. arXiv preprint arXiv:2410.16032, 2024a.
+666
+667   Shiyu Wang, Haixu Wu, Xiaoming Shi, Tengge Hu, Huakun Luo, Lintao Ma, James Y Zhang,
+668     and JUN ZHOU. Timemixer: Decomposable multiscale mixing for time series forecasting. In
+669     International Conference on Learning Representations (ICLR), 2024b.
+670
+      Haixu Wu, Jiehui Xu, Jianmin Wang, and Mingsheng Long. Autoformer: Decomposition trans-
+671
+        formers with auto-correlation for long-term series forecasting. In NeurIPS, pp. 22419–22430,
+672     2021.
+673
+674   Haixu Wu, Tengge Hu, Yong Liu, Hang Zhou, Jianmin Wang, and Mingsheng Long. Timesnet:
+675     Temporal 2d-variation modeling for general time series analysis. In ICLR. OpenReview.net, 2023.
+676
+      Zonghan Wu, Shirui Pan, Guodong Long, Jing Jiang, and Chengqi Zhang. Graph wavenet for deep
+677     spatial-temporal graph modeling. In IJCAI, pp. 1907–1913. ijcai.org, 2019.
+678
+679   Zonghan Wu, Shirui Pan, Guodong Long, Jing Jiang, Xiaojun Chang, and Chengqi Zhang. Con-
+680     necting the dots: Multivariate time series forecasting with graph neural networks. In SIGKDD,
+681     pp. 753–763. ACM, 2020.
+682   Lianghao Xia, Chao Huang, Yong Xu, Peng Dai, Liefeng Bo, Xiyue Zhang, and Tianyi Chen.
+683     Spatial-temporal sequential hypergraph network for crime prediction with dynamic multiplex re-
+684     lation learning. 2022.
+685
+686   Bing Yu, Haoteng Yin, and Zhanxing Zhu. Spatio-temporal graph convolutional networks: A deep
+687
+        learning framework for traffic forecasting. In IJCAI, pp. 3634–3640, 2018.
+688   Chuanpan Zheng, Xiaoliang Fan, Cheng Wang, and Jianzhong Qi. GMAN: A graph multi-attention
+689     network for traffic prediction. In AAAI, pp. 1234–1241, 2020.
+690
+691   Haoyi Zhou, Shanghang Zhang, Jieqi Peng, Shuai Zhang, Jianxin Li, Hui Xiong, and Wancai Zhang.
+692
+        Informer: Beyond efficient transformer for long sequence time-series forecasting. In AAAI, pp.
+        11106–11115, 2021.
+693
+694   Tian Zhou, Ziqing Ma, Qingsong Wen, Xue Wang, Liang Sun, and Rong Jin. FEDformer: Frequency
+695     enhanced decomposed transformer for long-term series forecasting. In International Conference
+696     on Machine Learning (ICML), 2022.
+697
+698
+699
+700
+701
+
+
+
+                                                      13
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+702
+      A     A PPENDIX
+703
+704
+      A.1     U SE OF L ARGE L ANGUAGE M ODELS
+705
+706   In the preparation of this manuscript, the authors employed a Large Language Model (LLM) solely
+707   for the purpose of language polishing and refinement. The LLM was utilized exclusively to improve
+708   the clarity, coherence, and grammatical accuracy of the text, ensuring that the academic content
+709   remains entirely original and authored by the human contributors.
+710
+      No generative use of the LLM was made in the formation of scientific concepts, methodological
+711   design, data analysis, interpretation of results, or drafting of technical content. All ideas, hypotheses,
+712   experiments, and conclusions are the product of the authors’ intellectual contribution.
+713
+714
+      The use of the LLM was supervised and reviewed by the authors to guarantee the integrity and
+      authenticity of the scholarly work presented in this paper.
+715
+716
+717   A.2     E XPERIMENTAL D ETAILS
+718
+      A.2.1    DATASETS
+719
+720   Datasets. Our method is verified on six traffic forecasting benchmarks, i.e., METR-LA, PEMS-
+721   BAY, PEMS03, PEMS04, PEMS07, and PEMS08. The first two datasets are traffic speed datasets
+722   recorded every 5 minutes. The datasets include sensor graphs to indicate spatial dependencies be-
+723   tween sensors (Li et al., 2018). The last four datasets are traffic flow datasets recorded every 5
+724   minutes. These datasets include sensor graphs to indicate dependencies between sensors (Guo et al.,
+725   2019). More details are shown in Table 5.
+726
+727   A.2.2    I MPLEMENTATION
+728
+      Implementation Framework. Our model is implemented using PyTorch and trained on a Linux
+729   server equipped with a GeForce RTX 4090 GPU. All experiments are conducted on the BasicTS
+730   platform (Liang et al., 2022) to ensure fair and consistent comparisons with existing methods.
+731
+732
+      Data Splits. We follow standard dataset partitioning protocols: METR-LA and PEMS-BAY use a
+      7:1:2 ratio for training, validation, and test sets, while PEMS03, PEMS04, PEMS07, and PEMS08
+733
+      employ a 6:2:2 split.
+734
+735   Hyperparameters. The model demonstrates robustness to hyperparameter variations. Key settings
+736   include:
+737
+738
+              • Embedding dimensions: dtid = 16 and dtiw = 32 for temporal embeddings, r = 16 for
+                spatial embeddings
+739
+740           • Stacked ST-Blocks: Each expert contains L = 3 ST-Block
+741           • Number of attention heads: 4
+742
+              • Input and prediction length: H = F = 12 (1-hour windows at 5-minute intervals)
+743
+744           • Optimizer: Adam with initial learning rate 0.001 and exponential decay
+745           • Batch size: 64
+746
+              • Early stopping: Triggered if validation loss plateaus for 30 consecutive epochs
+747
+748
+      AMS-MoE Configuration. The Adaptive Multi-Scale Mixture of Experts uses M = 4 experts
+749   with patch sizes P ∈ {1, 2, 3, 6} corresponding to 5-minute, 10-minute, 15-minute, and 30-minute
+750   temporal scales. The router selects top-K = 2 experts per input sequence.
+751
+752   A.2.3    BASELINES
+753
+754   Baselines. Our study incorporates a comprehensive set of baselines with publicly available offi-
+755   cial implementations, encompassing traditional approaches, representative deep learning methods,
+      and the most recent state-of-the-art works. For spatial-temporal graph neural networks (STGNNs),
+
+
+                                                         14
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+756
+      we evaluate STGCN (Yu et al., 2018), DCRNN (Li et al., 2018), GWNet (Wu et al., 2019), AST-
+757   GCN (Guo et al., 2019), AGCRN (Bai et al., 2020), MTGNN (Wu et al., 2020) and DGCRN (Li
+758   et al., 2023). STID (Shao et al., 2022a) and STAEformer (Liu et al., 2023a) eliminate complex
+759   graph neural modules by injecting learnable spatial and temporal identity embeddings, treating each
+760   sensor’s time series as independent while still achieving competitive performance. We include them
+761   as strong baselines because they represent a paradigm shift toward parameter-efficient, graph-free
+762   architectures, offering a direct contrast to our approach that explicitly models dynamic spatial depen-
+763   dencies. Although Transformer-based approaches like Informer (Zhou et al., 2021), Pyraformer (Liu
+764   et al., 2022), FEDformer (Zhou et al., 2022), and Autoformer (Wu et al., 2021) exist for time series
+765
+      forecasting, they are not specifically designed for short-term traffic prediction. Therefore, we select
+      GMAN (Zheng et al., 2020) and PDFormer (Jiang et al., 2023) as Transformer models specifically
+766
+      developed for our target task. Since our model employs patching operations on temporal data, we
+767
+      also include PatchTST (Nie et al., 2023) and PathFormer (Chen et al., 2024) as comparative base-
+768   lines.All baselines are evaluated using their official implementations and default or recommended
+769   hyperparameters from the BasicTS library to ensure fair comparisons.
+770
+771
+      A.3   OVERALL P ERFORMANCE
+772
+773   Our extensive evaluation across six real-world traffic forecasting benchmarks, spanning diverse ur-
+774   ban scales, sensor densities, and traffic dynamics, demonstrates that HEPHASTUS consistently
+775   achieves state-of-the-art performance, outperforming a wide spectrum of baselines including classi-
+776   cal STGNNs, attention-based architectures, and recent patch-based models. The results summarized
+777   in Table 1 and Table 2.
+778   First, the performance gain is consistent across both speed and flow datasets, as well as under
+779   varying network sizes from 170 to 883 sensors. This indicates that HEPHASTUS generalizes well
+780   and is robust to spatial scale and data modality.
+781
+      Second, HEPHASTUS significantly outperforms recent patch-based methods such as PatchTST
+782
+      and PathFormer—despite their success in general time series forecasting. On all datasets, these
+783   models exhibit notably higher errors, likely due to their lack of explicit spatial modeling and fixed
+784   patching strategies that fail to adapt to spatio-temporal dynamics. In contrast, our adaptive multi-
+785   scale routing and heterogeneous fusion enable input-aware scale selection and structured interaction
+786   between temporal and spatial dimensions.
+787
+      Third, the superiority over strong STGNNs (e.g., GWNet, AGCRN, MTGNN) and dynamic
+788
+      models (e.g., DGCRN) underscores the importance of jointly modeling adaptive temporal granu-
+789   larity, explicit periodicity, and dynamic spatial heterogeneity. While DGCRN dynamically updates
+790   graph structures, it does so at high computational cost and without explicit periodic modeling; HEP-
+791   HASTUS, in contrast, achieves better performance with lower parametric overhead through struc-
+792   tured priors and efficient parameterization.
+793
+      Finally, Models such as STID (Shao et al., 2022a) and STAEformer (Liu et al., 2023a) achieve com-
+794
+      petitive performance on certain datasets by decoupling from predefined graphs and encoding node
+795   and time identities into embeddings. However, their performance degrades notably on METR-LA
+796   and PEMS03, where traffic dynamics are more volatile and spatial dependencies more complex. This
+797   suggests that while static identity embeddings can capture fixed node characteristics, they are insuf-
+798   ficient for modeling time-varying spatial relationships and transient temporal patterns. In contrast,
+799   HEPHASTUS explicitly models dynamic spatial heterogeneity through HSA and adaptive temporal
+800   scales through AMS-MoE, enabling it to respond to evolving traffic conditions more effectively.
+801   In summary, the experimental results validate that a unified, adaptive, and structured approach,
+802   rather than incremental improvements to isolated components, is key to advancing traffic forecast-
+803   ing. HEPHASTUS’s consistent gains across diverse settings demonstrate that its core innovations,
+804   adaptive multi-scale routing, periodic attention, and heterogeneous spatial modeling, are not only
+805   effective but necessary for capturing the intrinsic complexity of urban traffic systems.
+806
+807   A.4   A BLATION S TUDIES
+808
+809   To systematically evaluate the contribution of each component in HEPHASTUS, we conduct a de-
+      tailed ablation study on four benchmark datasets: METR-LA, PEMS-BAY, PEMS04, and PEMS08.
+
+
+                                                        15
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+810                                                                                                                                    Table 5: Statistics of datasets.
+811
+812                                                            Dataset                                         Samples                              Variates                                 Frequency                                         Time Span                                   Graph
+813                                                            METR-LA                                          34272                                 207                                      5 mins                                           4 months                                    Yes
+814                                                            PEMS-BAY                                         52116                                 325                                      5 mins                                           6 months                                    Yes
+815                                                            PEMS03                                           26208                                 358                                      5 mins                                           3 months                                    Yes
+816                                                            PEMS04                                           16992                                 307                                      5 mins                                           2 months                                    Yes
+817
+                                                               PEMS07                                           28224                                 883                                      5 mins                                           4 months                                    Yes
+                                                               PEMS08                                           17856                                 170                                      5 mins                                           2 months                                    Yes
+818
+819
+820
+821
+      We assess the full model against five ablated variants, each designed to isolate the impact of a key
+      architectural choice, under identical training and evaluation protocols. Results are reported in Ta-
+822
+      ble 3.
+823
+824   Effect of Adaptive Multi-Scale Mixture of Experts (AMS-MoE). We replace the AMS-MoE with
+825   a single fixed-scale encoder using a patch size of P = 3 (w/o AMS-MoE), thereby removing the
+826   model’s ability to adaptively select temporal scales based on input dynamics. This variant suffers the
+827
+      largest performance degradation across all datasets, with MAE increasing by 4.5% on METR-LA
+      and 6.9% on PEMS08. These results confirm that fixed-scale modeling limits the model’s capacity
+828
+      to handle diverse temporal patterns, such as transient spikes during rush hours or smooth trends
+829
+      during off-peak periods, and underscore the necessity of input-adaptive scale decomposition.
+830
+831
+                                                                                                                                  ( [ S H U W  5 R X W L Q J  : H L J K W  ' L V W U L E X W L R Q   3 ( 0 6  % $ <  6 S H H G 
+832
+                                                                                                                                                                                                                                                                                                                              6 S H H G
+833                                                                                                                                                                                                                                                                                                                                         
+                              
+834
+                                                                                                                                                                                                                                                                                                                                            
+835
+836                                                                                                                                                                                                                                                                                                                                         
+                              
+
+
+                                                                                                                                                                                                                                                                                                                                                6 S H H G  9 D O X H
+837
+       3 D W F K B 6 L ] H
+                                                                                                                                                                                                                                                                                                                                            
+838
+                                                                                                                                                                                                                                                                                                                                            
+839                           
+                                                                                                                                                                                                                                                                                                                                            
+840
+841                                                                                                                                                                                                                                                                                                                                         
+                              
+842                                                                                                                                                                                                                                                                                                                                         
+843
+                                                                                                                                                                                                                                                         
+                                                                                                                                                                   
+844                                                                                                                                                                                                                                                                        
+                                                                                                                                                                           7 L P H  : L Q G R Z
+845
+846
+847                                                                                                                                 ( [ S H U W  5 R X W L Q J  : H L J K W  ' L V W U L E X W L R Q   3 ( 0 6    9 R O X P H 
+848                                                                                                                                                                                                                                                                                                                         9 R O X P H
+
+849                           
+                                                                                                                                                                                                                                                                                                                                             
+850
+851                                                                                                                                                                                                                                                                                                                                          
+                              
+852
+
+       3 D W F K B 6 L ] H                                                                                                                                                                                                                                                                                                                             9 R O X P H  9 D O X H
+                                                                                                                                                                                                                                                                                                                                             
+853
+854
+                                                                                                                                                                                                                                                                                                                                            
+855
+856                                                                                                                                                                                                                                                                                                                                          
+857                           
+858                                                                                                                                                                                                                                                                                                                                        
+859                     
+                                   
+                                         
+                                            
+                                                     
+                                                        
+                                                                 
+                                                                    
+                                                                             
+                                                                                
+                                                                                         
+                                                                                            
+                                                                                                     
+                                                                                                        
+                                                                                                                 
+                                                                                                                    
+                                                                                                                             
+                                                                                                                                
+                                                                                                                                          
+                                                                                                                                             
+                                                                                                                                                      
+                                                                                                                                                                           
+                                                                                                                                                                                    
+                                                                                                                                                                                             
+                                                                                                                                                                                                    
+                                                                                                                                                                                                          
+                                                                                                                                                                                                              
+                                                                                                                                                                                                                       
+                                                                                                                                                                                                                           
+                                                                                                                                                                                                                                    
+                                                                                                                                                                                                                                           
+                                                                                                                                                                                                                                                 
+                                                                                                                                                                                                                                                    
+                                                                                                                                                                                                                                                             
+                                                                                                                                                                                                                                                                
+                                                                                                                                                                                                                                                                         
+                                                                                                                                                                                                                                                                            
+                                                                                                                                                                                                                                                                                     
+                                                                                                                                                                                                                                                                                        
+                                                                                                                                                                                                                                                                                                 
+                                                                                                                                                                                                                                                                                                    
+                                                                                                                                                                                                                                                                                                             
+                                                                                                                                                                                                                                                                                                                
+                                                                                                                                                                                                                                                                                                                         
+                                                                                                                                                                                                                                                                                                                            
+                                                                                                                                                                                                                                                                                  
+860                                                                                                                                                                        7 L P H  : L Q G R Z
+
+861
+862
+      Figure 4: Case study on PEMS-BAY (top) and PEMS04 (bottom) datasets. Line plot: Ground truth
+      traffic indicators (speed/volume). Heatmap: Corresponding expert selection probabilities from the
+863
+      AMS-MoE router, showing adaptive scale preference aligned with traffic volatility.
+
+
+                                                                                                                                                                                   16
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+864
+      Impact of Explicit Periodicity Modeling (PTA). We ablate the Periodic Temporal Attention (PTA)
+865   by replacing it with standard temporal self-attention without periodic position encodings (w/o PTA).
+866   This removes the explicit modeling of daily and weekly cycles, forcing the model to implicitly learn
+867   periodic patterns from data. The resulting performance drop, 2.7% increase in MAE on METR-LA
+868   and 3.1% on PEMS08, demonstrates that explicit incorporation of temporal periodicity significantly
+869   enhances long-term dependency modeling, especially for multi-step forecasting where such regular-
+870   ities are critical.
+871   Role of Heterogeneous Spatial Dependencies (HSA). We substitute the Heterogeneous Spatial
+872   Attention (HSA) with a shared global value projection V = HWv (w/o HSA), eliminating node-
+873   specific transformations and the learnable pattern library P L. This assumes uniform spatial depen-
+874   dencies across all nodes, ignoring functional heterogeneity (e.g., arterial roads vs. local streets).
+875   The consistent degradation across metrics, especially in MAPE, which increases by up to 0.91%,
+876   indicates that modeling node-specific behaviors is crucial for accurate spatial representation. HSA’s
+877   low-rank parametrization enables efficient personalization at minimal cost (O(N r + rCD)), vali-
+878   dating its design for large-scale networks.
+879   Necessity of Dynamic, Input-Dependent Routing. We retain multiple parallel scale experts but
+880   disable the adaptive router, instead aggregating expert outputs using fixed uniform weights (Fixed-
+881   Scale MoE). This isolates the effect of dynamic routing by removing input-aware scale selection.
+882   Despite having the same model capacity, this variant underperforms the full model (+3.3% MAE
+883   on PEMS04), confirming that static fusion cannot match the flexibility of input-conditioned routing.
+884   The adaptive router enables context-sensitive allocation of expert capacity, improving alignment
+885
+      with real-world traffic dynamics.
+886   Value of Sparse Expert Activation. We retain the full router architecture but remove the Top-K
+887   sparsification, allowing all experts to contribute to the output (Noisy-Routing Only). While this
+888   maintains input-dependent routing, it eliminates sparsity, increasing computational load and reduc-
+889   ing regularization. The resulting performance gap despite noise injection for exploration suggests
+890   that sparse activation not only improves efficiency but also enhances generalization by preventing
+891
+      over-reliance on any single expert. This supports the use of structured sparsity in MoE-based time
+      series models.
+892
+893   In summary, each component of HEPHASTUS contributes meaningfully to its state-of-the-art per-
+894   formance. The ablation study validates that adaptive scale selection, explicit periodicity modeling,
+895   and heterogeneous spatial learning are not merely incremental improvements but essential mech-
+896   anisms for capturing the intrinsic complexity of urban traffic. Together, they enable a flexible,
+897
+      efficient, and structured approach to spatio-temporal forecasting.
+898
+899   A.5   PARAMETER S ENSITIVITY A NALYSIS
+900
+901   We conduct a systematic ablation study to evaluate the sensitivity of HEPHASTUS to three key
+902   architectural hyperparameters—number of experts M , top-K routing sparsity K, and pattern library
+903   rank r on METR-LA and PEMS08 datasets. Results are summarized in Figure 3, revealing critical
+904   insights into the model’s capacity, inductive bias, and scalability.
+905
+      Number of experts (M ). The choice of M determines the diversity of temporal scales the model
+906   can adaptively exploit. As shown in the left subfigure of Figure 3, increasing M from 2 to 4 con-
+907   sistently improves performance on both datasets, with METR-LA MAE decreasing from 3.41 to
+908   3.36 and PEMS08 from 13.77 to 13.56. This indicates that decomposing temporal dynamics into
+909   four distinct, learnable pathways (e.g., sub-hourly, hourly, daily, and trend) enables more precise
+910   pattern specialization. However, further increasing M to 5 yields only marginal gains (PEMS08:
+911   13.53) and a slight degradation on METR-LA (3.37), suggesting that excessive expert specialization
+912   introduces routing instability and redundant computation without meaningful performance benefits.
+913   Thus, M = 4 provides an optimal trade-off between representational richness and training stability.
+914   The number of experts, M, determines the granularity of temporal scale decomposition in AMS-
+915   MoE. Each expert corresponds to a specific patch size P, enabling the extraction of dynamic features
+916   over different time windows. The value of M is fundamentally constrained by the input sequence
+917   length H, for a given H, only a limited set of “meaningful and non-redundant” patch size combina-
+      tions exist. Although increasing M (e.g., to M=5) theoretically allows finer scales (e.g., P=4, 12) to
+
+
+                                                       17
+      Under review as a conference paper at ICLR 2026
+
+
+
+
+918
+      be introduced, our experiments (Fig. 4) show diminishing performance gains and, in some datasets
+919   (e.g., METR-LA), even a slight performance drop, along with significantly increased computational
+920   cost (in terms of parameter count and training/inference time). Thus, M=4 represents the optimal
+921   balance between expressive capacity and practical efficiency under H=12. For longer H (e.g., H=24
+922   or 48), M can be increased to 5 or 6 to include longer-period scales such as P=8, 12, and 24.
+923
+      Top-K sparsity (K). The routing mechanism’s sparsity level critically influences both generaliza-
+924
+      tion and expert collaboration. We observe a clear sweet spot at K = 2: on METR-LA, MAE reaches
+925   3.36, a 1.8% improvement over K = 1 (3.42), while PEMS08 improves from 13.75 (K = 1) to
+926   13.56. This confirms that restricting routing to a single expert (K = 1) creates a bottleneck, limiting
+927   contextual integration across temporal behaviors. In contrast, K = 3 and K = 4 degrade perfor-
+928   mance (METR-LA: 3.38 and 3.40; PEMS08: 13.71 and 13.62), with K = 4 effectively reverting to
+929   dense, unregularized routing. The decline indicates that excessive expert activation undermines the
+930   sparsity prior, leading to overfitting and reduced interpretability. Hence, K = 2 enforces a balanced,
+931   selective fusion strategy that promotes robustness.
+932   The Top-K parameter K controls the number of experts activated per input sequence during infer-
+933   ence. It is not a fixed sparsity level, but rather a dynamic “decision granularity” that adapts to the
+934   information density of the input. K primarily depends on the input length H and scene complexity:
+935   for smaller H (e.g., H=6), where fewer temporal scales exist and information density is low, K=1
+936   may suffice; for larger H (e.g., H=24), which contains richer scale dependencies, K=3 or 4 better
+937   facilitates expert collaboration. In our setting (H=12), K=2 ensures cross-scale interaction while
+938   avoiding system overload. Traffic data complexity varies significantly: for simple scenarios (e.g.,
+939
+      highways, low volatility), K=1 or 2 is sufficient; for complex scenarios (e.g., urban signalized inter-
+      sections, high volatility), more expert collaboration is required, making K=3 more appropriate. Our
+940
+      experiments confirm that K=2 is optimal for highway or expressway datasets (METR-LA, PEMS07,
+941
+      PEMS08). Moreover, larger K incurs higher inference cost; thus, for high-complexity or long-H sce-
+942   narios, K can be increased to 3 or 4, while for edge deployment or low-complexity scenarios, K can
+943   be reduced to 1 or 2.
+944
+945
+      Pattern library rank (r). The rank r controls the expressiveness of the low-rank HSA module in
+      capturing spatial heterogeneity. Performance improves steadily as r increases from 4 to 8: METR-
+946
+      LA MAE drops from 3.39 to 3.36, and PEMS08 from 13.73 to 13.55, reflecting enhanced modeling
+947
+      of node-specific patterns. Further increasing r to 16 yields only minor gains (METR-LA: 3.34,
+948   PEMS08: 13.56), while r = 32 leads to performance degradation (PEMS08: 13.62), likely due to
+949   overfitting on spatial configurations with limited training signals. These results validate that spatial
+950   dependencies exhibit strong low-rank structure, and a modest r = 8 suffices to capture dominant
+951   heterogeneous patterns efficiently.
+952
+      The rank r governs the dimensionality of the spatial pattern embedding, used to capture dominant
+953
+      spatial modes in the road network (e.g., congestion corridors, arterial roads, regional clusters). Its
+954   selection primarily depends on the network scale and traffic scenario complexity: spatial complexity
+955   increases with the number of nodes N, larger networks require larger r. Complex scenarios demand
+956   richer representations: for highway or expressway scenarios, where traffic flow is relatively homo-
+957   geneous, a smaller r is sufficient to model node-specific characteristics. In contrast, for urban traffic
+958   scenarios (e.g., signal-controlled intersections, mixed traffic), nodes exhibit stronger heterogeneity,
+959   requiring a higher r to match the dynamically complex spatial patterns. However, larger r also in-
+960   creases model parameter count and computational cost during training and inference; therefore, in
+961   practical applications, a balance must be struck between accuracy and efficiency.
+962   In summary, HEPHASTUS exhibits consistent behavior across hyperparameter settings, with peak
+963   performance concentrated around moderate values. The results underscore the importance of
+964   adaptive multi-scale decomposition, sparse expert routing, and compact spatial modeling—design
+965   choices that jointly enable scalable, robust, and interpretable spatio-temporal forecasting.
+966
+967
+968   A.6   C ASE S TUDY
+969
+970   To gain deeper insights into the adaptive behavior of our proposed AMS-MoE module, we conduct a
+971   qualitative analysis of its routing patterns on representative traffic sequences from PEMS-BAY and
+      PEMS04 datasets. Figure 4 illustrates the temporal evolution of traffic indicators (speed/volume)
+
+
+                                                         18
+       Under review as a conference paper at ICLR 2026
+
+
+
+
+972
+       alongside the corresponding expert selection probabilities generated by our dynamic router for two
+973    sample sequences.
+974
+975    Observation 1: Scale-Sensitive Routing in Peak Hours. During morning and evening rush hours,
+976
+       we observe that traffic indicators exhibit rapid fluctuations and high volatility due to congestion
+       dynamics. Correspondingly, the AMS-MoE router demonstrates a strong preference for experts op-
+977
+       erating at smaller patch sizes, which are specialized in capturing fine-grained, short-term variations.
+978
+       This adaptive selection enables the model to focus on transient patterns such as sudden slowdowns,
+979    stop-and-go waves, and local anomalies that characterize peak-hour traffic conditions.
+980
+981    Observation 2: Coarse-Grained Emphasis in Off-Peak Periods. Conversely, during off-peak
+982
+       hours (e.g., midday or late night), traffic flows tend to be smoother and more predictable, with grad-
+       ual trends dominating the temporal dynamics. In these intervals, the router shifts its emphasis toward
+983
+       experts with larger patch sizes, which excel at modeling long-term dependencies and macroscopic
+984
+       trends. This strategic allocation allows the model to leverage stable periodic patterns and reduce
+985    unnecessary attention to noise or minor fluctuations.
+986
+987    Mechanism Interpretation. The routing behavior aligns with the intrinsic multi-scale character-
+988
+       istics of urban traffic: high-frequency components dominate during congested periods requiring
+       localized, high-resolution analysis, while low-frequency patterns prevail in stable conditions where
+989
+       broader contextual understanding is sufficient. This input-dependent specialization demonstrates
+990
+       that AMS-MoE effectively decomposes temporal complexity without manual intervention, validat-
+991    ing its role as an adaptive feature extractor that responds to the underlying data distribution.
+992
+993    Comparative Advantage. Fixed-scale architectures, by contrast, would either oversmooth peak-
+994
+       hour details (if using large patches) or overfit to off-peak noise (if using small patches). Our dynamic
+       routing mechanism circumvents this trade-off by continuously adjusting the scale emphasis accord-
+995
+       ing to real-time traffic characteristics, contributing to the consistent performance gains observed in
+996
+       Section 5.3.
+997
+998    These case studies confirm that HEPHASTUS not only achieves quantitative improvements but also
+999    embodies a semantically meaningful adaptation strategy that mirrors the multi-scale nature of traffic
+1000
+       dynamics. The ability to autonomously prioritize relevant temporal resolutions underscores the
+       value of input-conditioned modeling in complex spatio-temporal forecasting tasks.
+1001
+1002
+1003   A.7   L ARGE -S CALE DATASET E VALUATION
+1004
+1005   To validate the scalability and effectiveness of HEPHASTUS on large-scale traffic forecasting sce-
+1006   narios, we conduct comprehensive experiments on the recently proposed LargeST benchmark (Liu
+1007   et al., 2023b). LargeST represents one of the largest publicly available traffic datasets, containing
+1008   over 8,600 sensors across four major regions: San Diego (SD), Greater Bay Area (GBA), Greater
+1009   Los Angeles (GLA), and California (CA). This evaluation specifically addresses the model’s ability
+1010
+       to handle massive sensor networks and complex spatial dependencies at scale.
+1011   We follow the standard evaluation protocol established in (Liu et al., 2023b), using the same data
+1012   splits and preprocessing procedures. For fair comparison, we select three representative baselines
+1013   that have demonstrated strong performance on large-scale settings: STID (Shao et al., 2022a),
+1014   GWNet (Wu et al., 2019), and STWave (Fang et al., 2023). All models are evaluated across three
+1015   prediction horizons (3, 6, and 12 steps) using MAE, RMSE, and MAPE metrics. Table 6 presents
+1016
+       the detailed performance comparison across all four regions of LargeST. HEPHASTUS achieves
+       consistent and significant improvements over all baselines in nearly all scenarios.The exceptional
+1017
+       performance on LargeST highlights several advantages of our architectural choices for large-scale
+1018
+       settings:
+1019
+1020
+             1. The Adaptive Multi-Scale Mixture of Experts (AMS-MoE) effectively handles the di-
+1021            verse temporal patterns present across thousands of sensors without manual scale selection,
+1022            automatically allocating computational resources to the most relevant temporal resolutions.
+1023
+1024         2. The Heterogeneous Spatial Attention (HSA) mechanism’s low-rank parameterization
+1025            (O(N r + rCD)) scales efficiently with network size, avoiding the quadratic complexity of
+                full attention while maintaining expressive power for node-specific modeling.
+
+
+                                                         19
+       Under review as a conference paper at ICLR 2026
+
+
+
+
+1026                           Table 6: Large-scale traffic forecasting performance comparison.
+1027
+1028    Datasets     Methods
+                                        Horizon 3                   Horizon 6                   Horizon 12                    Average
+                                MAE     RMSE    MAPE (%)    MAE     RMSE    MAPE (%)    MAE     RMSE    MAPE (%)     MAE     RMSE    MAPE (%)
+1029
+                      STID      15.15   25.29        9.82   17.95   30.39       11.93   21.82   38.63        15.09   17.86   31.00      11.94
+1030                 GWNET      15.24   25.13        9.86   17.74   29.51       11.70   21.56   36.82        15.13   17.74   29.62      11.88
+          SD
+1031                 STWave     15.80   25.89       10.34   18.18   30.03       11.96   21.98   36.99        15.30   18.22   30.12      12.20
+                    HEPHASTUS   14.26   24.19       9.06    16.67   29.02       11.76   20.28   35.98        14.38   16.56   29.17      11.01
+1032
+                      STID      17.36   29.39       13.28   20.45   34.51       16.03   24.38   41.33        19.90   20.22   34.61      15.91
+1033                 GWNET      17.85   29.12       13.92   21.11   33.69       17.79   25.58   40.19        23.48   20.91   33.41      17.66
+         GBA
+                     STWave     17.95   29.42       13.01   20.99   34.01       15.62   24.96   40.31        20.08   20.81   33.77      15.76
+1034
+                    HEPHASTUS   16.63   27.96       12.46   18.95   32.56       14.11   22.89   39.12        18.10   19.26   32.69      14.31
+1035
+                      STID      16.54   27.73       10.00   19.98   34.23       12.38   24.29   42.50        16.02   19.76   34.56      12.41
+1036     GLA
+                     GWNET      17.28   27.68       10.18   21.31   33.70       13.02   26.99   42.51        17.64   21.20   33.58      13.18
+                     STWave     17.48   28.05       10.06   21.08   33.58       12.56   25.82   41.28        16.51   20.96   33.48      12.70
+1037
+                    HEPHASTUS   15.18   25.89       9.06    18.92   31.09       11.23   22.99   38.96        14.37   18.26   31.89      11.16
+1038
+                      STID      15.51   26.23       11.26   18.53   31.56       13.82   22.63   39.37        17.59   18.41   32.00      13.82
+1039      CA
+                     GWNET      17.14   27.81       12.62   21.68   34.16       17.14   28.58   44.13        24.24   21.72   34.20      17.40
+                     STWave     16.77   26.98       12.20   18.97   30.69       14.40   25.36   38.77        19.01   19.69   31.58      14.58
+1040                HEPHASTUS   14.28   24.89       10.18   17.09   29.46       12.38   20.93   36.15        15.87   17.05   29.83      12.31
+1041
+1042
+1043           3. The Periodic Temporal Attention (PTA) provides structured inductive biases that remain
+1044              effective even when spatial dependencies become increasingly complex in large-scale net-
+1045              works.
+1046
+1047   These results conclusively demonstrate that HEPHASTUS not only excels on medium-scale bench-
+1048   marks but also maintains state-of-the-art performance on truly large-scale traffic forecasting tasks,
+1049   and establishing its practical utility for real-world deployment in complex urban environments.
+1050
+1051   A.8         C ROSS -D OMAIN E VALUATION ON C RIME P REDICTION
+1052
+1053   To regard the generalizability of our approach beyond traffic forecasting, we conduct extensive ex-
+1054
+       periments on urban crime prediction, a fundamentally different spatio-temporal forecasting domain
+       with distinct challenges including high sparsity, complex socio-economic factors, and multi-type
+1055
+       crime dynamics. This evaluation validates whether the adaptive multi-scale modeling and heteroge-
+1056
+       neous spatial learning principles in HEPHASTUS transfer effectively to other real-world forecast-
+1057   ing scenarios.
+1058
+1059   We evaluate on two real-world crime datasets from New York City (NYC) and Chicago (CHI) fol-
+1060
+       lowing established benchmarks (Xia et al., 2022; Li et al., 2022). These datasets contain crime event
+       records across multiple categories (Burglary, Larceny, Robbery, Assault in NYC; Theft, Battery, As-
+1061
+       sault, Damage in CHI) with inherent spatial-temporal dependencies. We compare against three cate-
+1062
+       gories of baselines: (1) General STGNNs: GWNet (Wu et al., 2019), AGCRN (Bai et al., 2020), MT-
+1063   GNN (Wu et al., 2020); (2) Crime-specific methods: DeepCrime (Huang et al., 2018), STSHN (Xia
+1064   et al., 2022), STHSL (Li et al., 2022). Table 7 presents the comprehensive results across all crime
+1065   categories and both cities. HEPHASTUS achieves remarkable performance improvements, consis-
+1066   tently outperforming all specialized crime prediction methods and general STGNNs by significant
+1067   margins:The exceptional performance on crime prediction reveals several transferable strengths of
+1068   our framework:
+1069
+1070           1. The Adaptive Multi-Scale Mixture of Experts (AMS-MoE) effectively captures the
+1071              multi-resolution temporal patterns in crime data, which exhibit both short-term bursts (e.g.,
+1072
+                  weekend spikes) and long-term seasonal trends (e.g., seasonal variations in crime rates),
+                  without requiring domain-specific modifications.
+1073
+1074           2. The Heterogeneous Spatial Attention (HSA) mechanism naturally adapts to the hetero-
+1075              geneous nature of urban crime distributions, where different regions (e.g., commercial dis-
+1076              tricts vs. residential areas) exhibit distinct crime patterns that require personalized model-
+1077
+                  ing approaches.
+1078           3. The Periodic Temporal Attention (PTA) successfully encodes crime-specific periodici-
+1079              ties, such as weekly cycles (weekday vs. weekend variations), and seasonal trends, demon-
+                  strating the generalizability of explicit periodicity modeling.
+
+
+                                                                        20
+       Under review as a conference paper at ICLR 2026
+
+
+
+
+1080                 Table 7: Overall performance of urban crime prediction on NYC and CHI dataset
+1081
+1082                                             New York City                                                                 Chicago
+          Model          Burglary          Larceny           Robbery            Assault            Theft             Battery             Assault         Damage
+1083
+                       MAE     MAPE     MAE      MAPE     MAE      MAPE     MAE       MAPE     MAE      MAPE     MAE      MAPE      MAE      MAPE     MAE      MAPE
+1084     GWNet        0.7993   0.5235   1.0493   0.5405   0.8681   0.5351   0.8866    0.5646   1.3211   0.5502   1.1331   0.5503   0.7493    0.4580   0.8584   0.4850
+         AGCRN        0.8260   0.5397   1.0499   0.5404   0.9013   0.5383   0.9063    0.5519   1.3281   0.5304   1.1432   0.5697   0.7669    0.4612   0.8712   0.4859
+1085     MTGNN        0.8329   0.5439   1.0473   0.5330   0.8759   0.5457   0.9090    0.5714   1.3054   0.5378   1.1307   0.5597   0.7571    0.4572   0.8667   0.4859
+1086     DeepCrime    0.8227   0.5508   1.0618   0.5351   0.8841   0.5537   0.9222    0.5677   1.3391   0.5430   1.1290   0.5389   0.7737    0.4616   0.9096   0.4960
+          STSHN       0.8012   0.5198   1.0431   0.5291   0.8717   0.5362   0.9169    0.5682   1.3231   0.5310   1.1348   0.5544   0.7758    0.4574   0.8741   0.4747
+1087      STHSL       0.7329   0.4788   1.0316   0.5040   0.7912   0.4595   0.8484    0.5029   1.2952   0.4929   1.1016   0.5231   0.6665    0.3996   0.8446   0.4644
+        HEPHASTUS     0.5634   0.2758   0.9124   0.4416   0.7254   0.3141   0.6929    0.4051   1.0625   0.4176   0.9628   0.4418   0.5863    0.3215   0.6729   0.3507
+1088
+1089
+1090
+1091   These results demonstrate that HEPHASTUS is not merely a specialized traffic forecasting model
+1092
+       but represents a general framework for spatio-temporal forecasting that transfers effectively across
+       domains. The consistent superiority over domain-specific methods (ST-SHN, ST-HSL) that incor-
+1093
+       porate sophisticated crime-specific inductive biases is particularly noteworthy, suggesting that our
+1094
+       adaptive, structured approach provides a more fundamental solution to spatio-temporal modeling
+1095   challenges.
+1096
+1097
+1098   A.9     T HEORETICAL C OMPLEXITY A NALYSIS
+1099
+1100   The computational complexity of the HEPHASTUS model primarily stems from its three core mod-
+1101   ules: AMS-MoE, PTA, and HSA. The AMS-MoE module is responsible for adaptive multi-scale
+1102   temporal modeling, with a computational complexity of O(N HCD). The PTA module explicitly
+1103   models daily/weekly periodicity, and its complexity is dominated by temporal attention computation,
+1104   which has a complexity of O(N H 2 D). The HSA module models dynamic spatial heterogeneity, and
+1105   its complexity primarily arises from the computation of node-specific transformation matrices and
+1106   spatial attention. Specifically, the parameter count for the node embedding Se ∈ RN ×r and pattern
+1107   library P L ∈ Rr×C×D is O(N r + rCD), and the computational cost is O(N rCD). Since r is
+1108
+       a small constant, this can be approximated as O(N CD). The spatial attention computation has a
+       complexity of O(N 2 HD).In conventional Transformer spatial attention modules, modeling node-
+1109
+       specific characteristics typically requires assigning independent feature transformation matrices to
+1110
+       each node, resulting in a parameter count of O(N CD). This leads to high GPU memory consump-
+1111   tion for optimizer states (e.g., momentum and variance in Adam) and substantial computational
+1112   overhead for gradient calculation and parameter updates. In contrast, HSA achieves comparable or
+1113   superior performance using fewer parameters via low-rank parameterization, thereby reducing the
+1114   computational and communication overhead associated with parameter updates—especially benefi-
+1115   cial in distributed training scenarios.
+1116
+       The overall complexity of HEPHASTUS is the sum of the complexities of the AMS-MoE, PTA, and
+1117   HSA modules. Since these modules are executed sequentially, the total complexity is determined by
+1118   the maximum complexity among them: O(max(N HCD, N H 2 D, N 2 HD)). In practice, the dom-
+1119   inant term depends on the relative sizes of H and N , if H is large (e.g., long-sequence prediction),
+1120   the O(N H 2 D) complexity of PTA may dominate; if N is large (e.g., large-scale road networks),
+1121   the O(N 2 HD) complexity of HSA may dominate. The O(N HCD) complexity of AMS-MoE is
+1122   typically linear and does not dominate.Regarding the hyperparameter M (number of experts), since
+1123   HEPHASTUS employs a MoE architecture, M affects only model capacity and expert load balanc-
+1124   ing during training, not inference complexity (as only K experts are activated). For K (number of
+1125
+       activated experts), since K is a constant (e.g., K = 2), its impact is O(1) and does not affect the
+       asymptotic complexity trend. As for r (rank of the pattern library), it influences only the parameter
+1126
+       count of HSA (O(N r)) and a portion of its computational cost (O(N rCD)), but since r is a small
+1127
+       constant, its impact on complexity as N and H grow is negligible. While the HSA module main-
+1128   tains the same computational complexity as standard spatial attention (i.e., O(N 2 HD)), its highly
+1129   expressive, parameter-efficient design enables us to achieve superior performance with a smaller
+1130   model capacity (e.g., fewer layers, smaller hidden dimensions). in turn, leads to reduced overall
+1131   computational cost during both training and inference. For instance, as shown in Table 4, HEP-
+1132   HASTUS achieves state-of-the-art performance with only 716K parameters, which is significantly
+1133   fewer than many Transformer-based baselines (e.g., 1263K for PDFormer), while also demonstrat-
+       ing faster inference speed and lower GPU memory usage.
+
+
+                                                                                     21
+       Under review as a conference paper at ICLR 2026
+
+
+
+
+1134
+       In summary, the computational complexity of HEPHASTUS scales polynomially with N and H, and
+1135   the key hyperparameters M , K, and r have limited impact on complexity. This demonstrates the
+1136   model’s strong scalability when handling large-scale traffic networks (large N ) and long-sequence
+1137   prediction tasks (large H). Its efficient parameter design (e.g., the low-rank structure of HSA and
+1138   the sparse activation of AMS-MoE) enables the use of a smaller model capacity while maintaining
+1139   high performance, thereby achieving lower computational cost in practice.
+1140
+1141
+1142
+1143
+1144
+1145
+1146
+1147
+1148
+1149
+1150
+1151
+1152
+1153
+1154
+1155
+1156
+1157
+1158
+1159
+1160
+1161
+1162
+1163
+1164
+1165
+1166
+1167
+1168
+1169
+1170
+1171
+1172
+1173
+1174
+1175
+1176
+1177
+1178
+1179
+1180
+1181
+1182
+1183
+1184
+1185
+1186
+1187
+
+
+
+                                                       22
+

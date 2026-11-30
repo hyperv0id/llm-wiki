@@ -1,0 +1,1823 @@
+                                                                    A Fourier Space Perspective on Diffusion Models
+
+
+                                                                 Fabian Falck 1 Teodora Pandeva 1 Kiarash Zahirnia 1 Rachel Lawrence 1
+                                                                  Richard Turner 1 Edward Meeds 1 Javier Zazo 1 Sushrut Karmalkar 1
+
+
+                                                                    Abstract                                      modalities, such as generating high-resolution images and
+                                                                                                                  videos given a text prompt (Rombach et al., 2022), sampling
+                                                Diffusion models are state-of-the-art generative
+
+
+
+
+arXiv:2505.11278v1 [stat.ML] 16 May 2025
+                                                                                                                  the distribution of conformational states of proteins (Lewis
+                                                models on data modalities such as images, audio,                  et al., 2024), or generating novel materials under property
+                                                proteins and materials. These modalities share                    constraints (Zeni et al., 2023). Why do diffusion models
+                                                the property of exponentially decaying variance                   work so well on these modalities, possibly even surpassing
+                                                and magnitude in the Fourier domain. Under the                    the performance and efficiency of autoregressive models?
+                                                standard Denoising Diffusion Probabilistic Mod-
+                                                els (DDPM) forward process of additive white                      In this work, we study this question via the forward (or nois-
+                                                noise, this property results in high-frequency com-               ing) process of diffusion models in Fourier space. The for-
+                                                ponents being corrupted faster and earlier in terms               ward process of standard diffusion models such as DDPM
+                                                of their Signal-to-Noise Ratio (SNR) than low-                    (Song et al., 2020a) corrupts data by progressively adding
+                                                frequency ones. The reverse process then gen-                     white Gaussian noise until all information is destroyed.1
+                                                erates low-frequency information before high-                     Diffusion models then learn a denoiser which reverses this
+                                                frequency details. In this work, we study the in-                 forward process by starting from Gaussian noise and iter-
+                                                ductive bias of the forward process of diffusion                  atively refining it to approximate the original data (Song
+                                                models in Fourier space. We theoretically analyse                 et al., 2020b; Sohl-Dickstein et al., 2015).
+                                                and empirically demonstrate that the faster nois-                 While one might assume that the forward process destroys
+                                                ing of high-frequency components in DDPM re-                      all information in data uniformly, this is not the case. In
+                                                sults in violations of the normality assumption in                fact, for the modalities mentioned above, a DDPM forward
+                                                the reverse process. Our experiments show that                    process does not treat all frequency components equally.
+                                                this leads to degraded generation quality of high-                These modalities have in common that they exhibit a power
+                                                frequency components. We then study an alter-                     law in their Fourier representation: low-frequency com-
+                                                nate forward process in Fourier space which cor-                  ponents have orders of magnitudes higher variances (and
+                                                rupts all frequencies at the same rate, removing                  magnitudes) than high-frequency components (see Fig. 1
+                                                the typical frequency hierarchy during generation,                [left], (Van der Schaaf and van Hateren, 1996)). This data
+                                                and demonstrate marked performance improve-                       property has two important implications: The DDPM for-
+                                                ments on datasets where high frequencies are pri-                 ward process noises high-frequency components both sub-
+                                                mary, while performing on par with DDPM on                        stantially earlier (Rissanen et al., 2022), and faster than
+                                                standard imaging benchmarks.                                      low-frequency components (see Fig. 1 [centre]), which we
+                                                                                                                  will discuss in § 2 and theoretically characterise with the
+                                                                                                                  Signal-to-Noise Ratio (SNR) (see Definition 4). Intuitively
+                                                                                                                  speaking, the forward process in DDPM corrupts the high
+                                           1. Introduction                                                        frequency information—the fine details such as edges—in
+                                           Diffusion models are the state-of-the-art generative model             fewer timesteps than low-frequency features, such as the
+                                           on data modalities such as images (Rombach et al., 2022;               larger structures and overall colour of an image (see Fig. 4
+                                           Baldridge et al., 2024), videos (Brooks et al., 2024; Ho et al.,       for an illustration). What is the inductive bias of this for-
+                                           2022; Blattmann et al., 2023), proteins (Watson et al., 2023;          ward process on the learned reverse process?
+                                           Lewis et al., 2024), and materials (Zeni et al., 2023). They           In theory (i.e. with unlimited resources and arbitrarily ac-
+                                           excel on a wide range of tasks and applications on these               curate estimates of the scores of the noised distributions),
+                                              1
+                                                Microsoft Research. Correspondence to: Fabian Falck
+                                                                                                                  diffusion models can learn to express any continuous distri-
+                                           <fabian.falck@microsoft.com>, Sushrut Karmalkar <skar-                    1
+                                                                                                                      White noise has equal variance across all frequency compo-
+                                           malkar@microsoft.com>.                                                 nents.
+
+
+                                                                                                              1
+                                       A Fourier Space Perspective on Diffusion Models
+
+
+
+
+Figure 1: [Left] The Fourier power law observed in (top-left) images (Krizhevsky et al., 2009), (top-right) videos (Kay
+et al., 2017), (bottom-left) audio (Tzanetakis, 1999), and (bottom-right) Cryo-EM derived protein density maps (wwPDB
+Consortium, 2023). [Center] A DDPM forward process on these modalities noises high-frequency components substantially
+faster (SNR changes more per time increment), and earlier than low-frequency components. [Right] The alternate EqualSNR
+forward process noises all frequencies at the same rate, disrupting DDPM’s generation hierarchy. The GIFs are best viewed
+in Adobe Reader.
+
+
+bution (see for e.g. Theorem 2 in (Chen et al., 2023)). In            rate and hierarchy on the assumptions of the reverse process,
+practice, however, diffusion models are constrained, for in-          and in turn on generation quality in diffusion models. We
+stance by a limited number of intermediate steps (discretisa-         organise our contributions as follows:
+tion) and the expressiveness of the neural network (score es-
+timation), resulting in approximation errors. Since DDPM              • In § 2, we formally describe the DDPM forward process
+applies noise more aggressively to high-frequency compo-                and define the SNR. We observe that this forward process
+nents, corrupting them in fewer steps, we hypothesise that              results in a non-uniform rate of noising across frequen-
+their approximation error is larger, resulting in a lower gen-          cies: specifically, high-frequency components are noised
+eration quality. As a result, DDPM prioritises low-frequency            faster (in the sense that the SNR descreases more per time
+components within its resource constraints.                             increment) and earlier (in the sense that the SNR of high-
+                                                                        frequency components is smaller than the SNR of low-
+The forward process also imposes a hierarchy of the fre-                frequency components at all timesteps).
+quencies during generation: as the generative process learns
+to reverse the forward process (which in DDPM and on the              • In § 3, we theoretically explain and empirically demon-
+modalities of interest noises high frequencies before low               strate that faster noising as measured by SNR of high-
+frequencies), the reverse process generates low frequencies             frequency components violates the Gaussian assumption
+first, and generates high frequencies conditional on low fre-           in the backward process, leading to worse generation qual-
+quencies (see Fig. 4 for an illustration). Previous work has            ity for these frequencies. We then propose a framework
+observed this phenomenon of a soft-conditioning or “ap-                 for forward processes based on frequency-specific SNR,
+proximately autoregressive” generation in DDPM diffusion                including a training and sampling algorithm, a loss based
+models (Dieleman, 2024; Gerdes et al., 2024), drawing an                on the Evidence Lower Bound (ELBO), and a mutual cal-
+important parallel with Large Language Models (LLMs).                   ibration procedure. In particular, we explore a variance-
+However, in spite of this ‘hidden structure’ in diffusion mod-          preserving forward process which noises all frequencies
+els, we lack understanding of the degree to which it is essen-          at the same rate (EqualSNR), disrupting the usual genera-
+tial. Can diffusion models also generate all frequencies at             tion hierarchy in DDPM.
+the same rate, i.e. without any hierarchy (see Fig. 1 [right]),
+and how does this perform? Can we also generate high-                 • In § 4, we demonstrate that EqualSNR performs on-par
+frequency details first, then low frequencies conditional on            with DDPM on standard image benchmarks. Addition-
+them (see Fig. 16 in App. B)?                                           ally, it improves the generation quality of high frequen-
+                                                                        cies, and consequently the performance of diffusion mod-
+In this work, we study the forward process of diffusion                 els on datasets where high frequencies are dominant. In
+models on data exhibiting the Fourier power law and its                 particular, we show that for DDPM, the high-frequency
+effect on the learned reverse process in Fourier space. We              components of generated images can be distinguished ‘by
+theoretically and empirically analyse the impact of noising             eye’ from the high-frequency components of the original
+
+
+                                                                  2
+                                       A Fourier Space Perspective on Diffusion Models
+
+ data. In fact, a simple logistic regression classifier trained       To see this, we can view the DDPM forward process equiv-
+ on two summary statistics of high-frequency components               alently under a change of basis to the Fourier space, a ba-
+ can discriminate DDPM-generated images from real im-                 sis which has been of interest in the diffusion community
+ ages, while the same classifier performs poorly for Equal-           (Dieleman, 2024; Gerdes et al., 2024) (see § 5 for a discus-
+ SNR. This has important implications for generative mod-             sion). This is accomplished by applying the Fourier trans-
+ elling tasks where high-frequency details are of core inter-         form F to the latent variables xt as:
+ est, such as in astronomy or medical imaging, and for the                                      √             √
+ generation of more realistic DeepFake data.                                   yt := Fxt = F( αt x0 ) + F( 1 − αt ϵ)
+                                                                                             √           √
+                                                                                          = αt Fx0 + 1 − αt Fϵ                 (4)
+                                                                                             | {z } | {z }
+                                                                                              signal s         noise n
+2. Background: a spectral analysis of DDPM
+In this section we recall the DDPM forward process and                by linearity, and n ∼ CN (0, F(1 − αt )IF† ) = CN (0, (1 −
+analyse how it affects the frequencies of a signal, showing           αt )I), where F† is the adjoint of F and noting that yt is
+that high-frequencies are corrupted faster, and substantially         complex-valued (see App. A for details on this calculation).
+earlier than low-frequency ones. This effect can be quanti-           Since F is invertible, there is a one-to-one correspondence
+fied in terms of the Signal-to-Noise Ratio (SNR). All proofs,         between a DDPM forward process in Euclidean (or pixel)
+further theoretical results, and an extended exposition of our        space in Equation (3) and in Fourier space in Equation (4),
+theoretical framework are deferred to App. A.                         rendering these equivalent, alternative viewpoints.
+
+The DDPM forward process. Given a data point x0 ∈                     Signal-to-Noise Ratio. We can quantify the corruption of
+Rd drawn from the data distribution whose density is given            the signal with the Signal-to-Noise Ratio (SNR).
+by p(x0 ), the DDPM forward process (Ho et al., 2020) gen-            Definition 1 (Signal-to-Noise Ratio). Let s and n be two
+erates a sequence of latent variables {xt }Tt=0 which satisfy         random variables with realisations in C, and f (s, n) =
+the following transitions:                                            s + n be a measurement process. The Signal-to-Noise Ratio
+                               √                                     (SNR) is defined as
+         q(xt |xt−1 ) = N xt ; 1 − αt xt−1 , αt I ,       (1)
+                                                                                                         Var[s]
+where αt controls the amount of (white) noise added at                                    SNR(f ) =             ,               (5)
+                                                                                                         Var[n]
+each timestep t, which is equal for all data dimensions. The
+marginal distribution of xt given x0 is then obtained in              where Var(s) := Var(Re(s)) + Var(Im(s)) (and likewise
+closed form:                                                          for n). For d-dimensional random vectors s, n, we abuse no-
+                             √                                       tation and define SNR(f ) entry-wise: SNR(f )i = SNR(fi ).
+         q(xt |x0 ) = N xt ; αt x0 , (1 − αt )I ,         (2)
+           Qt                                                         We can now compute the SNR of (yt )i in Equation (4), i.e.
+with αt = s=1 (1 − αs ). This can be reparameterised as
+              √         √                                             the SNR of frequency i at timestep t as
+        xt = αt x0 + 1 − αt ϵ, ϵ ∼ N (0, I),              (3)
+                                                                                                                     α t Ci
+                                                                                 sDDPM
+              | {z } | {z }
+                signal      noise                                                 t    (i) := SNR((yt )i ) =                ,   (6)
+                                                                                                                    1 − αt
+where the first term on the right-hand side is the (scaled)
+                                                                      where Ci := Var((y0 )i ) represents the signal variance of
+signal, the second term is the (scaled) noise.
+                                                                      frequency i which decays rapidly with frequency for our
+                                                                      data modalities of interest. Equation (6) lets us formalise
+DDPM corrupts high-frequencies faster and earlier. In
+                                                                      the two implications of the Fourier power law property: The
+this paper, we focus on data modalities where diffusion mod-
+                                                                      SNR of low frequencies is orders of magnitudes higher than
+els achieve state-of-the-art performance, such as images,
+                                                                      the SNR of high frequencies at all timesteps under a DDPM
+video, proteins, and materials. These modalities share the
+                                                                      forward process (see red line in Fig. 1 [middle] for an ani-
+property that—when viewed in their Fourier representation—
+                                                                      mation) (Kingma and Gao, 2024; Dieleman, 2024). Infor-
+their signal variance (and magnitude) decays with frequency
+                                                                      mally speaking, a DDPM forward process does not ‘noise
+by orders of magnitude (see Fig. 1 [left]). We call this
+                                                                      all frequencies equally’. Relative to the signal, the white
+data property the Fourier power law henceforth, which has
+                                                                      noise of the DDPM forward process, which is equal for all
+for the example of images been previously noted in several
+                                                                      frequencies, corrupts high-frequency information faster, i.e.
+works (Van der Schaaf and van Hateren, 1996; Hyvärinen
+                                                                      in fewer timesteps. The SNR of high-frequency components
+et al., 2009; Rissanen et al., 2022). This property has two im-
+                                                                      changes more rapidly per time increment compared to low-
+plications that we study in this work: fine details (high fre-
+                                                                      frequency components.
+quencies) are corrupted 1) faster, and 2) before larger struc-
+tures (low frequencies) during the forward process (Kingma            It further imposes a hierarchy onto the forward process
+and Gao, 2024).                                                       where high frequencies attain a low SNR much earlier than
+
+                                                                  3
+                                       A Fourier Space Perspective on Diffusion Models
+
+
+
+
+DDPM: High frequencies are corrupted substantially faster EqualSNR: All frequencies are corrupted equally fast, achiev-
+(SNR changes more per time increment) than low frequen- ing the same SNR of all frequencies at each timestep.
+cies.
+
+Figure 2: Comparing the SNR (dB scale) for DDPM and the alternate EqualSNR in Fourier space. In the forward process,
+SNR is computed as a Monte Carlo estimate of Eq. (5) on CIFAR10 (referring to App. B for details on the reverse process).
+
+
+low frequencies. As the generative process of diffusion mod-          tribution pθ (yt−1 |yt ) which approximates the intractable
+els reverses the forward process, low-frequencies are gen-            distribution q(yt−1 | yt ). A key assumption of the DDPM
+erated earlier than high-frequencies, which can be viewed             reverse process is that the distribution q(yt−1 |yt ) is Gaus-
+as being generated conditional on the former (see Fig. 4 for          sian, leading to the design choice that pθ (yt−1 |yt ) is Gaus-
+an illustration). In this work, we analyse the effect of the          sian. In the limit of the total number of timesteps T tending
+faster and earlier noising of high frequency information in           to infinity, q(yt−1 |yt ) is known to converge to a Gaussian
+DDPM on the learned reverse process and its generative per-           (Feller, 1954). However, in the practical setting of having a
+formance. In preview of our experimental results, we will             finite number of discretisation steps, this assumption only
+demonstrate that high-frequencies generated with DDPM                 holds if the Gaussian noise added in the forward process
+are of poor quality, and show that an alternate forward pro-          q(yt |yt−1 ) is small enough relative to the signal variance.
+cess (EqualSNR) alleviates this issue. This has important             Under a DDPM forward process on data modalities with
+implications for applications where high-frequency details            the Fourier power law, which adds noise of equal variance
+are the key modelling objective, such as astronomy or medi-           to all frequencies but has orders of magnitudes smaller sig-
+cal imaging, and DeepFake technology.                                 nal variance in the high frequencies, i.e. a faster noising of
+                                                                      the high-frequency components (see § 2), this may lead to
+3. Fast noising disrupts high-frequency                               significant violations of the Gaussian assumption in high-
+                                                                      frequency components.
+   generation: alternate forward processes
+                                                                      To see this formally, we first apply Bayes rule:
+In this section, we theoretically and empirically investigate
+the consequence of our observation in § 2 that high fre-                                           q(yt |yt−1 )q(yt−1 )
+                                                                                  q(yt−1 |yt ) =                        .        (7)
+quencies are noised faster than low frequencies in DDPM.                                                  q(yt )
+Specifically, we will show that under limited resources, the
+Gaussian assumption of the reverse process is violated for            We note that if the Gaussian distribution q(yt |yt−1 ) has a
+high-frequency components. We then propose an alternate               large variance relative to q(yt−1 ) and q(yt ), which is the
+forward process in Fourier space and corresponding train-             case for high frequencies in DDPM (see § 2), fluctuations
+ing and sampling algorithm which alleviates the issue. In             in the quantity q(y t−1 )
+                                                                                       q(yt ) are more apparent in the distribution
+§ 4, we will experimentally investigate the effect of this vio-       q(yt−1 |yt ). We formalise this intuition in Proposition 1.
+lation on generation quality.                                         We state the informal version here, with the formal version
+                                                                      shown in App. A.6.
+3.1. Faster noising of high frequencies violates the                  Proposition 1 ((Informal) Counterexample to normality of
+     Gaussian assumption in their reverse process.                    q(yt−1 |yt )). There is a choice of sufficiently small posi-
+The stochastic reverse process of DDPM, which we con-                 tive constants δ, τ such that the following holds. Let D0 =
+                                                                      1           2     1        2
+sider first, iteratively denoises a (Fourier-transformed) it-         2 N (−1, δ ) + 2 N (1, δ ); and xt−1 ∼ D0 and let ε ∼
+erate yt by sampling from the learned reverse process dis-            N (0, 4). Then for the forward update, xt = xt−1 + ε. The
+                                                                      corresponding reverse distribution q(xt−1 |xt ) is at least a
+
+                                                                  4
+                                        A Fourier Space Perspective on Diffusion Models
+
+
+
+
+Figure 3: Fast noising of high frequencies leads to violations of normality in the DDPM reverse process. We plot Monte
+Carlo estimates of q(yt ) = Ey0 ∼q(y0 ) q(yt |y0 ) (and similarly for q(yt−1 )) as histograms.
+
+
+constant away in total variation distance from any Gaus-               3.2. Alternate forward processes
+sian.
+                                                                       In the following and throughout our experiments in § 4 we
+                                                                       study an alternate forward process which we call Equal-
+                                                                       SNR where the SNR of all frequencies is the same at every
+Proposition 1 provides a counterexample to the assumption              timestep. In App. A we also define FlippedSNR, a forward
+that the reverse process can be arbitrarily well-approximated          process where the SNR of the ith frequency is the same as
+by a Gaussian. It shows that starting with a mixture of two            the SNR of the (d − i)th , and which hence inverts the fre-
+sufficiently separated Gaussians, if we add sufficiently large         quency hierarchy of DDPM during generation. EqualSNR
+variance noise, then the distribution q(yt−1 |yt ) is a constant       investigates two questions: first, it noises all frequencies
+away from any Gaussian (in fact, it also looks like a mixture          at the same rate. Recalling our analysis of the aggresive-
+of two Gaussians). These deviations lead to errors in the              ness of noising in § 3.1, in ESNR we enforce the ratio of
+reverse process which can accmulate across time (Li and                the variance of q(yt |yt−1 ) and the variance of q(y q(yt )
+                                                                                                                                     to be
+                                                                                                                              t−1 )
+van der Schaar, 2023). For instance, in the case of CIFAR10
+                                                                       equal for all frequencies at each timestep. We can here com-
+data, this happens for high frequencies since the variance of
+                                                                       pute the Monte Carlo estimate of q(yt ) and q(yt−1 ) via the
+the noise added to the high frequency components is much                                                                   q(yt )
+                                                                       push-forward in Equation (8). Fluctuations in q(y           hence
+higher relative to the variance of the data. For low frequency                                                               t−1 )
+
+components on the other hand, since the variance of the data           affect all frequencies equally, and the Gaussian assump-
+is large, this phenomenon does not occur.                              tion of the reverse process in high-frequency components is
+                                                                       no longer violated with similar distribution distances (see
+In Fig. 3 [left] we verify our theoretical analysis empiri-            Fig. 3 [right]; KL for low frequencies: 1.0 × 10−4 , com-
+cally for DDPM on CIFAR10. We estimate q(yt−1 |yt ) (pur-              pared to high frequencies: 1.3 × 10−4 ), overcoming this is-
+ple) via Bayes rule through Equation (7) for a [top] low               sue of DDPM. Second, both EqualSNR and FlippedSNR
+frequency and [bottom] high frequency, focusing on the                 address the question whether low-to-high frequency genera-
+real component, one image channel and time step t = 1                  tion is essential in diffusion models: EqualSNR, which we
+(see App. B Figs. 9 to 14 for further plots). We observe               will focus on in § 4, generates samples without any hierar-
+that in DDPM, relative to the variance of the noisy signal             chy among the frequencies, while FlippedSNR inverts the
+q(yt ) and q(yt−1 ), the Gaussian q(yt |yt−1 ) has low vari-           hierarchy of DDPM, generating frequencies from high to
+ance for the low frequency components (as can be seen                  low. We now formalise this.
+by the sharp peak), and a significantly larger variance for            Definition 2 (EqualSNR process in Fourier space). Let
+high frequencies. This results in violations of the Gaus-              Ci = Var[(y0 )i ] represent the coordinate-wise variance
+sian assumption for the posterior q(yt−1 |y) of high frequen-          in Fourier space, and let ϵ ∼ CN (0, Σ). Suppose
+cies, while low frequencies approximately follow a Gaus-                                                                      √the for-
+                                                                       ward
+                                                                       √     process   in Fourier   space  is given by y t =      α t y0 +
+sian distribution. We can quantify this in terms of the KL-               1 − αt ϵΣ , with the SNR at timestep t and frequency i de-
+divergence, observing that it is orders of magnitudes higher                                αt Ci
+                                                                       fined as st (i) = (1−α         . This implies:
+                                                                                               t )Σii
+for high-frequencies (1.8 × 10−2 ) than for low-frequencies
+(3.1 × 10−4 ). Note that while the violations are small, re-           1. DDPM: The forward process for DDPM has SNR
+                                                                                        αt Ci
+sulting errors may accumulate across timesteps in the re-                 sDDPM
+                                                                           t     (i) = (1−α  t)
+                                                                                                .
+verse process, adding up to a significant distortion in the            2. Equal SNR: The forward process has equal SNR across
+final sample (Li and van der Schaar, 2023).                               all coordinates if and only if Σii = cCi , where c is a uni-
+
+                                                                   5
+                                       A Fourier Space Perspective on Diffusion Models
+
+  versal constant. The process is coordinate-wise ‘variance-          Algorithm 2 Sampling algorithm (DDIM in Fourier space)
+  preserving’ (as in (Song et al., 2020b)) when c = 1. 2              Input: Input noise yT := ϵC where for every j ∈ [d/2],
+                                                                                                                   1/2
+                                                                                                               C
+                                                                              (ϵC )j = (ϵC )d−j and (ϵC )j ∼ √jj2 (ϵ + iϵ′ ) where
+Note that we define the forward processes through their
+frequency-specific SNR st (i) at time t, not the mixing co-                    ϵ, ϵ′ ∼ N (0, 1), neural network fθ , noise schedule
+efficients (e.g. ᾱt ), illustrated in Fig. 2 (together with a                 {αt }Tt=1 , sampling steps T .
+proxy-SNR for the reverse process, see App. B for details).           for t from T to 1 do
+                                                                                              (t)              −1
+This is advantageous as it allows us to straight-forwardly ap-            Predict sample: ŷ0 = (F   √ ◦ fθ )(F (yt ), t).
+ply such a forward process to high-resolution data without                            √        (t)     1−ᾱt−1       √     (t)
+                                                                            yt−1 = ᾱt−1 ŷ0 + √1−ᾱ (yt − ᾱt ŷ0 ).
+modification (in contrast to related work (Hoogeboom et al.,                                               t
+                                                                                  (1)
+2023) where, in order to preserve the per-timestep SNR,               return F−1 y0 .
+they have to explicitly account for an adjustment to the mix-
+ing weights when generating high-resolution images). In
+the following, we summarise key framework components to               Calibration. To compare performance across different
+train diffusion model in Fourier space with these alternate           forward processes, we calibrate them by ensuring that the
+forward process, referring to App. A for details.                     average SNR across frequencies at any given timestep is the
+                                                                      same. This means that the average amount of information
+                                                                      destroyed across frequencies at timestep t is the same across
+Algorithm 1 Training algorithm (Fourier space noise)
+                                (i)
+                                                                      these processes. We refer to App. A.3 for how to realise
+Input: Data samples S := {x0 }N   i=1 , number of diffusion           the calibration with an appropriate choice of the mixing
+       steps T , noise schedule {αt }Tt=1 , neural network fθ ,       coefficients ᾱt .
+       number of training iterations M .
+C := Diag(Cov(y)) for M training iterations do
+   Sample x0 ∼ S, y0 = Fx0 , t ∼ Uniform(1, . . . , T ),              4. Experiments
+    for every j ∈ [d/2], (ϵC )j = (ϵC )d−j and (ϵC )j ∼               In this section, we experimentally study the effect of the rate
+       1/2
+     Cj
+      √   (ϵ + iϵ′ ) where ϵ, ϵ′ ∼ N (0, 1).                          of noising in DDPM and EqualSNR on generation quality
+        2                            √        √                       in Fourier space.
+     Fourier forward process: yt = αt y0 + 1 − αt ϵC .
+     Predict sample: ŷ0 = (F ◦ fθ )(F−1 (yt ), t).
+      Compute loss Lt = ∥C−1/2 (y0 − ŷ0 )∥2 .                        Experiment setting. We use three natural imaging
+     Update θ using gradient descent on Lt .                          datasets, a modality which exhibits the power law property
+                                                                      in their Fourier representation, of different resolution: CI-
+                                                                      FAR10 (32 × 32), CelebA (64 × 64), and LSUN Church
+                                                                      (128 × 128). Furthermore, we use synthetic, high-frequency
+Training algorithm and ELBO. Algorithm 1 allows to                    datasets which are described in the corresponding sections.
+train diffusion models with the alternate forward processes           We use a standard U-Net architecture throughout our exper-
+in Fourier space (in the variant predicting the clean sam-            iments (Ronneberger et al., 2015). App. B provides addi-
+ple). A key difference to standard DDPM training is that              tional experimental details and results.
+the noise and the difference in the loss Lt are scaled by the
+signal variances C1/2 in Fourier space. Proposition 2 in              The reverse process learns to mirror its forward. To
+App. A proves that Lt is an ELBO. To ensure a fair com-               provide intuition, we begin by analysing the effect a for-
+parison with standard diffusion models, we train the neural           ward (noising) process has on the reverse (generation) pro-
+network fθ (typically a U-Net (Ronneberger et al., 2015) in           cess in Fourier space. In Fig. 4 we illustrate the forward and
+Euclidean/pixel space to maintain its inductive bias.                 backward process for a single image for DDPM and Equal-
+                                                                      SNR schedule in pixel and Fourier space between t = 0 and
+                                                                      t = T /2 (see App. B Figs. 22 to 27 for the full time interval,
+Sampling algorithm. Algorithm 2 adapts the Denois-
+                                                                      further examples and other datasets). In DDPM, the low-
+ing Diffusion Implicit Models (DDIM) sampling algorithm
+                                                                      and high-pass filtered images (rows 3 and 4; details on the
+(Song et al., 2020a) to Fourier space. We note that while our
+                                                                      calculation in App. B) show that the high frequency infor-
+analysis of the normality assumption in § 3.1 was for the
+                                                                      mation is lost early on during the forward process. This en-
+stochastic reverse process of DDPM, even though DDIM is
+                                                                      forces the reverse process to generate low frequencies first,
+deterministic, a similar property holds here, which results
+                                                                      and complete high frequency information only at the very
+in poor generation quality for faster noised frequencies.
+                                                                      end of the reverse process. In contrast, in EqualSNR the low-
+   2
+     If we require that Σ = cCov(y0 ), the equal SNR property         and high-pass images are corrupted at the same rate, which
+holds across all bases (see App. A.5).                                enforces the reverse process to learn to generate all frequen-
+
+                                                                  6
+                                             A Fourier Space Perspective on Diffusion Models
+
+
+
+
+Figure 4: The forward process controls when frequencies are generated in the reverse process. We visualise the forward and
+backward process of [left] DDPM and [right] EqualSNR in pixel space (rows 1,3,4) and Fourier space (magnitudes; row 2).
+Rows 3 and 4 are low- and high-pass filters of the (noisy) image. DDPM noises high-frequency components first and hence
+generates them last, while EqualSNR noises and generates all frequencies at the same time.
+
+  Table 1: EqualSNR performs on par with DDPM.We measure performance using Clean-FID (↓) (Parmar et al., 2022).
+
+                                                   CIFAR10 (32 × 32)                          CelebA (64 × 64)               LSUN Church (128 × 128)
+                                      T     50        100     200    1000         50            100      200      1000      50    100     200     1000
+                DDPM schedule              18.63     18.01   17.68    17.7       10.10         8.72     8.30      8.62     29.36     25.36   24.03     23.22
+          EqualSNR (calibrated) schedule   16.00     15.91   15.76   15.73        9.45         8.79     8.62      8.56     19.42     19.75   19.90     19.80
+           DDPM (calibrated) schedule      16.64     14.69   14.07   13.85       12.65          7.88    6.54       6.59    40.31      26.4   22.05     20.09
+              EqualSNR schedule            15.44     14.56   14.13   13.63       12.99         11.64   10.96      10.37    27.13     25.68   24.81     24.05
+
+
+
+cies simultaneously. Fig. 2 (reverse process) and Fig. 17 fur-                   ity for the high frequencies with matching magnitudes for
+ther illustrates this mirroring of the forward and reverse pro-                  both low and high frequencies.
+cess computing the trajectory of variances of each frequency
+component at different timesteps (see App. B for details).                       Table 2: High-frequency components generated with DDPM
+                                                                                 are easy to discriminate from real data, those generated with
+Faster noising degrades high-frequency generation qual-                          EqualSNR are not. We report classifier accuracy averaged
+ity in DDPM, EqualSNR overcomes this. In Sections 2                              over 100 runs and corresponding % (out of 100) of true
+and 3 we theoretically and empirically identified that high-                     positives (TP) at significance levels 0.05 and 0.01.
+frequency components are noised faster than low-frequency
+components, and showed that this leads to violations of the                                   Freq. band         Mean Acc.         %TP at 0.05       %TP at 0.01
+Gaussian assumption in their reverse process. We here inves-
+                                                                                   DDPM
+                                                                                              5%                   0.624              99%                99%
+tigate the effect of such (accumulating) violations on gener-                                 15%                  0.643             100%                99%
+ation performance. We build on the Fourier-based Deepfake                                     25%                  0.654             100%               100%
+detection framework proposed by (Dzanic et al., 2020). In-
+                                                                                   EqualSNR
+                                                                                              5%                   0.516              13%                5%
+tuitively, this framework trains a classifier on a subset of the                              15%                  0.521              16%                1%
+frequencies to discriminate generated and real data. We use                                   25%                  0.518              10%                5%
+classification performance as a (frequency-specific) proxy
+for generation quality. All experiments were performed with
+                                                                                 In Table 2 we measure this mismatch of the approximate and
+T = 1000 sampling steps.
+                                                                                 data distribution for high-frequency components quantita-
+Fig. 5 compares the spectral profile of magnitudes for CI-                       tively and on a per-sample basis. We isolate high frequency
+FAR10 training data, and samples generated with a [top]                          bands (top 5%, 15%, 25%) and fit a regression model with
+DDPM and [bottom] EqualSNR diffusion model, respec-                              two parameters to the spectral magnitudes of each image
+tively. We plot the mean magnitude and standard deviation                        following (Dzanic et al., 2020). We then train a logistic re-
+for the [left] lowest and [right] highest frequencies. Our                       gression classifier receiving these two regression parameters
+analysis reveals a systematic failure of DDPM to accurately                      per image as input which discriminates real and generated
+capture the high-frequency statistics of CIFAR10: while the                      images, repeated for 100 times. We intentionally choose
+low-frequency magnitudes of generated samples perfectly                          a simple regression model and classifier for the benefit of
+match those of the data distribution, high-frequency magni-                      the interpretability of the analysis, noting that more compli-
+tudes can be qualitatively distinguished, even ‘by eye’. In                      cated classifiers which in particular take into account all fre-
+contrast, EqualSNR demonstrates superior generation qual-                        quencies may achieve substantially better performance. To
+
+                                                                             7
+                                      A Fourier Space Perspective on Diffusion Models
+
+
+
+
+                                                                                                                 DDPM
+
+
+
+
+                                                                                                                 EqualSNR
+
+
+
+
+                                                                    Figure 6: EqualSNR outperforms DDPM on data where
+                                                                    high-frequency information is dominant. Pixel intensity dis-
+                                                                    tribution (sorted descendingly) of 1000 generated samples
+                                                                    for DDPM and EqualSNR, and two examples.
+
+
+
+
+Figure 5: EqualSNR is superior to DDPM in high-frequency
+generation quality. We plot the spectral magnitude profile          ples). In Fig. 6 [left] we examine the average pixel intensity
+(in decibels) for low and high frequencies, comparing data          and the corresponding 95% confidence intervals over 1000
+generated with [top] DDPM and [bottom] EqualSNR gener-              images for both DDPM and EqualSNR. EqualSNR signifi-
+ated (blue) and real (red) data.                                    cantly outperforms DDPM on this task: EqualSNR gener-
+                                                                    ates the correct amount of dots and has a steeper slope than
+                                                                    DDPM. DDPM, however, generates more points on average
+                                                                    than present in the real data (gray line). In conclusion, this
+assess the validity of our classifier performance results and
+                                                                    suggests that an EqualSNR diffusion model is better at gen-
+determine whether they are statistically significant (rather
+                                                                    erating sparse, high frequency features, achieving a closer
+than occurring by random chance), we perform the follow-
+                                                                    match to the original data distribution.
+ing test: we divide the data into 100 independent partitions
+and perform 100 hypothesis tests on the classifier’s perfor-
+mance. For each test, our measure of success is the fraction
+of correctly rejected hypotheses (true positives) (see App. B
+for details on the statistical test).                               EqualSNR performs on par with DDPM on imaging
+                                                                    benchmarks. Given the advantageous performance of
+For standard DDPM, we correctly reject the null hypothe-
+                                                                    EqualSNR on high frequencies, a natural question to ask is
+sis (distributions of real and generated images are the same)
+                                                                    if—in light of the No Free Lunch Theorem (Wolpert and
+almost 100% of the time for all high-frequency bands. In
+                                                                    Macready, 1997)—this harms generation quality on other
+contrast, for EqualSNR, we reject it at a much lower rate
+                                                                    data. We answer this question by training unconditional
+(10-13%) at a significance level of 0.05, and 1-5% at a sig-
+                                                                    DDPM and EqualSNR diffusion models, where two runs are
+nificance level of 0.01. Note when repeating the same ex-
+                                                                    calibrated to each other, on standard imaging benchmarks,
+periment with low-frequency bands, DDPM and EqualSNR
+                                                                    reporting obtained Clean-FID (Heusel et al., 2017; Parmar
+perform similarly (see Table 3 in App. B). This underlines
+                                                                    et al., 2022) values in Table 1. Overall, we observe that
+the advantageous high-frequency generation performance of
+                                                                    EqualSNR performs on par with DDPM. We note that FID,
+EqualSNR compared to DDPM. We will exploit this prop-
+                                                                    which correlates with human perception of fidelity, may not
+erty on data where high-frequency information is the key
+                                                                    capture the demonstrated issues in high-frequency accurate-
+modelling objective next.
+                                                                    ness observed for DDPM, contributing to the discussion of
+                                                                    the appropriateness of the metric (Jayasumana et al., 2024).
+When high-frequency information matters: a synthetic                On LSUN Church, the highest resolution dataset which con-
+study. We simulate real-world experiments where high-               tains more high frequencies, EqualSNR (calibrated) outper-
+frequency, fine-grained information is of primary interest,         forms all DDPM variants. Furthermore, we observe that
+such as astronomy, satellite and medical imaging, with a            EqualSNR requires less timesteps T than DDPM to saturate
+synthetic Dots experiment. We generate 32 × 32 images               performance. This underlines that EqualSNR is a compet-
+with between 46 and 50 white pixels randomly placed on              itive forward process for diffusion models with beneficial
+a black background (see Fig. 6 [right] for generated exam-          performance on high-frequency data.
+
+                                                                8
+                                       A Fourier Space Perspective on Diffusion Models
+
+5. Related work                                                       found that high-frequency generation is harmed by DDPM
+                                                                      diffusion models, but provide different explanations for this
+Diffusion in Fourier space and other function spaces.                 insight.
+Several works have studied diffusion models in Fourier
+space. Most notably, concurrent work by Gerdes et al.
+(2024) proposes a framework for diffusion processes on
+general function spaces, covering both Fourier and wavelet            The low-to-high frequency hierarchy in diffusion models.
+spaces. Furthermore, they show that the forward process               Several works either explicitly or implicitly state the hypoth-
+controls the degree of overlap of the ‘active time’ of ad-            esis that generating data from low to high frequency, and the
+jacent frequencies. They draw an important parallel be-               corresponding inductive bias on the forward process which
+tween diffusion models and autoregressive models: at one              enforces this, is crucial for the success of diffusion models.
+extreme, autoregressive models such as Large Language                 In the seminal DDPM paper, Ho et al. (2020) observe that
+Models (LLMs) would generate each frequency component                 when generating samples conditional on noisy iterate, the
+sequentially conditional on all previous ones. The other ex-          sample shares almost all features (except for high-frequency
+treme generates data without any hierarchy. The latter is im-         details) with the iterate when the iterate is less noisy (i.e. is
+plemented by Equal SNR which they propose but to the                  from late in the reverse process), but only shares the large-
+best of our knowledge do not experiment with (see Fig. 4).            scale (i.e. low frequency) features when the iterate is early
+Jiralerspong et al. (2025) concurrently analyse shaping the           in the reverse process, and refer to this as “conceptual com-
+inductive bias of the forward process in Fourier space. They          pression”. Rissanen et al. (2022) observe the “implicit spec-
+demonstrate how the forward process should be chosen in               tral inductive bias” of generating low frequencies before
+relation to the approximated data distribution. Crabbé et al.        high frequencies and proposes a model which leverages this
+(2024) show how to map the continuous-time formulation                structure explicit. In this context, Dieleman (2024) char-
+of diffusion models between an origin space and its Fourier           acterises diffusion models as approximate autoregressive
+transform, and apply diffusion models in the Fourier space            models in Fourier space. Hoogeboom et al. (2023) hypoth-
+to time series data, demonstrating superior performance.              esise that high-frequency details can be generated in few
+Phillips et al. (2022) likewise study diffusion in the spectral       diffusion steps when conditioning on already generated low-
+domain, particularly on multi-modal data.                             frequency features, which they exploit to adjust the noising
+                                                                      schedule. Our EqualSNR schedule puts this to the extreme
+Guth et al. (2022) and Phung et al. (2023) propose a diffu-           in the sense that it spends the same time on all frequencies.
+sion model acting on multiple wavelet subspaces simultane-            Importantly, to the best of our knowledge, no previous work
+ously, the former showing that time complexity increases              showed to what degree the hierarchical structure in Fourier
+linearly with image size. Jiang et al. (2023) and Huang et al.        space of generating low frequencies before high frequencies
+(2024) exploit wavelet representations of images for the in-          is essential for diffusion models. Several applications such
+verse problems of low-light enhancement and image restora-            as text-to-image and video generation of diffusion models
+tion.                                                                 also benefit from the low-to-high frequency generation of
+                                                                      diffusion models (Yi et al., 2024; Ruhe et al., 2024).
+Diffusion schedules and the importance of the rate of
+                                                                      Conditioning from low-to-high frequency information is fur-
+noising. Previous work also studied the importance of the
+                                                                      ther exploited in U-Nets (Ronneberger et al., 2015), a go-
+noising schedule, also in light of how fast and early fre-
+                                                                      to architecture for diffusion models. Williams et al. (2023)
+quency information is corrupted. Kingma et al. (2021) learn
+                                                                      show that under DDPM diffusion noise, high-frequency
+the parameters of a variance-preserving noising schedule
+                                                                      components in a Haar wavelet basis have a substantially
+during training, observing that it spends more time in the
+                                                                      lower SNR than low frequencies. This is exploited by U-
+high-SNR regime compared to other schedules, i.e. on gen-
+                                                                      Nets as average pooling, a common downsampling oper-
+erating high frequencies. Williams et al. (2024) provide an
+                                                                      ation, is conjugate with projection to a lower-resolution
+adaptive algorithm for finding a noising schedule which is
+                                                                      Haar wavelet subspace, an alternate, frequency-sensitive ba-
+optimal given a cost measuring the work required to trans-
+                                                                      sis. This means that the noisy high-frequency components,
+port samples along the diffusion path, and similarly observe
+                                                                      where most information is corrupted, are nullified along the
+on image experiments that this schedule spends more time
+                                                                      levels of the encoder, rendering U-Nets efficient denoisers
+on high-frequency details compared to a cosine schedule. Zi-
+                                                                      in diffusion models (Falck et al., 2022).
+ashahabi et al. (2024) adapt the noising schedule in Fourier
+space to focus the limited resources on certain frequencies           Unrelated to the above works, Rahaman et al. (2019); Wang
+ranges, observing significant speedups at inference time              et al. (2024) identify a spectral bias of neural networks
+while maintaining image quality. Voleti et al. (2022), sim-           towards low frequencies (under strict network constraints),
+ilar to our work, propose a non-isotropic covariance struc-           offering a potential alternative explanation for poor high-
+ture in the forward diffusion process. Yang et al. (2023) also        frequency generation.
+
+                                                                  9
+                                       A Fourier Space Perspective on Diffusion Models
+
+6. Conclusion                                                            Align your latents: High-resolution video synthesis with
+                                                                         latent diffusion models. In Proceedings of the IEEE/CVF
+In this work, we analysed the forward process of diffusion               Conference on Computer Vision and Pattern Recognition,
+models in Fourier space, specifically the rate of noising and            pages 22563–22575, 2023.
+the induced hierarchy of frequencies, and its inductive bias
+on the learned reverse process. We theoretically analysed              Tim Brooks, Bill Peebles, Connor Holmes, Will DePue,
+and experimentally demonstrated that faster noising of high-             Yufei Guo, Li Jing, David Schnurr, Joe Taylor, Troy Luh-
+frequency components as commonly done in DDPM de-                        man, Eric Luhman, Clarence Ng, Ricky Wang, and Aditya
+grades their generation quality, and showed that a diffusion             Ramesh. Video generation models as world simulators.
+model with a hierarchy-free forward process (EqualSNR)                   2024. URL https://openai.com/research/
+alleviates this issue, performing on par with the standard               video-generation-models-as-world-simulators.
+(hierarchical) DDPM forward process in terms of FID on
+standard imaging benchmarks. We refer to App. B for a dis-             Sitan Chen, Sinho Chewi, Jerry Li, Yuanzhi Li, Adil Salim,
+cussion of our limitations. Future work should further inves-             and Anru Zhang. Sampling is as easy as learning the
+tigate SNR-governed, alternate forward processes and tune                 score: theory for diffusion models with minimal data
+them to the specific (Fourier) properties of the modality and             assumptions. In The Eleventh International Conference
+task at hand.                                                             on Learning Representations, 2023. URL https://
+                                                                          openreview.net/forum?id=zyLVMgsZ0U_.
+
+Acknowledgements                                                       Jonathan Crabbé, Nicolas Huynh, Jan Stanczuk, and Mi-
+                                                                         haela van der Schaar. Time series diffusion in the fre-
+We acknowledge the blog post by ‘Diffusion is spectral au-               quency domain. arXiv preprint arXiv:2402.05933, 2024.
+toregression’ (Dieleman, 2024) by Sander Dieleman which
+strongly motivated this work and inspired the design of                Sander Dieleman. Diffusion is spectral autoregression,
+Fig. 1. We thank Sam Bond-Taylor, Heiner Kremer, An-                     2024. URL https://sander.ai/2024/09/02/
+drew Y. K. Foong, Markus Heinonen and the colleagues at                  spectral-autoregression.html.
+Microsoft Research Cambridge for useful discussions.
+                                                                       Tarik Dzanic, Karan Shah, and Freddie Witherden. Fourier
+                                                                         Spectrum Discrepancies in Deep Network Generated Im-
+Impact Statement                                                         age. Advances in neural information processing systems,
+                                                                         33:3022–3032, 2020.
+While our work is of methodological nature, it has poten-
+tial, yet important safety concerns for the ability to generate        Fabian Falck, Christopher Williams, Dominic Danks,
+highly-realistic DeepFake data (Westerlund, 2019), in par-               George Deligiannidis, Christopher Yau, Chris C Holmes,
+ticular images and videos, which have the Fourier power law              Arnaud Doucet, and Matthew Willetts. A multi-resolution
+property. As we demonstrated in § 4, a diffusion model with              framework for U-Nets with applications to hierarchical
+the alternate EqualSNR forward process showed marked                     VAEs. Advances in Neural Information Processing Sys-
+improvements in the generation quality of high-frequency                 tems, 35:15529–15544, 2022.
+components. As a result, the generated samples were sig-
+nificantly harder to discriminate from real data by a classi-          William Feller. Diffusion processes in one dimension.
+fier than samples from DDPM. More generally, our SNR-                   Transactions of the American Mathematical Society, 77:1–
+governed framework for designing forward processes and                  31, 1954. URL https://api.semanticscholar.
+the corresponding analysis may be abused to design ‘adver-              org/CorpusID:32048987.
+sarial’ forward processes which either make the generated
+                                                                       Mathis Gerdes, Max Welling, and Miranda CN Cheng.
+samples even more realistic, or allow the modification of
+                                                                        Gud: Generation with unified diffusion. arXiv preprint
+real data to appear generated from a diffusion model. Fu-
+                                                                        arXiv:2410.02667, 2024.
+ture work should further investigate these safety concerns.
+                                                                       Florentin Guth, Simon Coste, Valentin De Bortoli, and
+References                                                               Stephane Mallat. Wavelet score-based generative model-
+                                                                         ing. Advances in neural information processing systems,
+Jason Baldridge, Jakob Bauer, Mukul Bhutani, Nicole                      35:478–491, 2022.
+  Brichtova, Andrew Bunner, Kelvin Chan, Yichang Chen,
+  Sander Dieleman, Yuqing Du, Zach Eaton-Rosen, et al.                 Martin Heusel, Hubert Ramsauer, Thomas Unterthiner,
+  Imagen 3. arXiv preprint arXiv:2408.07009, 2024.                      Bernhard Nessler, and Sepp Hochreiter. Gans trained
+                                                                        by a two time-scale update rule converge to a local nash
+Andreas Blattmann, Robin Rombach, Huan Ling, Tim Dock-                  equilibrium. Advances in neural information processing
+  horn, Seung Wook Kim, Sanja Fidler, and Karsten Kreis.                systems, 30, 2017.
+
+                                                                  10
+                                    A Fourier Space Perspective on Diffusion Models
+
+Jonathan Ho, Ajay Jain, and Pieter Abbeel. Denoising dif-         Alex Krizhevsky, Geoffrey Hinton, et al. Learning multiple
+  fusion probabilistic models. Advances in neural informa-          layers of features from tiny images. 2009.
+  tion processing systems, 33:6840–6851, 2020.
+                                                                  Sarah Lewis, Tim Hempel, José Jiménez Luna, Michael
+Jonathan Ho, William Chan, Chitwan Saharia, Jay Whang,              Gastegger, Yu Xie, Andrew YK Foong, Victor
+  Ruiqi Gao, Alexey Gritsenko, Diederik P Kingma, Ben               Garcı́a Satorras, Osama Abdin, Bastiaan S Veeling, Iryna
+  Poole, Mohammad Norouzi, David J Fleet, et al. Imagen             Zaporozhets, et al. Scalable emulation of protein equilib-
+  video: High definition video generation with diffusion            rium ensembles with generative deep learning. bioRxiv,
+  models. arXiv preprint arXiv:2210.02303, 2022.                    pages 2024–12, 2024.
+
+Emiel Hoogeboom, Jonathan Heek, and Tim Salimans. sim-            Yangming Li and Mihaela van der Schaar. On error propa-
+  ple diffusion: End-to-end diffusion for high resolution           gation of diffusion models. In The Twelfth International
+  images. In International Conference on Machine Learn-             Conference on Learning Representations, 2023.
+  ing, pages 13213–13232. PMLR, 2023.
+                                                                  Gaurav Parmar, Richard Zhang, and Jun-Yan Zhu. On
+Yi Huang, Jiancheng Huang, Jianzhuang Liu, Mingfu Yan,              aliased resizing and surprising subtleties in gan evaluation.
+  Yu Dong, Jiaxi Lyu, Chaoqi Chen, and Shifeng Chen.                In CVPR, 2022.
+  Wavedm: Wavelet-based diffusion models for image
+                                                                  Angus Phillips, Thomas Seror, Michael Hutchinson,
+  restoration. IEEE Transactions on Multimedia, 2024.
+                                                                   Valentin De Bortoli, Arnaud Doucet, and Emile Math-
+Aapo Hyvärinen, Jarmo Hurri, and Patrick O Hoyer. Nat-             ieu. Spectral diffusion processes. arXiv preprint
+  ural image statistics: A probabilistic approach to early          arXiv:2209.14125, 2022.
+  computational vision., volume 39. Springer Science &
+                                                                  Hao Phung, Quan Dao, and Anh Tran. Wavelet diffusion
+  Business Media, 2009.
+                                                                    models are fast and scalable image generators. In Pro-
+Sadeep Jayasumana, Srikumar Ramalingam, Andreas Veit,               ceedings of the IEEE/CVF conference on computer vision
+  Daniel Glasner, Ayan Chakrabarti, and Sanjiv Kumar. Re-           and pattern recognition, pages 10199–10208, 2023.
+  thinking fid: Towards a better evaluation metric for im-        Nasim Rahaman, Aristide Baratin, Devansh Arpit, Felix
+  age generation. In Proceedings of the IEEE/CVF Confer-            Draxler, Min Lin, Fred Hamprecht, Yoshua Bengio, and
+  ence on Computer Vision and Pattern Recognition, pages            Aaron Courville. On the spectral bias of neural networks.
+  9307–9315, 2024.                                                  In International conference on machine learning, pages
+                                                                    5301–5310. PMLR, 2019.
+Hai Jiang, Ao Luo, Haoqiang Fan, Songchen Han, and
+  Shuaicheng Liu. Low-light image enhancement with                Severi Rissanen, Markus Heinonen, and Arno Solin. Gen-
+  wavelet-based diffusion models. ACM Transactions on               erative modelling with inverse heat dissipation. arXiv
+  Graphics (TOG), 42(6):1–14, 2023.                                 preprint arXiv:2206.13397, 2022.
+Thomas Jiralerspong, Berton Earnshaw, Jason Hartford,             Robin Rombach, Andreas Blattmann, Dominik Lorenz,
+  Yoshua Bengio, and Luca Scimeca. Shaping inductive                Patrick Esser, and Björn Ommer. High-resolution image
+  bias in diffusion models through frequency-based noise            synthesis with latent diffusion models. In Proceedings
+  control. arXiv preprint arXiv:2502.10236, 2025.                   of the IEEE/CVF conference on computer vision and pat-
+                                                                    tern recognition, pages 10684–10695, 2022.
+Will Kay, Joao Carreira, Karen Simonyan, Brian Zhang,
+ Chloe Hillier, Sudheendra Vijayanarasimhan, Fabio Vi-            Olaf Ronneberger, Philipp Fischer, and Thomas Brox. U-
+ ola, Tim Green, Trevor Back, Paul Natsev, et al. The               net: Convolutional networks for biomedical image seg-
+ kinetics human action video dataset. arXiv preprint                mentation. In Medical image computing and computer-
+ arXiv:1705.06950, 2017.                                            assisted intervention–MICCAI 2015: 18th international
+                                                                    conference, Munich, Germany, October 5-9, 2015, pro-
+Diederik Kingma and Ruiqi Gao. Understanding diffusion              ceedings, part III 18, pages 234–241. Springer, 2015.
+  objectives as the elbo with simple data augmentation.
+  Advances in Neural Information Processing Systems, 36,          David Ruhe, Jonathan Heek, Tim Salimans, and Emiel
+  2024.                                                             Hoogeboom. Rolling diffusion models. arXiv preprint
+                                                                    arXiv:2402.09470, 2024.
+Diederik Kingma, Tim Salimans, Ben Poole, and Jonathan
+  Ho. Variational diffusion models. Advances in neural            Jascha Sohl-Dickstein, Eric Weiss, Niru Maheswaranathan,
+  information processing systems, 34:21696–21707, 2021.             and Surya Ganguli. Deep unsupervised learning using
+
+                                                             11
+                                     A Fourier Space Perspective on Diffusion Models
+
+  nonequilibrium thermodynamics. In International con-              Xingyi Yang, Daquan Zhou, Jiashi Feng, and Xinchao Wang.
+  ference on machine learning, pages 2256–2265. PMLR,                 Diffusion probabilistic model made slim. In Proceedings
+  2015.                                                               of the IEEE/CVF Conference on computer vision and
+                                                                      pattern recognition, pages 22552–22562, 2023.
+Jiaming Song, Chenlin Meng, and Stefano Ermon. De-
+   noising diffusion implicit models. arXiv preprint                Mingyang Yi, Aoxue Li, Yi Xin, and Zhenguo Li. Towards
+   arXiv:2010.02502, 2020a.                                          understanding the working mechanism of text-to-image
+                                                                     diffusion model. arXiv preprint arXiv:2405.15330, 2024.
+Yang Song, Jascha Sohl-Dickstein, Diederik P Kingma,
+  Abhishek Kumar, Stefano Ermon, and Ben Poole. Score-              Claudio Zeni, Robert Pinsler, Daniel Zügner, Andrew
+  based generative modeling through stochastic differential           Fowler, Matthew Horton, Xiang Fu, Sasha Shysheya,
+  equations. arXiv preprint arXiv:2011.13456, 2020b.                  Jonathan Crabbé, Lixin Sun, Jake Smith, et al. Mattergen:
+                                                                      a generative model for inorganic materials design. arXiv
+George Tzanetakis. Gtzan music/speech collection, 1999.               preprint arXiv:2312.03687, 2023.
+  URL http://marsyas.info/index.html.
+                                                                    Amir Ziashahabi, Baturalp Buyukates, Artan Sheshmani,
+van A Van der Schaaf and JH van van Hateren. Modelling               Yi-Zhuang You, and Salman Avestimehr. Frequency do-
+  the power spectra of natural images: statistics and infor-         main diffusion model with scale-dependent noise sched-
+  mation. Vision research, 36(17):2759–2770, 1996.                   ule. In 2024 IEEE International Symposium on Informa-
+                                                                     tion Theory (ISIT), pages 19–24. IEEE, 2024.
+Vikram Voleti, Christopher Pal, and Adam Oberman. Score-
+  based denoising diffusion with non-isotropic gaussian
+  noise models. arXiv preprint arXiv:2210.12254, 2022.
+
+Jing Wang, Songtao Wu, Zhiqiang Yuan, Qiang Tong, and
+   Kuanhong Xu. Frequency compensated diffusion model
+   for real-scene dehazing. Neural Networks, 175:106281,
+   2024.
+
+Joseph L Watson, David Juergens, Nathaniel R Bennett,
+  Brian L Trippe, Jason Yim, Helen E Eisenach, Woody
+  Ahern, Andrew J Borst, Robert J Ragotte, Lukas F Milles,
+  et al. De novo design of protein structure and function
+  with rfdiffusion. Nature, 620(7976):1089–1100, 2023.
+
+Mika Westerlund. The emergence of deepfake technology:
+ A review. Technology innovation management review, 9
+ (11), 2019.
+
+Christopher Williams, Fabian Falck, George Deligiannidis,
+  Chris C Holmes, Arnaud Doucet, and Saifuddin Syed.
+  A unified framework for u-net design and analysis. Ad-
+  vances in Neural Information Processing Systems, 36:
+  27745–27782, 2023.
+
+Christopher Williams, Andrew Campbell, Arnaud Doucet,
+  and Saifuddin Syed. Score-optimal diffusion schedules.
+  arXiv preprint arXiv:2412.07877, 2024.
+
+David H Wolpert and William G Macready. No free lunch
+  theorems for optimization. IEEE transactions on evolu-
+  tionary computation, 1(1):67–82, 1997.
+
+The wwPDB Consortium. Emdb—the electron microscopy
+  data bank. Nucleic Acids Research, 52(D1):D456–
+  D465, 11 2023. ISSN 0305-1048. doi: 10.1093/
+  nar/gkad1019. URL https://doi.org/10.1093/
+  nar/gkad1019.
+
+                                                               12
+                                         A Fourier Space Perspective on Diffusion Models
+
+A. Extended theoretical framework and proofs
+In this appendix, we will describe theoretical results in more detail. We begin by defining our notation and setting out basic
+concepts.
+
+A.1. Preliminaries
+A.1.1. N OTATION
+Lowercase Greek letters, such as α, β, γ, ε denote scalars. Lowercase bold letters, such as x, y, z, ϵ, . . . denote vectors. If
+x ∈ Cd then x = (x1 , x2 , · · · , xd ). Uppercaseqbold letters, such as I, C, F, . . . denote matrices. [T ] := {1, . . . , T }. ∥ · ∥2
+                                                    Pd
+denotes the ℓ2 -norm, i.e. for x ∈ Rd , ∥x∥2 =               2                             d
+                                                      i=1 xi . For two vectors x, y ∈ C , we define the inner product between
+                         Pd
+x and y to be x · y := i=1 xi yi . N (µ, Σ) denotes the multivariate normal distribution with mean µ and covariance Σ.
+Sometimes we may write N (x; µ, Σ), this just means that the random variable x is drawn from N (µ, Σ). CN (µ, Σ) is
+a complex Gaussian. If p(x1 , . . . , xT ) denotes the distribution (or the pdf of the distribution depending on context) over
+T random
+    √      variables and S ⊂ [T ], p((xi )i∈S ) denotes the distribution marginalized over S. For any vector v ∈ Cd , let
+i := −1 and Re(v) ∈ Rd denote the real part of v, and let Im(v) ∈ Rd denote the imaginary part.
+In the following subsections, we discuss the Fourier transform and calculate the covariance of the transformed data.
+
+A.1.2. FAST F OURIER T RANSFORM
+We define the discrete Fourier transform operator F1 acting on a vector x = (x0 , x1 , . . . , xN −1 )⊤ ∈ CN as
+                                                    N −1
+                                                                   nk
+                                                    X
+                                       (F1 x)k =           xn e−2πi N ,   k = 0, . . . , N − 1.
+                                                    n=0
+
+Note that F1 x is generally complex-valued.
+Images (which can be viewed as 2D grids of pixel values) often use a two-dimensional version of the FFT, for a vectorized
+image, this mapping corresponds to the tensor power of F, F := F⊗2 1 . Conceptually, the two-dimensional FFT applies the
+1D transform (as defined above) first along each row and then along each column (or vice versa), yielding a complex-valued
+frequency representation of the image.
+
+A.1.3. C OVARIANCE OF F OURIER TRANSFORMED DIFFUSION NOISE
+Let xt := Fyt where y is distributed according to Eq. (2). Then,
+                                             √
+                                     E[xt ] = αt Fy0
+                                      Cov[xt ] = E[(xt − E[xt ])(xt − E[xt ])† ]
+                                                          √                 √
+                                               = E[(Fy − αt Fy0 )(Fy − αt Fy0 )† ]
+                                                           √                     √
+                                               = E[(F(yt − αt y0 ))(F(yt − αt y0 ))† ]
+                                                          √             √
+                                               = FE[yt − αt y0 )(yt − αt y0 )T ]F†
+                                                = FCov(yt )F†
+                                                = F(1 − αt )IF†
+                                                = (1 − αt )I
+
+A.2. Forward Processes and their Derivation
+Definition 3 (Modified forward process in Fourier space). Let the random variable x0 denote the vectorized signal in the
+data space (e.g. pixel space), and y0 ∈ Cd denote its Fourier transform. Let Ci := Var[(y0 )i ] denote the coordinate-wise
+variance in Fourier space, which we illustrate for three imaging datasets in App. B Fig. 15, and let ϵ ∼ CN (0, Σ). Then the
+forward process in Fourier space is written as
+                                                       √         √
+                                                 yt = α t y0 + 1 − α t ϵ Σ ,                                             (8)
+
+                                                                  13
+                                            A Fourier Space Perspective on Diffusion Models
+
+which has SNR at timestep t and frequency i given by
+
+                                                                         αt Ci
+                                                          st (i) :=                .                                            (9)
+                                                                      (1 − αt )Σii
+
+This implies:
+
+                                                                      αt Ci
+  1. DDPM: The forward process for DDPM has SNR given by sDDPM
+                                                          t    (i) = (1−α t)
+                                                                             .
+
+  2. Equal SNR: The forward process has equal SNR across every coordinate if and only if Σii = c Ci , where c is a
+     universal constant. The process is ‘variance preserving’ (in the sense of (Song et al., 2020b)) if c = 1. 3
+
+  3. Flipped SNR: The forward process has flipped SNR, i.e., sFLIP
+                                                              t    (i) := sDDPM
+                                                                           t    (d − i) if and only if Σii = Ci /Cd−i .
+
+We contrast the SNR of the standard DDPM noise schedule and the two alternate ones computed for CIFAR10 in Fig. 2,
+referring to App. B Figures 19 and 20 for the SNR profiles on CelebA and LSUN Church, respectively. EqualSNR corrupts
+information in all frequencies at the same rate by enforcing the same SNR for all frequencies at each timestep. This schedule
+removes all hierarchy among the frequencies and generates them at the same rate across diffusion time (Gerdes et al., 2024).
+FlippedSNR on the other hand reverses the ordering of frequencies of DDPM in terms of SNR, noising low frequencies first.
+This forces the reverse process to generate high frequencies first, then low frequencies.
+Both EqualSNR and FlippedSNR have a base distribution and forward process which are data-dependent and match the
+coordinate-wise variance of the Gaussian noise added to the data. In fact, we propose that the SNR at timestep t is a better
+choice of parameterization of the corruption process for any frequency i. That is, rewriting Equation (9) as αt = Cis+s
+                                                                                                                     t (i)Σii
+                                                                                                                         t (i)Σii
+                                                                                                                                  ,
+we can derive the mixing coefficients as a function of the variances of the data, noise, and st (i).
+
+A.3. Calibration
+Since we are comparing different noising schemes which corrupt the signal at different rates (in the sense of having different
+SNR values at differing time steps) we try to ensure that the average SNR across frequencies is the same for any pair of
+foward processes that we are comparing. We illustrate how this can be done for the case of DDPM and EqualSNR below.
+Let Addpm (t) and Aeq (t) denote the average SNR for DDPM and EqualSNR at timestep t, let d denote the number of
+frequencies, and suppose we fix {αddpm
+                                   t    }t . We would like to solve for {αeq
+                                                                          t }t such that Aeq (t) = Addpm (t) for all t. Using
+the formulae derived in App. A.2, we see that this is the same as:
+
+                                            αeq      1 X αddpm         αddpm 1
+                                                                               P
+                                             t             t     Ci     t    d    i Ci
+                                                eq =            ddpm
+                                                                     =         ddpm
+                                          1 − αt     d i 1 − αt         1 − αt
+
+Solving for αeq
+             t gives us                                            P       
+                                                            αddpm
+                                                             t
+                                                                   1
+                                                                   d   i Ci
+                                              αeq
+                                               t =                       P      .
+                                                     1 − αddpm
+                                                          t      + αddpm
+                                                                     t
+                                                                            1
+                                                                            d i Ci
+
+
+On the other hand, if we choose to parameterize or schedule in terms of the SNR, then having decided on the SNR schedule
+for DDPM, the SNR schedule for EqualSNR is just the average value across frequencies of the DDPM SNR.
+
+A.4. Our Training Algorithm and Connection to the ELBO
+We denote the corrupted signal by yt := F xt ∈ Cd , where F is a linear operator and xt is the signal at timestep t. We
+                                                                        1
+train a model fθ (yt , t) by minimizing the MSE loss Lt (θ) := E ∥C− 2 (y0 − fθ (yt , t))∥2 , where C ∈ Cd×d is Hermitian
+                                                                                            
+
+positive semidefinite. As in (Ho et al., 2020; Song et al., 2020b), minimizing this loss at each t is equivalent to maximizing
+a standard ELBO (evidence lower bound) on log pθ (y0 ).
+   3
+       Note that if we insist that Σ = c Cov(y0 ) then the equal SNR property holds in all bases (this is shown in App. A.5).
+
+                                                                      14
+                                       A Fourier Space Perspective on Diffusion Models
+
+Proposition 2 (Loss Minimization as ELBO Maximization). Consider a forward corruption process q(y1 , . . . , yT | y0 ) and
+                                                                                                              t−1 )
+a reverse reconstruction process pθ (y0 , . . . , yT ) with pθ (yt−1 | yt ) := CN yt−1 ; µθ (yt , t), αt (1−α
+                                                                                                                     
+                                                                                                          1−αt      C . Minimizing
+                               †
+the MSE loss E y0 − µθ (yt , t) C−1 y0 − µθ (yt , t) is (up to constants) equivalent to maximizing the usual ELBO on
+                                                           
+
+log pθ (y0 ).
+
+Proof Sketch. By the standard argument from diffusion-based generative models (Ho et al., 2020; Song et al., 2020b),
+                                   pθ (y0 ,...,yT )
+we have log pθ (y0 ) ≥ Eq [log q(y    1 ,...,yT |y0 )
+                                                      ], which expands into a sum of KL divergences plus a prior term. Hence
+                                                          PT
+maximizing the ELBO is equivalent to minimizing t=1 Eq [DKL (q(yt−1 | yt , y0 ) ∥ pθ (yt−1 | yt ))]. Both q(yt−1 | yt , y0 )
+and pθ (yt−1 | yt ) are (circularly) complex Gaussian distributions with the same covariance structure (up to a scaling factor),
+so their KL divergence is proportional to ∥y0 − µθ (yt , t)∥2C−1 (this follows from Fact 1 below). Summing over t matches
+the MSE loss Lt (θ), implying that minimizing Lt (θ) at all timesteps maximizes the ELBO.
+
+Let det(·) denote the determinant, tr(·) denote the trace and (·)† denote the conjugate transpose. We use the following fact
+above:
+Fact 1 (KL Divergence Between Complex Gaussian Distributions). Let p(z) = CN (z; µp , Σp ) and q(z) = CN (z; µq , Σq )
+be two d-dimensional complex Gaussian distributions, where µp , µq ∈ Cd are the mean vectors, Σp , Σq ∈ Cd×d are the
+covariance matrices, which are Hermitian (Σ = Σ† ) and positive semidefinite.
+The Kullback-Leibler (KL) divergence DKL (p∥q) between p and q is given by:
+                                                                                               
+                                1      det(Σq )
+                                                + tr Σ−1                     † −1
+                                                              
+                   DKL (p∥q) =     log                 q  Σ p   + (µq − µ p ) Σ q (µq − µp ) − d  ,
+                                2      det(Σp )
+
+This confirms that with identical (or proportionally scaled) covariances, the KL depends only on the mean mismatch
+(µp − µq ) and is thus proportional to the MSE term. Consequently, the loss Lt (θ) directly aligns with the KL terms in the
+ELBO decomposition.
+
+A.5. Signal to Noise Ratio in High Dimensions
+In this section, we define the signal-to-noise ratio for high-dimensional vectors and note some properties.
+Definition 4 (SNR). Let s (signal) and ϵ (noise) be random variables in C, and let f (s, ϵ) = s + ϵ represent a measurement
+process. The signal-to-noise ratio is defined as:
+                                                                     Var[s]
+                                                      SNR(f ) =             ,
+                                                                     Var[ϵ]
+where for any random variable x taking values in C, Var(x) = Var(Re(x)) + Var(Im(x)).
+
+For a multivariate random variable, we define the signal-to-noise ratio in a particular direction v below.
+Definition 5 (Multivariate SNR). Let s, ϵ be two random vectors in Cd denoting the signal and noise respectively. Let
+f (s, ϵ) = s + ϵ be a measurement process. Then, for v ∈ Cd , we define the signal-to-noise ratio of f in the direction v to be
+                                                                    Var(s · v)
+                                                   SNRv (f ) :=                .
+                                                                    Var(ϵ · v)
+
+In this paper, we often consider the case where the SNR is constant across different frequencies of our signal in the diffusion
+corruption process defined. Let F denote the fourier transform matrix. This corresponds to having equal SNR in the
+directions {Fi | i ∈ [d]}.
+An alternative way to define a constant-rate corruption process is one in which the SNR is identical in all directions. In
+Lemma 1 we show that a measurement process achieves equal SNR in all directions if and only if the covariance of the
+signal and the noise are proportional to each other.
+A consequence of this is that it suffices to simply add covariance-matching noise in the standard pixel space to achieve
+constant SNR across all frequencies. Note that, since we only match the diagonal entries of the covariance, i.e. only aim for
+equal SNR over {Fi | i ∈ [d]}, this does not apply to our noise schedule in § 3.
+
+                                                               15
+                                       A Fourier Space Perspective on Diffusion Models
+
+Lemma 1 (SNR and Covariance). Let s and ϵ be random vectors taking values in Cd such that for every v ∈ Cd \ {0} ,
+0 < Var(v · ϵ), Var(v · s) < ∞. Let f (s, ϵ) := s + ϵ be a measurement process, and let the (p, q)-th entry of the covariance
+matrix of a complex random variable x be given by [Cov(x)]p,q := Ex [xp x∗q ], where the asterisk denotes the conjugate.
+Then, the following are equivalent:
+
+  1. For every v, v′ ∈ Cd \ {0}, SNRv (f ) = SNRv′ (f ).
+  2. For some positive constant c, Cov(s) = c Cov(ϵ).
+
+Proof. Since for every v ∈ Cd \ {0} , the variances of v · s and v · ϵ are in (0, ∞), all quantities below are strictly positive.
+Observe that for any v, v′ ∈ Cd \ {0},
+                                                                                                                          −1
+               Var(v′ · s)/Var(v′ · ϵ)   v′T Cov(s)(v′ )∗ /v′T Cov(ϵ)(v′ )∗   v′T Cov(s)(v′ )∗              vT Cov(s)v∗
+                                                                                                        
+  SNRv′ (f )
+             =                         =                                    =                  ·                                .
+  SNRv (f )    Var(v · s)/Var(v · ϵ)        vT Cov(s)v∗ /vT Cov(ϵ)v∗          v′T Cov(ϵ)(v′ )∗              vT Cov(ϵ)v∗
+                                                                                                                            (10)
+
+To see that Item 2 implies Item 1, substitute Cov(s) = c Cov(ϵ) in Equation (10).
+To see that Item 1 implies Item 2, substitute SNRv (f ) = SNRv′ (f ) in Equation (10). Rearranging, we see that for any
+v, v′ ∈ Cd \ {0},
+
+                                            vT Cov(s)v∗  v′T Cov(s)(v′ )∗
+                                                      ∗
+                                                        = ′T              = c,                                              (11)
+                                             T
+                                            v Cov(ϵ)v    v Cov(ϵ)(v′ )∗
+
+where c is some constant. Rearranging again and ignoring the equation involving v′ , we see that for any v ∈ Cd \ {0},
+vT Cov(s)(v)∗ = c vT Cov(ϵ)(v)∗ . The conclusion then follows from Fact 2 below.
+Fact 2 (Equal Quadratic Forms). Let A and B be conjugate-symmetric matrices in Cd×d . If vT Av∗ = vT Bv∗ for all
+v ∈ Cd \ {0}, then A = B.
+
+Proof. Let C = A − B. Then the condition is equivalent to having vT Cv∗ = 0 for all v. Suppose towards a contradiciton
+that C is not the zero matrix. Then there is some entry of C that is nonzero. Let this be the entry indexed by (p, q). Consider
+v where vt = 0 for all t ∈ [d] \ {p, q}. Then, we see
+
+                               vT Cv∗ = |vp |2 Cp,p + |vq |2 Cq,q + vp vq∗ Cp,q + vp∗ vq Cq,p .                             (12)
+
+If p = q, then set vp = vq = 1 to get a contradiction. Hence all the diagonal entries of C are 0. If p ̸= q, then taking into
+account the fact that Cp,q = C∗q,p , we see that Equation (12) reduces to,
+
+                                             vT Cv∗ = vp vq∗ Cp,q + vp∗ vq C∗p,q .
+
+If Cp,q has a nonzero real component, then it suffices to set vp = vq = 1 to see a contradiction, since vp vq∗ Cp,q +
+vp∗ vq C∗p,q = 2Re(Cp,q ) If Cp,q has a nonzero imaginary component, then it suffices to set vp = 1, vq = i to see a
+contradiction, since vp vq∗ Cp,q + vp∗ vq C∗p,q = −iCp,q + iC∗p,q = 2Im(Cp,q ).
+
+
+
+
+                                                              16
+                                       A Fourier Space Perspective on Diffusion Models
+
+A.6. Counterexample: Breaking the Gaussian Assumption
+In this section we give a simple example showing that—even if each transition in the forward noising process is Gaussian—the
+corresponding reverse conditional distribution q(xt−1 | xt ) need not itself be close (in total variation) to any single Gaussian.
+Intuitively, if the marginal q(xt ) arises from adding noise to a mixture of two well-separated Gaussians, then the reverse
+conditional remains bimodal and cannot collapse into a unimodal Gaussian.
+Proposition 3. Let τ ∈ (0, 0.5) and δ ∈ (0, τ 20 ) be constants. Set
+
+                                             D0 = 12 N (−1, δ 2 ) + 21 N (1, δ 2 ),
+
+Suppose
+                                     xt−1 ∼ D0 ,         ε ∼ N (0, 4),           xt = xt−1 + ε.
+Then with probability 1 − τ over the draw of xt , the reverse kernel q(xt−1 | xt ) satisfies
+
+                                     inf DTV q(xt−1 | xt ) , N (µ, σ 2 ) ≥ Ω(τ 18 )
+                                                                           
+                                    µ∈R, σ>0
+
+
+In other words, no single Gaussian can approximate q(xt−1 | xt ) to an accuracy beyond O(τ 18 ) in total variation. We think
+of τ as being a constant, and so no Gaussian can approximate q(xt−1 | xt ) to an arbitrary accuracy.
+
+Proof idea.   We will prove Proposition 3 in three stages:
+
+  1. Compute q(xt−1 | xt ) explicitly. By Bayes’ rule, we show it is proportional to the original mixture times a shifted
+     Gaussian,
+                                                                              (x − y)2
+                                                                                       
+                                 q(xt−1 = x | xt = y) ∝ D0 (x) · exp −                    ,
+                                                                                  8
+     This exhibits two well-separated modes and symmetric, sub-Gaussian tails.
+                                                                                                      p
+  2. Show sub-Gaussian decay around each mode. With probability 1 − τ for τ < 0.8, y ∈ [−1 − 4 log(1/τ ), 1 +
+                                                                                      2
+     4 log(1/τ )], which will imply that in the high probability regions, exp − (x−y)
+      p
+                                                                                  8     remains bounded.
+
+  3. Lower-bound the total variation. For any candidate N (µ, τ 2 ), we split the argument into two cases, either τ 2 ≤ δ
+     (i.e. the Gaussian is too narrow to cover one of the peaks) or τ 2 > δ (i.e. the Gaussian is too flat to have substantial
+     overlap with either piece) and apply standard concentration/anticoncentration bounds to obtain a gap of at least Ω(τ 18 ).
+
+Proof. Step 1: Exact form via Bayes’ Rule. Bayes’ rule asserts:
+
+                                                                 p(y | x) p(x)
+                                                                 | {z } |{z}
+                                                                 likelihood   prior
+                                                    p(x | y) =                        .
+                                                    | {z }             p(y)
+                                                    posterior          |{z}
+                                                                      evidence
+
+Here:
+
+   • p(x) = D0 (x) is the prior density of xt−1 .
+
+   • p(y | x) = q(xt = y | xt−1 = x) = N (y − x; 0, 4) is the forward-noise likelihood.
+                      R
+   • p(y) = D1 (y) = p(y | x) p(x) dx is the marginal of xt .
+
+Since convolution of Gaussians yields another Gaussian, D1 = D0 ∗ N (0, 4) = 21 N (−1, δ 2 + 4) + 21 N (1, δ 2 + 4). Thus
+for any y:
+                                                         2 
+                                                                        (x+1)2                     2 
+                                              exp − (y−x)
+                                                       8
+                                                              1
+                                                              2 exp − 2δ 2       + 21 exp − (x−1)
+                                                                                               2δ 2
+                     q(xt−1 = x | xt = y) =                                                              .
+                                                     1          (y+1)2    1          (y−1)2 
+                                                     2 exp − 2(4+δ 2 ) + 2 exp − 2(4+δ 2 )
+
+
+                                                                 17
+                                       A Fourier Space Perspective on Diffusion Models
+
+Since we want to view this as a distribution over x for a fixed value of y, we may drop the denominator (since it is not a
+function of x), to see that
+                                                                            2
+                                      q(xt−1 = x | xt = y) ∝ exp − (y−x)  8    D0 (x)
+                                                                                                    2
+Next, we would like to show that with reasonable probability over x and y, A(x, y) := exp − (y−x)
+                                                                                                        
+                                                                                               8            is bounded between
+two constants for x, y lying in the high probability region.
+Step 2: Uniform control on A(x, y). For any 0.5 > τ > 0, define
+                                                p               p
+                                    I = [−1 − 8 log(1/τ ), 1 + 8 log(1/τ )].
+
+  p δ < 2, by standard
+Since                                     p Pry∼D1 [y ∈
+                     p Gaussian tail bounds,             / I]p≤ τ . We now check that for y ∈ I; x ∈ [−1 −
+4δ log(1/τ ), −1 + 4δ log(1/τ )] ∪ [1 − 4δ log(1/τ ), 1 + 4δ log(1/τ )] (the high probability region for D0 ) and
+δ ∈ (0, 1),                                                          !
+                                                        p
+                          2 2 
+                           4 ·3 /8            (2 + 4 · 3 log(1/τ ))2
+                       Θ τ           < exp −                           < |A(x, y)| < 1
+                                                         8
+
+This means that one of the modes is scaled down by at least Θ(τ 18 ).
+Step 3: Lower-bounding total variation. Let N = N (µ, σ 2 ) be arbitrary. We consider two regimes. First, observe that
+we may think of q(xt−1 = x|xt = y) ∝ A(x, y) · D0 , where A(x, y) ∈ (Θ(τ 18 ), 1). A will serve as a re-weighting of the
+mixture components; in the extreme case, the ratio of the mass of the smaller component to the mass of the larger component
+is Θ(τ 18 ).
+
+(a) If σ 2 ≤ δ: N is too narrow. Align its mean with the mode having a larger mass, since this is the maximum overlap
+    we can achieve; say WLOG this is µ = 1. Outside a window of width O(δ) around x = −1, the overlap is
+    ≥ Θ(τ 18 ) − exp(−Ω(1)/δ 2 ) (mass of the smaller component under q minus overlap of the tail of N ).
+(b) If σ 2 > δ: N is too flat. Consider the tail beyond 10δ of the peak at +1, when viewed as a mixture component of q, and
+    when δ is sufficiently small:
+
+                                    q(|x − 1| ≥ 10δ) ≥ (1 − Θ(τ 18 )) · 1 − exp(−102 /2)
+                                                                                            
+
+
+     However, the mass that N places in this region is small:
+                                                                        √
+                                                  N (|x − 1| ≥ 10δ) ≤ O( δ)
+                                             √
+     Hence DT V (q, N ) ≥ 0.9 − Θ(τ 18 ) − O( δ).
+
+In both cases we obtain                                                             √
+                                 inf DT V q(xt−1 | xt ), N (µ, τ 2 ) ≥ Θ(τ 18 ) − O( δ).
+                                                                    
+                                 µ,τ
+
+Which, for a sufficiently small choice of δ, completes the proof.
+
+
+
+
+                                                             18
+                                     A Fourier Space Perspective on Diffusion Models
+
+B. Additional experimental details and results
+In this appendix we provide further details and results on the four experimental analyses in § 4 (App. B.1 to App. B.4),
+further describe the implementation of figures in the main text (App. B.5), and present additional results beyond the main
+text (App. B.6). We also briefly present the limitations of our work.
+
+Limitations. Our work has three major limitations: 1) While we saw marked improvements for higher resolution
+experiments, our largest imaging dataset is of resolution 128 × 128, well beyond state-of-the-art generative models. 2)
+While the FlippedSNR forward process did not succeed in numerous experiments, underlining the importance of low-to-
+high generation, we cannot prove that such a forward process cannot be learned. 3) Even though many other modalities have
+the Fourier power law property, our real-world experiments investigate standard imaging benchmarks only.
+
+B.1. Analysis 1: The reverse process learns to mirror its forward
+On Figures 2, 19 and 20. Fig. 2 illustrates the SNR of the variance of the Fourier coefficients of the forward and
+reverse processes for DDPM and EqualSNR on the CIFAR10 dataset (Krizhevsky et al., 2009). Frequencies are sorted by
+Manhattan distance to the corner of Fourier space (ascending order), resulting in low frequencies arranged at the top, and
+high frequencies at the bottom of the heatmap, and are averaged across channels. Figures show that DDPM noises high-
+frequencies at very early time steps, while EqualSNR noises all frequencies at a constant rate. The forward process shows
+how the Fourier frequency values are corrupted in time, and the reverse process shows how a trained model denoises the
+corrupted frequencies. We observe that both models learn to denoise the Fourier coefficients at the same rate as the forward
+process dictates. Every plot shows the contour curves on 10 dB, 0 dB, -10 dB, -20 dB and -30 dB to facilitate visualize the
+trend of corruption across frequencies.
+To draw the forward process figures, we follow equation (4) and compute SNR for all timesteps t, given a schedule αt .
+Frequencies are sorted from lowest (top) to highest (down); time runs between the data distribution (t = 0) and the
+base distribution (t = T ) with T = 1000 steps. Explicitly, we sample an image and white noise, compute their Fourier
+representations and combine them together following equation (4). Noise is weighted with the schedule in both cases, and
+normalized with C1/2 in the case of EqualSNR as in Algorithm 1. After computing the variances of the Fourier coefficients
+across a dataset, values are converted to decibels following the formula dB = 10 log10 (·) and displayed in a heatmap.
+Contour curves are running averages over the values that approximate best the dB threshold across frequencies.
+To draw the reverse process figures, we start with a corrupted image at time t = T and do a step by step denoising process
+until t = 1 following Algorithm 2. Our parametrized UNet predicts ŷt after Fourier transformation, and from it we estimate
+the noise ϵ̂0 at time t = 0:
+                                                         1        √
+                                                 ϵ̂0 = √ (yt − αt y0 ).                                                (13)
+                                                         αt
+We compute the SNR by weighting the predicted signal and noise appropriately, as signal and noise are now distinct:
+                                                         √
+                                                            αt−1 Var[ŷ0 ]
+                                        SNR(yt−1 ) = √                                                              (14)
+                                                          1 − αt−1 Var[ϵ̂0 ]
+
+We compute the variances of the coefficients across the whole dataset and convert the SNR values to decibels same as in the
+forward process for representation purposes.
+Figures 19 and 20 illustrate the forward process on the CelebA and LSUN datasets, computed on 64x64 and 128x128
+resolutions, respectively. The plotted figures retain the same schedule as the one from Fig. 2 and we notice that the high
+frequencies are noised excessively very early on. This observation agrees with the analysis from (Hoogeboom et al., 2023)
+that requires the schedules to be rescaled depending on the resolution of the images. Our proposed visualization provides a
+useful tool to study the correct planning of the forward process.
+
+On Fig. 4. This figure presents the forward and backward pass trajectory of our diffusion models trained on standard
+imaging√ benchmarks.
+                 √      For the forward pass, we sample using the push-forward distributions Equation (2) for DDPM, and
+yt = αt y0 + 1 − αt ϵΣ (see Definition 3) for EqualSNR and FlippedSNR, respectively. For the backward, we draw
+trajectories using standard DDIM for the model trained with a DDPM forward process, and using Algorithm 2 for EqualSNR
+and FlippedSNR, respectively.
+
+                                                            19
+                                       A Fourier Space Perspective on Diffusion Models
+
+The low- and high-pass filtered images are computed by setting a subset of the Fourier space coefficients, specifically those
+within (low-pass) or outside (high-pass) a certain distance to the center of the Fourier space representation, to 0 while using
+identity for all others. This is achieved by masking the Fourier space representation of the (noisy) images (see Fig. 7 for an
+illustration).
+
+
+
+
+                         Figure 7: Visualisation of the [left] low- and [right] high-pass filter masks.
+
+Figures 22 to 27 present further examples of the forward and backward process of DDPM, EqualSNR and FlippedSNR for
+the complete time interval t = 0 to t = T , and also show the phase of the Fourier space representation as an additional row.
+
+B.2. Analysis 2: Faster noising degrades high-frequency generation in DDPM; EqualSNR overcomes this
+High Frequency/Low Frequency Classifier and Statistical Testing Procedure. The main idea is to differentiate between
+real and generated data by focusing on the high-frequency magnitudes of the images. This difference can be quantified
+using a classifier trained to distinguish these features. High classifier accuracy indicates low generation quality of the high
+frequencies. Following Dzanic et al. (2020), instead of using all or a portion of the high-frequency magnitudes as classifier
+inputs, we fit a regression line to the log-magnitudes and use the slope and intercept as input parameters. Specifically, we
+find b and a such that:
+                                                                 b
+                                                                  fi
+                                                        mi = a           ,
+                                                                   τ
+
+where mi is the magnitude of the i-th frequency and fi = Fi , with F being the number of frequencies. Furthermore, τ is the
+proportion of frequencies considered, such that fi ∈ [τ, 1]. For each image, we obtain parameters a and b, which are used
+as features for a logistic regression model with targets indicating whether the image is real or generated. To quantify the
+significance of the obtained accuracy, we split the datasets into equal-sized chunks. For example, with 50,000 generated and
+real images, we create 100 splits, each containing 500 images per class. We then use each batch to compute a p-value via
+permutation testing that tests whether the accuracy is close to a random chance i.e. 0.5. If the p-value is less than the chosen
+significance (in this case 0.05 or 0.01), we can reject the null hypothesis that the two distributions are the same. Then, we
+count how many out of the 100 independent tests are correctly rejected, i.e. how many are the true positives. A large number
+of true positives indicates that we can differentiate the two classes with a high probability.
+Similarly, we can construct a classifier for the low-frequency components. Table 3 shows that the mean accuracies for both
+cases are close to chance. The number of true positives is similar between them, with standard DDPM performing slightly
+better.
+
+B.3. Analysis 3: When high-frequency information matters: a synthetic study
+The Dots Experiment. We sampled 50,000 images with 48 to 50 randomly placed white pixels (see Fig. 8) and conducted
+experiments using 10,000 training steps with a cosine noise schedule, utilizing the same U-Net architecture as in the
+CIFAR10 experiment. In this experiment, we compare EqualSNR and standard DDPM calibrated to EqualSNR. In the main
+paper, we argued that EqualSNR generates samples with higher pixel intensity compared to DDPM. Examples of this issue
+can be seen in Fig. 8.
+
+                                                              20
+                                      A Fourier Space Perspective on Diffusion Models
+
+Table 3: Low frequency generation of DDPM and EqualSNR: Classifier mean accuracy from 100 runs and the corresponding
+number of true positives at significance levels 0.05 and 0.01 (correctly rejected statistical two-sample tests based on the
+classifier’s performance).
+
+                                           DDPM                                         EqualSNR
+           Freq. band    Mean Acc.      # TP at 0.05   # TP at 0.01   Mean Acc.     # TP at 0.05    # TP at 0.01
+           5%               0.492           3%             2%            0.512           14%            2%
+           15%              0.501           5%             2%            0.509            7%            2%
+           25%              0.508          13%             4%            0.511           13%            5%
+
+
+
+
+Figure 8: Dots Examples in the DDPM and EqualSNR case. Yellow corresponds to ‘white pixels’ (highest intensity) on this
+colour scale. The lower intensity images are marked by a red circle.
+
+
+B.4. Analysis 4: EqualSNR performs on par with DDPM on imaging benchmarks.
+In our implementation we used a UNet architecture derived from HuggingFace Diffusers’ library to model our denoiser. We
+feed the UNet input images and train our models by parametrizing the loss with the output of the UNet corresponding to
+images of the data distribution (t = 0) in the case of DDPM. For EqualSNR we convert the output of the UNet to Fourier
+domain and use its values as input into the loss Lt = ∥C−1/2 (y0 − ŷ0 )∥2 (see Algorithm 1) against the input image in
+Fourier domain. Note, that the loss using Fourier coefficients is a novel parametrization providing competitive performance.
+We train all models for 800k steps using a cosine schedule and a learning rate of 0.0002. We report results on CIFAR10
+((Krizhevsky et al., 2009); 32 × 32), CelebA (64 × 64), and LSUN Church (128 × 128) datasets.
+Table 1 shows Clean-FID scores (Parmar et al., 2022), where the values we provide are on par with values provided in
+their repository from other models they evaluate. We chose to present this implementation in the main paper because it
+fixes multiple issues when comparing FID scores used by the community. We further provide in Table 4 PyTorch-FID
+implementation presenting values comparable to DDIM scores (Song et al., 2020a). These values are significantly lower,
+highlighting inconsistencies between package implementations.
+We tried feeding Fourier values directly into the input of the UNet but this parametrization did not seem to provide
+competitive results.
+
+B.5. Further details on other figures
+We here provide further details on computing the figures in the main text and corresponding extended figures in the Appendix
+which have not yet been discussed above.
+
+On Figures 1 and 16. We acknowledge (Dieleman, 2024) for inspiration on these figures. The [center] and [right] figures
+are GIFs best viewed in Adobe Reader.
+[Left]. We present four data modalities and corresponding datasets exhibiting the Fourier power law property: images
+(CIFAR10 (Krizhevsky et al., 2009)), videos (Kinetic600 (Kay et al., 2017)), audio (GTZAN Music Speech (Tzanetakis,
+1999)) and Cryo-EM derived protein density maps (EMDB (wwPDB Consortium, 2023)). The Fourier transform is applied
+to a different number of dimensions (D) for each of these datasets: 2D for images, 3D (spatial and time) for videos, 1D
+
+                                                            21
+                                              A Fourier Space Perspective on Diffusion Models
+
+Table 4: EqualSNR performs on par with DDPM on standard imaging benchmarks. We measure performance using torcheval
+FID (↓).
+
+                                                     CIFAR10 (32 × 32)                     CelebA (64 × 64)          LSUN Church (128 × 128)
+                                         T     50       100    200     1000         50        100    200    1000    50    100     200     1000
+                   DDPM schedule              7.7       6.1    5.35    4.81        4.93      2.60   2.05    1.87   28.72   20.23   17.99   16.63
+             EqualSNR (calibrated) schedule   6.5       5.1    4.57    4.27        3.48      2.56   2.36    2.19   17.67    15.4   14.43   13.61
+              DDPM (calibrated) schedule      9.95      6.17   4.73    3.71        10.93     4.00   2.22    1.86   56.88    27.9   18.61    15.3
+                 EqualSNR schedule            8.36      5.65   4.68     3.9        5.83      3.71   3.08    2.71   27.55   21.60   18.99   17.27
+
+
+
+(time) for audio, and 3D for protein density maps. As the protein density maps are of different size between samples, we
+interpolate them to fixed-size tensors of size [200, 200, 200], equal for all dimensions. Audio and video samples are trimmed
+across the time dimension to 2 seconds (44100 values) and 1 second (30 frames), respectively, such that all items in a dataset
+are of equal dimension. We compute the signal variance on (a subset of) the Fourier-transformed dataset. We plot running
+averages and running standard deviations, which illustrates the overall trend. Frequencies are sorted by Manhattan distance
+to the center of Fourier space (ascending order, i.e. low to high frequency).
+[Center] and [Right]. We plot the signal and noise variance at different timesteps of the forward process for DDPM and
+EqualSNR, respectively. The signal variance is computed over the entire CIFAR10 dataset. We refer to Fig. 2 for details on
+the calculation.
+
+On Fig. 3. Further to our explanation in § 3 we provide the following details. While the distributions q(yt ) and q(yt−1 ) are
+in general intractable, we can approximate them as Monte Carlo estimates of q(xt ) = Ey0 ∼q(y0 ) q(yt |y0 ) where q(yt |y0 ) is
+the push-forward distribution Equation (2) (and similarly for q(yt−1 ), and q(y0 ) is the Fourier-transformed data distribution.
+We use 5000 samples to estimate q(yt ) and q(yt−1 ). We plot histogrammes of these estimates (green, red) and the Gaussian
+q(yt |yt−1 ) (blue) on the right. Since q(yt |yt−1 ) is datapoint-specific, we arbitrarily choose the 70%-quantile of q(yt−1 ) as
+the mean of q(yt |yt−1 ), a representative point. The smooth posterior distribution q(yt−1 |yt ) are computed using Kernel
+Density Estimation (KDE) with the same bandwidth hyperparameter across all frequencies and timesteps. Figures 9 to
+14 present further timesteps and frequencies, and additional plots visualising the marginals estimated via Kernel Density
+Estimation, and the ratio of the marginals with the Gaussian q(yt |yt−1 ) overlayed, for DDPM and EqualSNR.
+
+B.6. Further experimental illustrations and results
+In this section we provide additional experimental results augmenting those presented in the main text.
+
+
+
+
+                                                                              22
+               A Fourier Space Perspective on Diffusion Models
+
+
+
+
+                          Frequency 1 (low), t = 1
+
+
+
+
+                          Frequency 1 (low), t = 2
+
+
+
+
+                          Frequency 1 (low), t = 3
+
+
+
+
+                          Frequency 2 (low), t = 1
+
+
+
+
+                          Frequency 2 (low), t = 2
+
+
+
+
+                          Frequency 2 (low), t = 3
+
+Figure 9: Analysis of violations of the Gaussian assumption in DDPM (1 of 3).
+
+
+
+                                     23
+                A Fourier Space Perspective on Diffusion Models
+
+
+
+
+                           Frequency 3 (low), t = 1
+
+
+
+
+                           Frequency 3 (low), t = 2
+
+
+
+
+                           Frequency 3 (low), t = 3
+
+
+
+
+                        Frequency 1022 (high), t = 1
+
+
+
+
+                        Frequency 1022 (high), t = 2
+
+
+
+
+                        Frequency 1022 (high), t = 3
+
+Figure 10: Analysis of violations of the Gaussian assumption in DDPM (2 of 3).
+
+
+
+                                      24
+                A Fourier Space Perspective on Diffusion Models
+
+
+
+
+                        Frequency 1023 (high), t = 1
+
+
+
+
+                        Frequency 1023 (high), t = 2
+
+
+
+
+                        Frequency 1023 (high), t = 3
+
+
+
+
+                        Frequency 1024 (high), t = 1
+
+
+
+
+                        Frequency 1024 (high), t = 2
+
+
+
+
+                        Frequency 1024 (high), t = 3
+
+Figure 11: Analysis of violations of the Gaussian assumption in DDPM (3 of 3).
+
+
+
+                                      25
+                 A Fourier Space Perspective on Diffusion Models
+
+
+
+
+                            Frequency 1 (low), t = 1
+
+
+
+
+                            Frequency 1 (low), t = 2
+
+
+
+
+                            Frequency 1 (low), t = 3
+
+
+
+
+                            Frequency 2 (low), t = 1
+
+
+
+
+                            Frequency 2 (low), t = 2
+
+
+
+
+                            Frequency 2 (low), t = 3
+
+Figure 12: Analysis of violations of the Gaussian assumption in EqualSNR (1 of 3).
+
+
+
+                                       26
+                 A Fourier Space Perspective on Diffusion Models
+
+
+
+
+                            Frequency 3 (low), t = 1
+
+
+
+
+                            Frequency 3 (low), t = 2
+
+
+
+
+                            Frequency 3 (low), t = 3
+
+
+
+
+                          Frequency 1022 (high), t = 1
+
+
+
+
+                          Frequency 1022 (high), t = 2
+
+
+
+
+                          Frequency 1022 (high), t = 3
+
+Figure 13: Analysis of violations of the Gaussian assumption in EqualSNR (2 of 3).
+
+
+
+                                       27
+                 A Fourier Space Perspective on Diffusion Models
+
+
+
+
+                          Frequency 1023 (high), t = 1
+
+
+
+
+                          Frequency 1023 (high), t = 2
+
+
+
+
+                          Frequency 1023 (high), t = 3
+
+
+
+
+                          Frequency 1024 (high), t = 1
+
+
+
+
+                          Frequency 1024 (high), t = 2
+
+
+
+
+                          Frequency 1024 (high), t = 3
+
+Figure 14: Analysis of violations of the Gaussian assumption in EqualSNR (3 of 3).
+
+
+
+                                       28
+                                      A Fourier Space Perspective on Diffusion Models
+
+Training a FlippedSNR diffusion model is challenging. As part of our experiments we tried to train with an inverted or
+flipped SNR frequency profile as compared to DDPM (FlippedSNR), see Fig. 21. The idea of this schedule is to generate
+high frequencies before low frequencies in the reverse process, by having a noising process that corrupts the high frequencies
+gently at early timesteps, and corrupts low frequencies at a higher rate. This noising process was accomplished by computing
+the Fourier variance of the data, and inverting the forward process by adding noise that flipped the heatmap (see Figs. 21
+and 24 for an illustration). However, in spite of numerous attempts, we did not manage to learn the reverse process
+appropriately (see Fig. 27 for a visualisation of generated samples), and hence failed to approximate the data distribution. In
+the following, we describe these attempts further.
+We tried naive approaches such as multiple beta schedules, including cosine, linear, as well as more complicated variants
+which change the SNR linearly and with a cosine function, and different start and end values for the SNR. In particular, we
+calculated the highest SNR values at t = 1 in standard DDPM (about 40 dB for low frequencies) with a standard cosine
+schedule. Similarly, lowest SNR values on high frequencies were around 5 dB also at t = 1. This disparity corroborates that
+frequencies are not noised at the same rate.
+We speculated that if we flipped the heatmap profile and increased the frequencies with lowest SNRs (in the flipped regime
+low frequencies would be very quickly corrupted), we could possibly train successfully. We shifted the start SNR value to
+60 dB (to improve the lowest SNR profile), and we kept the end SNR value the same at -40 dB. We also tried shifting to -20
+dB to maintain the same range. We also trained with different number of discretization steps, i.e., T ∈ {1000, 5000, 10000}
+However, all these approaches failed to train. These experiments provide partial evidence that generating high before low
+frequencies may be challenging or not efficient, but further experiments are required to confirm this hypothesis.
+
+
+
+
+                                                              29
+                                     A Fourier Space Perspective on Diffusion Models
+
+Fig. 15 presents the C matrix for the three standard imaging benchmarks used in § 4.
+
+
+
+
+Figure 15: The signal variance C in Fourier space (magnitude) on a log scale (with basis 10) for CIFAR10 [left], CelebA
+[centre] and LSUN Church [right]. For visualisation purposes, the largest value plotted in bright yellow corresponds to a
+value larger or equal to the .95-quantile of C.
+
+Fig. 16 illustrates the SNR trajectory of the FlippedSNR forward process, discussed in App. A, corresponding to the
+respective illustrations of DDPM and EqualSNR in Fig. 1.
+
+
+
+
+Figure 16: The alternate FlippedSNR forward process noises low-frequency components before and faster than high-
+frequency components, flipping the SNR profile of DDPM. This figure complements the corresponding figures for DDPM
+and EqualSNR in Fig. 1. The GIF is best viewed in Adobe Reader.
+
+
+
+
+                                                           30
+                                      A Fourier Space Perspective on Diffusion Models
+
+The goal of Fig. 17 is—augmenting the view of Fig. 2—to characterise that the learned reverse process mirrors the forward
+process in diffusion models. This figure computes the per-frequency variances of samples generated via the respective
+push-forward distributions (in the forward process), and by sampling with DDIM or Algorithm 2 (in the reverse process),
+respectively. It hence provides a notion of per-frequency variability at a given diffusion timestep. It can also be interpreted
+relatively to the base variability at t = 0, which indicates when certain frequencies stabilise.
+
+
+
+
+Figure 17: The reverse process learns to mirror the forward process. We show the variances at time t of the [top] forward
+and [bottom] backward process in Fourier space, for [left] DDPM, [centre] ESNR, and [right] FlippedSNR.
+
+In Fig. 18 we illustrate the C matrix, i.e. the dimension-wise variance in pixel space (as opposed to in Euclidean space),
+illustrating the how the variance of the data spreads spatially across an image. In particular, we can see that the variance
+deviates from 1, rendering DDPM not a variance-preserving forward process, in the sense that the variance changes
+throughout diffusion time.
+
+
+
+
+Figure 18: DDPM on images normalised to [−1, 1] is not variance-preserving, i.e. the variance changes throughout the
+forward process. To see this, we plot the coordinate-wise signal variances diag(Cov(x0 )) in pixel space (in contrast to
+Fig. 15), computed on the CIFAR10 dataset whose images have been normalised to the range [−1, 1].
+
+
+
+
+                                                              31
+                                   A Fourier Space Perspective on Diffusion Models
+
+In Figures 19 and 20 we present SNR heatmaps for the forward process on the higher-resolution datasets CelebA and
+LSUN Church datasets, corresponding to Fig. 2. In Fig. 21 we also present the SNR heatmap for the forward process of
+FlippedSNR on CIFAR10.
+
+
+
+
+          Figure 19: SNR of the [left] DDPM and [right] EqualSNR forward processes on CelebA (64 × 64).
+
+
+
+
+     Figure 20: SNR of the [left] DDPM and [right] EqualSNR forward processes on LSUN Churches (128 × 128).
+
+
+
+
+                          Figure 21: Flipped SNR forward process on CIFAR10 (32 × 32).
+
+
+                                                         32
+                                     A Fourier Space Perspective on Diffusion Models
+
+Figures 22 to 24 present further examples illustrating the foward process of DDPM, EqualSNR and FlippedSNR, augmenting
+Fig. 4 in the main text.
+
+
+
+
+Figure 22: Forward process of DDPM, at uniformly-spaced timsteps between t = 0 and t = T (left to right). Each block of
+five rows visualises the noising process in pixel space (row 1) and in Fourier space (magnitude and phase, rows 2 and 3),
+and the low- and high-pass filtered images from row 1 (rows 4 and 5).
+
+
+
+
+                                                           33
+                                     A Fourier Space Perspective on Diffusion Models
+
+
+
+
+Figure 23: Forward process of EqualSNR, at uniformly-spaced timsteps between t = 0 and t = T (left to right). Each block
+of five rows visualises the noising process in pixel space (row 1) and in Fourier space (magnitude and phase, rows 2 and 3),
+and the low- and high-pass filtered images from row 1 (rows 4 and 5).
+
+
+                                                            34
+                                     A Fourier Space Perspective on Diffusion Models
+
+
+
+
+Figure 24: Forward process of FlippedSNR, at uniformly-spaced timsteps between t = 0 and t = T (left to right). Each
+block of five rows visualises the noising process in pixel space (row 1) and in Fourier space (magnitude and phase, rows 2
+and 3), and the low- and high-pass filtered images from row 1 (rows 4 and 5).
+
+
+                                                           35
+                                       A Fourier Space Perspective on Diffusion Models
+
+Figures 25 to 27 present further examples illustrating the reverse process of DDPM, EqualSNR and FlippedSNR, augmenting
+Fig. 4 in the main text. Note that the FlippedSNR diffusion model could not be trained successfully, resulting in a deteriorated
+sample quality.
+
+
+
+
+Figure 25: Reverse process of DDPM, at uniformly-spaced timsteps between t = T and t = 0 (left to right). Each block of
+five rows visualises the generative process in pixel space (row 1) and in Fourier space (magnitude and phase, rows 2 and 3),
+and the low- and high-pass filtered images from row 1 (rows 4 and 5).
+
+
+
+                                                              36
+                                     A Fourier Space Perspective on Diffusion Models
+
+
+
+
+Figure 26: Reverse process of EqualSNR, at uniformly-spaced timsteps between t = T and t = 0 (left to right). Each block
+of five rows visualises the generative process in pixel space (row 1) and in Fourier space (magnitude and phase, rows 2 and
+3), and the low- and high-pass filtered images from row 1 (rows 4 and 5).
+
+
+                                                            37
+                                     A Fourier Space Perspective on Diffusion Models
+
+
+
+
+Figure 27: Reverse process of FlippedSNR, at uniformly-spaced timsteps between t = T and t = 0 (left to right). Each
+block of five rows visualises the generative process in pixel space (row 1) and in Fourier space (magnitude and phase, rows
+2 and 3), and the low- and high-pass filtered images from row 1 (rows 4 and 5).
+
+
+                                                            38
+                                 A Fourier Space Perspective on Diffusion Models
+
+Figures 28 to 30 present samples comparing a DDPM and EqualSNR diffusion model trained with the exact same
+hyperparameters and neural architecture, respectively.
+
+
+
+
+                           DDPM                                               EqualSNR
+
+Figure 28: Samples of a diffusion model trained on CIFAR10 with a [left] DDPM and [right] EqualSNR (calibrated)
+forward process, using T = 200 steps at inference time.
+
+
+
+
+                                                       39
+                                    A Fourier Space Perspective on Diffusion Models
+
+
+
+
+                             DDPM                                                EqualSNR
+
+Figure 29: Samples of a diffusion model trained on CelebA with a [left] DDPM and [right] EqualSNR (calibrated) forward
+process, using T = 200 steps at inference time.
+
+
+
+
+                                                          40
+                                   A Fourier Space Perspective on Diffusion Models
+
+
+
+
+                            DDPM                                                EqualSNR
+
+Figure 30: Samples of a diffusion model trained on LSUN Church with a [left] DDPM and [right] EqualSNR (calibrated)
+forward process, using T = 200 steps at inference time.
+
+
+
+
+                                                         41
+

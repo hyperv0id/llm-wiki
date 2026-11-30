@@ -1,0 +1,889 @@
+       6490                                                        IEEE TRANSACTIONS ON KNOWLEDGE AND DATA ENGINEERING, VOL. 36, NO. 11, NOVEMBER 2024
+
+
+
+
+                      Laplacian Convolutional Representation for
+                            Traffic Time Series Imputation
+                Xinyu Chen , Zhanhong Cheng , Member, IEEE, HanQin Cai , Member, IEEE, Nicolas Saunier ,
+                                          and Lijun Sun , Senior Member, IEEE
+
+
+          Abstract—Spatiotemporal traffic data imputation is of great                    a continuous basis, producing a sequence of traffic flow time
+       significance in intelligent transportation systems and data-driven                series such as speed and volume measurements. However, the
+       decision-making processes. To perform efficient learning and ac-                  real-world ITS often suffers from various operational issues such
+       curate reconstruction from partially observed traffic data, we
+       assert the importance of characterizing both global and local                     as sensor failure and network communication disorder, leading
+       trends in time series. In the literature, substantial works have                  to data corruption and sparsity. Making accurate recovery of
+       demonstrated the effectiveness of utilizing the low-rank property                 these data is vital for supporting ITS, but it still demands
+       of traffic data by matrix/tensor completion models. In this study,                appropriate imputation approaches.
+       we first introduce a Laplacian kernel to temporal regularization                     The basic modeling idea of missing data imputation in traffic
+       for characterizing local trends in traffic time series, which can be
+       formulated as a circular convolution. Then, we develop a low-rank                 time series is to exploit complicated spatial and temporal cor-
+       Laplacian convolutional representation (LCR) model by putting                     relations/dependencies from partial observations, consequently
+       the circulant matrix nuclear norm and the Laplacian kernelized                    leading to extensive data-driven approaches such as low-rank
+       temporal regularization together, which is proved to meet a uni-                  models [1] and deep learning methods [2], [3]. Typically, traffic
+       fied framework that has a fast Fourier transform (FFT) solution                   flow data always show strong global and local trends with long-
+       in log-linear time complexity. Through extensive experiments on
+       several traffic datasets, we demonstrate the superiority of LCR                   and short-term patterns [4]. The global trends usually refer to
+       over several baseline models for imputing traffic time series of                  as certain periodic and cyclical patterns, which can be well
+       various time series behaviors (e.g., data noises and strong/weak                  characterized by low-rank models. Unfortunately, conventional
+       periodicity) and reconstructing sparse speed fields of vehicular                  low-rank models fail to characterize the time series dynamics
+       traffic flow. The proposed LCR model is also an efficient solution                because the reconstruction of low-rank models (e.g., low-rank
+       to large-scale traffic data imputation over the existing imputation
+       models.                                                                           matrix completion (LRMC) [5], [6]) is invariant to the permu-
+                                                                                         tation of rows and columns. Thus, recent studies presented low-
+          Index Terms—Circulant matrix nuclear norm, circular convol-                    rank time series completion models based on certain algebraic
+       ution, discrete fourier transform, fast fourier transform, laplacian
+       kernelized regularization, low-rank models, spatiotemporal traffic
+                                                                                         structures, including Hankel matrices/tensors [7], [8], [9], circu-
+       data, time series imputation.                                                     lant matrices/tensors [10], [11], and convolution matrices [11],
+                                                                                         [12]. The sequential dependencies are implicitly captured by
+                                   I. INTRODUCTION                                       these structures when characterizing the low-rank property of
+                                                                                         time series. However, low-rank Hankel/convolution models are
+               ISSING data imputation is a fundamental component to
+       M       a wide range of applications in intelligent transportation
+       systems (ITS), including route planning, travel time estimation,
+                                                                                         always limited to small- or middle-scale problems due to the
+                                                                                         large size of algebraic structures. Although circulant matrix
+                                                                                         nuclear norm minimization (CircNNM) can be efficiently solved
+       and traffic flow forecasting. Typically, traffic data can be col-                 through the fast Fourier transform (FFT), circulant matrices
+       lected by sensors (e.g., loop detectors and video cameras) on                     are restricted and fail to characterize the local trends of time
+                                                                                         series [11].
+          Manuscript received 16 October 2023; revised 22 April 2024; accepted 23
+       June 2024. Date of publication 27 June 2024; date of current version 27              The default structure of most low-rank models—rank mini-
+       September 2024. The work of Xinyu Chen was supported by the Institute for Data    mization whose objective is essentially converted into the nu-
+       Valorisation (IVADO) and the Interuniversity Research Centre on Enterprise        clear norm minimization and takes a singular value threshold-
+       Networks, Logistics and Transportation (CIRRELT) for providing the PhD
+       Excellence Scholarship to support this study. The work of HanQin Cai was          ing [5], [6]—does not ensure local smoothness. Thus, it requires
+       supported by NSF DMS under Grant 2304489. Recommended for acceptance              us to model both global and local trends in a unified framework.
+       by G. Wang. (Corresponding author: Nicolas Saunier.)                              In the literature, there are several ways to characterize the local
+          Xinyu Chen and Nicolas Saunier are with the Civil, Geological and Mining
+       Engineering Department, Polytechnique Montreal, Montreal, QC H3T 1J4,             spatial and temporal dependencies in data-driven machine learn-
+       Canada (e-mail: chenxy346@gmail.com; nicolas.saunier@polymtl.ca).                 ing models. For example, on the spatial dimension, Laplacian
+          Zhanhong Cheng and Lijun Sun are with the Department of Civil Engi-            regularization has become a standard technique to impose local
+       neering, McGill University, Montreal, QC H3A 0C3, Canada (e-mail: zhan-
+       hong.cheng@mail.mcgill.ca; lijun.sun@mcgill.ca).                                  consistency (see e.g., [13], [14]). On the temporal dimension,
+          HanQin Cai is with the Department of Statistics and Data Science, Department   the local smoothness is often characterized using time series
+       of Computer Science, University of Central Florida, Orlando, FL 32816 USA         smoothing and autoregression explicitly (see e.g., [15], [16],
+       (e-mail: hqcai@ucf.edu).
+          Digital Object Identifier 10.1109/TKDE.2024.3419698                            [17]). Considering the importance of temporal regularization
+
+                                1041-4347 © 2024 IEEE. Personal use is permitted, but republication/redistribution requires IEEE permission.
+                                              See https://www.ieee.org/publications/rights/index.html for more information.
+
+
+Authorized licensed use limited to: University of Electronic Science and Tech of China. Downloaded on September 26,2025 at 16:44:43 UTC from IEEE Xplore. Restrictions apply.
+     CHEN et al.: LAPLACIAN CONVOLUTIONAL REPRESENTATION FOR TRAFFIC TIME SERIES IMPUTATION                                                                       6491
+
+
+
+     in regulating the behavior of global low-rank models, we are                                                 II. RELATED WORK
+     inspired to develop a tailored regularization for CircNNM to re-
+                                                                                        A. Low-Rank Completion With Algebraic Structures
+     inforce local trends while maintaining the algorithm’s efficiency
+     through FFT. Thus, using the fact that the Laplacian matrix                           Recent studies show great interest in time series completion
+     of a circulant graph is a circulant matrix, we first introduce a                   with certain algebraic structures, e.g., the Hankel and circulant
+     novel temporal regularization to CircNNM. Next, we develop                         matrices. These approaches overcome some critical limitations
+     an efficient algorithm to solve the proposed Laplacian convo-                      of pure LRMC models, e.g., (i) LRMC is incapable of handling
+     lutional representation (LCR) using the alternating direction                      the entire row/column missing, (ii) LRMC is invariant to the
+     method of multipliers (ADMM). The contribution of this work                        permutation of rows/columns, and (iii) LRMC is not applicable
+     is three-fold:                                                                     to the case of univariate time series. For example, the model
+         r We introduce a circular Laplacian kernel and use it to define                developed by Yokota et al. [7] can recover the missing slices
+           a temporal regularization for characterizing the local trends                of tensor using Hankel structure. Sedighin et al. [19] applied
+           in time series. By doing so, the temporal regularization                     the tensor train decomposition to tensors obtained by multi-way
+           can be formulated with circular convolution and draw the                     Hankel structures and found better completion performance.
+           connection with FFT.                                                         In both studies, the low-rank methods on Hankel structures—
+         r We propose a low-rank completion model—LCR—by                                replicating the data with certain sliding rules—are well-suited to
+           characterizing global trends of sparse traffic time series                   modeling spatiotemporal dependencies and learning from sparse
+           as the nuclear norm of a circulant matrix and modeling                       data.
+           local trends by the temporal regularization simultaneously.                     A critical property of a circulant matrix is that its nuclear
+           According to the properties of the circulant matrix and                      norm can be efficiently obtained via FFT. Using this property,
+           circular convolution, we present a fast implementation of                    Yamamoto et al. [10] proposed a fast tensor completion method;
+           LCR through FFT.                                                             Liu and Zhang [11] used the nuclear norm minimization of
+         r We empirically verify the importance of temporal regu-                       circulant matrices for missing data recovery and time series
+           larization in LCR. Further, due to the fast implementation                   forecasting. Despite the fast algorithm for the circulant matrix,
+           via FFT with log-linear time complexity, LCR is scalable                     circulant-matrix-based models are inadequate in capturing the
+           to large imputation problems. The experimental results                       local trend/continuity in time series. Therefore, the ConvNNM
+           demonstrate that LCR performs better than the state-of-                      model shows better local trends modeling if the kernel size of
+           the-art baseline methods in terms of both accuracy and                       the convolution matrix is set as a relatively small value [11].
+           efficiency.                                                                  Further, Liu [12] proposed a learnable and orthonormal trans-
+        In practice, there is often a significant gap between accurate                  formation for ConvNNM to reinforce its modeling ability when
+     estimation and efficient implementation in the substantial impu-                   the convolutional low-rankness condition is not fully satisfied.
+     tation methods due to methodological challenges. For instance,
+     while introducing algebraic structures [7], [10], [11], [12] or
+     spatiotemporal smoothness [16], [18] usually enhances accu-                        B. Imputation With Temporal Modeling
+     racy, these approaches often come with a significantly higher                         In the literature, considerable research has leveraged temporal
+     computational cost. To address this gap, this work advances                        dynamics in low-rank models for time series imputation. A
+     low-rank completion methods in the following ways. (i) The                         common assumption among these models is that time series
+     basic modeling idea of LCR stems from CircNNM [11], [12], but                      and their low-rank factors have local dependencies. Chen and
+     LCR reinforces local time series trends with temporal regulariza-                  Cichocki [20] proposed a Toeplitz-matrix-based regularization
+     tion. (ii) LCR advances convolution nuclear norm minimization                      to impose temporal smoothness in matrix factorization; the
+     (ConvNNM, capable of global/local trend modeling depending                         regularizer handles the difference between the low-rank factors
+     on the kernel size) [11], [12] with a flexible time series modeling                of consecutive times. A similar regularizer based on the Toeplitz
+     mechanism. (iii) LCR follows an efficient FFT implementation                       matrix was used by [21] for traffic data reconstruction. Chen et
+     as CircNNM, while FFT cannot be used in ConvNNM (see                               al. [22] applied a quadratic variation (QV) to a traffic tensor com-
+     e.g., Fig. 3(a) for the computational cost). (iv) The flipping                     pletion problem to ensure temporal smoothness. For modeling
+     operation (see Fig. 7) in LCR addresses the issue caused by                        low-dimensional temporal dynamics, Xiong et al. [15] formu-
+     the correlation between the start and end data points of the time                  lated a Bayesian tensor factorization with first-order Markovian
+     series.                                                                            assumptions on the temporal factors. Yu et al. [16] developed
+        The remainder of this paper is structured as follows. Sec-                      a temporal autoregressive regularizer in matrix factorization.
+     tions II and III introduce the related work and some ba-                           Chen et al. [23] developed a low-rank autoregressive tensor
+     sic concepts, respectively. In Section IV, we integrate the                        completion model for traffic data imputation. While these two
+     temporal regularization into low-rank models for character-                        works assume the univariate autoregression, Chen and Sun [1]
+     izing both global and local trends in traffic time series.                         applied a vector autoregression on the latent temporal factors
+     Sections V and VI conduct imputation experiments on sev-                           and developed a fully Bayesian model for multidimensional
+     eral real-world datasets. Finally, we conclude this study in                       and sparse time series prediction. As Laplacian regularization
+     Section VII.                                                                       is of broad use in graph modeling, it is also applicable to
+
+
+Authorized licensed use limited to: University of Electronic Science and Tech of China. Downloaded on September 26,2025 at 16:44:43 UTC from IEEE Xplore. Restrictions apply.
+       6492                                                       IEEE TRANSACTIONS ON KNOWLEDGE AND DATA ENGINEERING, VOL. 36, NO. 11, NOVEMBER 2024
+
+
+
+       temporal modeling. For example, Rao et al. [24] proposed a
+       matrix completion algorithm with Laplacian regularization. To
+       the best of our knowledge, we are the first to present a Laplacian
+       kernelized temporal regularization with circular convolution
+       which consequently leads to the use of FFT.
+                                                                                         Fig. 1. Undirected and circulant graphs on the relational data samples
+                                  III. PRELIMINARIES                                     {x1 , x2 , . . . , x5 } with certain degrees.
+          In this section, we introduce the basic definitions of the
+       circulant matrix, convolution matrix, and circular convolution,
+       in the meanwhile summarizing their relationships.                                 circulant graphs. Recall that the Laplacian matrix by defini-
+                                                                                         tion takes L = D − A in which D and A are the (diago-
+       A. Circulant Matrix                                                               nal) degree matrix and adjacency matrix, respectively [28].
+                                                                                         In Fig. 1, the Laplacian matrices of both graphs are circulant
+         The circulant matrix is an important structure that shows broad
+                                                                                         matrices, and their first columns are  = (2, −1, 0, 0, −1) and
+       use in the field of signal processing [25], [26]. By definition, for
+                                                                                          = (4, −1, −1, −1, −1) , respectively.
+       any vector x = (x1 , x2 , . . . , xT ) ∈ RT , the circulant matrix
+                                                                                            In this work, we introduce a Laplacian kernel as described in
+       can be written as follows,
+                                                                                         Definition 1, allowing one to characterize temporal dependen-
+                     ⎡                                   ⎤
+                       x1      xT     xT −1 · · · x2                                     cies of time series. In aforementioned cases as shown in Fig. 1,
+                     ⎢x
+                     ⎢ 2       x1       xT     · · · x3 ⎥⎥                               the first column of the Laplacian matrix L is indeed a simple
+                     ⎢                                   ⎥                               example of Laplacian kernel.
+            C(x)  ⎢   x3      x2        x1    · · · x4 ⎥ ∈ RT ×T ,     (1)
+                     ⎢                                   ⎥                                  Definition 1 (Laplacian Kernel): Given any time series x ∈
+                     ⎢ ..       ..        ..   ..     .. ⎥
+                     ⎣ .         .         .       .   .⎦                                RT , suppose τ ∈ Z+ (τ ≤ 12 (T − 1)) be the kernel size of an
+                       xT xT −1 xT −2 · · · x1                                           undirected and circulant graph, then the Laplacian kernel is
+                                                                                         defined as
+       where C : RT → RT ×T denotes the circulant operator. The first
+       column of C(x) is the vector x, and the diagonal entries of C(x)                        (2τ, −1, . . . , −1, 0, . . . , 0, −1, . . . , −1) ∈ RT ,         (3)
+       are all equal to x1 .                                                                                   τ                           τ
+
+                                                                                         which is also the first column of the Laplacian matrix and the
+       B. Convolution Matrix                                                             inherent degree matrix is diagonalized with entries 2τ .
+          Convolution is vital to a variety of machine learning problems.                   Remark 1: The circulant operation assumes that the start
+       By definition, for any vectors x = (x1 , x2 , . . . , xT ) ∈ RT and              data points and the end data points are connected, which is a
+       y = (y1 , y2 , . . . , yτ̃ ) ∈ Rτ̃ with τ̃ ≤ T , the circular convo-             disadvantage in real-world data analysis. To overcome this issue,
+       lution of two vectors is z = x  y ∈ RT [27], denoting the                        on any time series x ∈ RT , one can construct the following
+       operator with the symbol ; element-wise, we have                                 vector:
+                                                                                                           
+                            τ̃
+                                                                                                      x
+                     zt =         xt−k+1 yk , ∀t ∈ {1, 2, . . . , T },           (2)        xnew =           = (x1 , . . . , xT , xT , . . . , x1 ) ∈ R2 T , (4)
+                                                                                                     JT x
+                            k=1
+
+       where zt is the tth entry of z and xt−k+1 = xt−k+1+T for                          where J T ∈ RT ×T is the exchange matrix whose antidiagonal
+       t + 1 ≤ k. In particular, circular convolution is a linear operator               entries are one and other entries are zero.
+       that can be expressed x  y ≡ Cτ̃ (x)y where Cτ̃ : RT → RT ×τ̃                       Typically, the temporal regularization calculates how values
+       denotes the convolution operator with kernel size τ̃ . The resul-                 of x differ from their adjacent values, and can thus be used
+       tant convolution matrix consists of the first τ̃ columns of the                   as a regularization of local temporal smoothness. According to
+       circulant matrix C(x) [11], [12]. Given any vectors x, y ∈ RT                     the definitions of Laplacian kernel and circulant matrix and the
+       of the same length, then we have x  y ≡ C(x)y.                                   relationship between circular convolution and circulant matrix,
+                                                                                         we declare the following form:
+                                  IV. METHODOLOGY                                                              1         1           1
+                                                                                                  Rτ (x) =       Lx22 = C()x22 =   x22 .                   (5)
+         In this section, we introduce an efficient LCR model for                                              2         2           2
+       imputing sparse traffic time series. To resolve the optimization
+                                                                                         where  · 2 denotes the 2 -norm of a vector. As can be seen,
+       problem, we seek an FFT implementation in the frequency
+                                                                                         the Laplacian kernel can represent the graphical relationship
+       domain within the ADMM, instead of the time domain.
+                                                                                         in the Laplacian matrix, showing no need for constructing the
+                                                                                         Laplacian matrix anymore. The setting of the degree 2τ depends
+       A. Laplacian Kernel                                                               on the strength of local dependencies and the missing data
+          Laplacian matrix is a classical structure for representing the                 scenarios (e.g., missing rate).
+       links among nodes in a graph. In this work, we extract the                           Remark 2: Definition 1 allows one to obtain a more flexible
+       temporal dependencies of time series through undirected and                       design of the kernel . For example, if we introduce a directed
+
+Authorized licensed use limited to: University of Electronic Science and Tech of China. Downloaded on September 26,2025 at 16:44:43 UTC from IEEE Xplore. Restrictions apply.
+     CHEN et al.: LAPLACIAN CONVOLUTIONAL REPRESENTATION FOR TRAFFIC TIME SERIES IMPUTATION                                                                       6493
+
+
+
+     Laplacian kernel in the form of random walk [13], [15] (i.e.,
+      = (1, 0, . . . , 0, −1) ∈ RT ), then the temporal regularization
+     is equivalent to the QV regularization, namely,
+                              1            1
+                                  x22 = x L̃x,                             (6)
+                              2            2
+     where L̃ ∈ RT ×T is a circulant matrix with the degree 2.
+        Theorem 1 (Convolution Theorem [27]): For any vectors
+     x, y ∈ RT , a circular convolution in the time domain is a product
+     in the frequency domain, and it always holds that
+                          x  y = F −1 (F(x) ◦ F(y)),                           (7)     Fig. 2.   Illustration of the proposed LCR model.
+
+     where F(·) and F −1 (·) denote the discrete Fourier transform
+     (DFT) and the inverse DFT, respectively. F(x), F(y) ∈ C T are
+     the results of DFT on x, y with C denoting the set of complex                         2) Model Description: Although ConvNNM and CircNNM
+     numbers. The symbol ◦ denotes the Hadamard product.                                can reconstruct missing values in time series, both models fail
+        Essentially, Theorem 1 describes the relationship between                       to incorporate global and local consistency appropriately. In this
+     circular convolution and DFT, showing that the circular convo-                     work, we propose the LCR imputation model, in which we utilize
+     lution can be implemented in the frequency domain. The circu-                      circulant matrix nuclear norm to pursue the global trends and
+     lant matrix is advantageous because the required matrix-vector                     use the temporal regularization to characterize the local trends
+     product can usually be done efficiently by leveraging the struc-                   in time series (see Fig. 2 for an illustration). Formally, the LCR
+     ture. Since the Laplacian kernel stems from circulant matrices,                    model can be formulated as follows,
+     the temporal regularization in (5) can be thus reformulated as
+     follows,                                                                                                 min C(x)∗ + γ · Rτ (x)
+                                                                                                                x
+                        1               1
+              Rτ (x) =   x22 =        F() ◦ F(x)22 .       (8)                                           s.t. PΩ (x) = PΩ (y),                            (12)
+                        2              2T
+        Remark 3: We can prove (8) as follows. Let
+                                                                                       where  · ∗ denotes the nuclear norm of matrix (i.e., the sum of
+                           α =   x,                                                   singular values). The vector x ∈ RT is the reconstructed time
+                                                                  (9)
+                           β = F() ◦ F(x),                                             series corresponding to the partially observed time series y. In
+     then it takes α = F −1 (β) and F(α) = β (see Theorem 1).                           the objective function, γ is the weight parameter.
+     Thus, according to the Parseval’s theorem [27], we get                                Since traffic time series data are usually noisy, the strong
+                                                                                        observation constraint in (12) should be replaced by PΩ (z −
+                                    1           1                                       y)2 ≤  in which  ≥ 0 is the tolerance. Now, the optimization
+                        α22 =       F(α)22 = β22 ,                       (10)
+                                    T           T                                       problem of LCR is given by
+     as claimed in (8).
+                                                                                                              min C(x)∗ + γ · Rτ (x)
+     B. Univariate Time Series Imputation                                                                       x
+
+        1) Problem Definition: Spatiotemporal traffic data modeling                                             s.t. PΩ (x − y)2 ≤ .                          (13)
+     is vital to several ITS applications. Typically, traffic flow data
+     by nature involve certain time series characteristics, e.g., global                  Our LCR model stems from ConvNNM [11], [12], and it can
+     daily/weekly rhythm and local trends. However, such kind of                        be solved by the ADMM framework. To resolve the convex
+     time series are usually incomplete or even sparse due to un-                       optimization problem of LCR in (13), we introduce an auxiliary
+     predictable data collection processes. In the univariate case, the                 variable z to preserve the observation information. Thus, the
+     imputation problem can be summarized as Problem 1.                                 optimization problem becomes
+        Problem 1 (Univariate Time Series Imputation): For any
+     partially observed time series y ∈ RT with observed index set                                      min C(x)∗ + γ · Rτ (x) + η · π(z)
+                                                                                                        x,z
+     Ω, the goal is to impute the missing data PΩ⊥ (y) from PΩ (y).
+     Herein, PΩ : RT → RT denotes the orthogonal projection sup-                                         s.t. x = z,                                             (14)
+     ported on Ω, while PΩ⊥ : RT → RT denotes the orthogonal
+     projection supported on the complement of Ω.                                       where η is a weight parameter. We define π(·) as the recon-
+        Remark 4: On the vector y ∈ RT with observed index set Ω,                       structed errors between z and y in the set Ω, which is formally
+     the operator PΩ (·) can be described as follows,                                   given by π(z) = 12 PΩ (z − y)22 . To reinforce both global and
+                                                                                       local trends in the reconstructed time series x, the observation
+                                     yt , if t ∈ Ω,
+                      [PΩ (y)]t =                                   (11)                constraint can be related to the noisy version as shown in (13),
+                                     0, otherwise,
+                                                                                        thus leading to the denoised and smooth time series in x.
+     where t = 1, 2, . . . , T .                                                        Accordingly, the augmented Lagrangian function of (14) can
+
+Authorized licensed use limited to: University of Electronic Science and Tech of China. Downloaded on September 26,2025 at 16:44:43 UTC from IEEE Xplore. Restrictions apply.
+       6494                                                       IEEE TRANSACTIONS ON KNOWLEDGE AND DATA ENGINEERING, VOL. 36, NO. 11, NOVEMBER 2024
+
+
+
+       be written as follows,                                                               On each x̂t , the optimization problem is given by
+                                                             λ                                                                      γ ˆ 2          λ
+              L(x, z, w) = C(x)∗ + γ · Rτ (x) +              x − z22                   x̂t := arg min |x̂t | +                    |t x̂t | +    |x̂t − ẑt + ŵt /λ|2
+                                                             2                                                                     2T             2T
+                                                                                                       x̂t
+                                + w, x − z + η · π(z),                         (15)
+                                                                                                                                 γ|ˆt |2 + λ       λẑt − ŵt 2
+                           T
+       where w ∈ R is the Lagrange multiplier, and λ is a hyperpa-                              = arg min |x̂t | +                             x̂t −               ,   (22)
+                                                                                                      x̂t                            2T               γ|ˆt |2 + λ
+       rameter. The symbol ·, · denotes the inner product. Note that
+       the constraint x = z in the optimization problem is relaxed by                    where |ˆt x̂t |2 = |ˆt |2 · |x̂t |2 .
+       the Lagrange multiplier.                                                             The resultant 1 -norm minimization is memory-efficient, easy
+          Thus, the ADMM scheme can be summarized as follows,                            to compute, and preserves the singular values of circulant matrix
+                       ⎧
+                       ⎨x := arg minx L(x, z, w),                                        that are due to the FFT. The closely related analysis and results
+                         z := arg minz L(x, z, w),               (16)                    are also discussed in [10], [11], [12].
+                       ⎩
+                         w := w + λ(x − z),                                                 According to (21) and (22), we let
+                                                                                                                                    ∗
+       which is a two-block ADMM. Since the objective function of                                            ĥ  (λẑ − ŵ)  (γ ˆ ◦ ˆ + λ11T ),                      (23)
+       (14) is the sum of two separable convex functions, the conver-
+       gence of LCR can be proved as in [29].                                            where ·∗ represents the complex conjugate, and  denotes the
+          3) Estimating the Variable x: In particular, with respect to                   Hadamard division. 11T ∈ RT is the vector of ones.
+       the variable x, we can rewrite the regularization terms in (15)                      The closed-form solution to x̂ can be found in Lemma 2. As
+       as follows,                                                                       we have the closed-form solution as described in (28) (i.e., with
+                            γ              λ                                             respect to each x̂t ) such that
+                     f=         x22 + x − z + w/λ22
+                            2              2
+                                                                                                                           ĥt
+                             γ ˆ              λ                                                                x̂t :=              · max{0, |ĥt | − 1/δt },             (24)
+                          =      ◦ x̂22 +    x̂ − ẑ + ŵ/λ22 ,            (17)                                      |ĥt |
+                            2T               2T
+       where ˆ = F(), and we introduce the variables {x̂, ẑ, ŵ} =                    with
+       {F(x), F(z), F(w)} referring to {x, z, w} in the frequency                                             
+                                                                                                                     δt  (γ|ˆt |2 + λ)/T,
+       domain. Notably, temporal regularization Rτ (x) can be con-                                                                                                       (25)
+       verted into a DFT copy (see (8)), and the Parseval’s theorem is                                               ĥt  (λẑt − ŵt )/(γ|ˆt |2 + λ),
+       also applicable to the remaining term of f .
+          Lemma 1: For any vector x ∈ RT , the nuclear norm of the                       we can therefore update the variable x by
+       resultant circulant matrix C(x) ∈ RT ×T is related to the DFT:                                                            x := F −1 (x̂).                         (26)
+                                  C(x)∗ = F(x)1 .                           (18)
+                                                                                           Lemma 2: Following (21) and (22), for any 1 -norm mini-
+          Proof: For any circulant matrix C(x) if and only if it is                      mization problem in complex space such that
+       diagonalizable by the unitary matrix, the eigenvalue decompo-
+       sition [26] can be written as follows,                                                                                     δ
+                                                                                                                       min x̂1 + x̂ − ĥ22 ,                         (27)
+                                                            H
+                                                                                                                        x̂        2
+                               C(x) = U diag(F(x))U ,                           (19)
+                 H
+       where · denotes the conjugate transpose. Since U is a unitary                     with complex-valued vectors x̂, ĥ ∈ C T and weight parameter
+                                                                                         δ ∈ R, element-wise, the solution is given by
+       matrix, it always holds that
+       C(x)∗ = U diag(F(x))U H ∗ = diag(F(x))∗ = F(x)1 ,                                             ĥt
+                                                                                                 x̂t :=              · max{0, |ĥt | − 1/δ}, t = 1, . . . , T.           (28)
+       and we can calculate the singular values of C(x) from the FFT                                        |ĥt |
+       of x. Here, FFT is an efficient algorithm for computing the DFT                      Proof: In theory, Lemma 2 invokes the shrinkage operator
+       in O(T log T ) time.                                                             in [11], [30], [31].                                     
+          Going back to the ADMM scheme in (16) and using the                               4) Estimating the Variable z: In the ADMM scheme (see
+       property of circulant matrix nuclear norm in Lemma 1, the                         (16)), the subproblem with respect to the variable z can be
+       x-subproblem can be converted into the optimization over the                      written as follows,
+       variable x̂ in the frequency domain. Thus,
+                                                                                                              λ                  η
+                                        γ            λ                                              min         x − z − w/λ22 + PΩ (z − y)22 .                       (29)
+       x := arg min C(x)∗ +               x22 + x − z + w/λ22 ,                               z       2                  2
+                     x                  2            2
+                                                                    (20)                 Let g be the objective function, then the partial derivative with
+       is equivalent to                                                                  respect to z can be formed by PΩ (z) and PΩ⊥ (z):
+                                       γ ˆ             λ                                   
+        x̂ := arg min x̂1 +             ◦ x̂22 +    x̂ − ẑ + ŵ/λ22 .                ∂g/∂PΩ (z) = λPΩ (z − x − w/λ) + ηPΩ (z − y),
+                     x̂               2T              2T                                                                                              (30)
+                                                                        (21)                 ∂g/∂PΩ⊥ (z) = λPΩ⊥ (z − x − w/λ).
+Authorized licensed use limited to: University of Electronic Science and Tech of China. Downloaded on September 26,2025 at 16:44:43 UTC from IEEE Xplore. Restrictions apply.
+     CHEN et al.: LAPLACIAN CONVOLUTIONAL REPRESENTATION FOR TRAFFIC TIME SERIES IMPUTATION                                                                       6495
+
+
+
+
+       Algorithm 1: Laplacian Convolutional Representation                              τ̃ for the convolution matrix Cτ̃ (y) ∈ RT ×τ̃ . In contrast, both
+       (LCR).                                                                           CircNNM and LCR have an efficient solution through FFT in
+        Input: Data y ∈ RT with observed index set Ω, Laplacian                         O(T log T ) time.
+         kernel size τ ∈ Z+ , and hyperparameters {γ, λ, η}.
+        Output: Reconstructed vector x ∈ RT .                                           C. Multivariate Time Series Imputation
+        1: Initialize {x0 , z 0 , w0 }.                                                    1) Problem Definition: Considering both the spatial and tem-
+        2: Construct the Laplacian kernel  with τ and perform                          poral dimensions in traffic data, we have a multivariate time
+           FFT on it to get ˆ.                                                         series imputation task as described in Problem 2. The critical
+        3: for i = 0 to maximum iteration do                                            question is how to characterize both spatial and temporal de-
+        4: Perform FFT on {z i , wi }.                                                  pendencies of traffic time series data in the modeling process.
+        5: Compute ĥ by (23).                                                             Problem 2 (Multivariate Time Series Imputation): For any
+        6: Compute x̂ by the shrinkage in (24).                                         partially observed time series Y ∈ RN ×T with N variables and
+        7: Compute xi+1 by xi+1 = F −1 (x̂) (see (26)).                                 T time steps, if its observed index set is denoted by Ω, then the
+        8: Compute z i+1 by (31).                                                       goal is to impute the missing data PΩ⊥ (Y ) from PΩ (Y ). Herein,
+        9: Compute wi+1 = wi + λ(xi+1 − z i+1 ) (see (16)).                             PΩ : RN ×T → RN ×T and PΩ⊥ : RN ×T → RN ×T denote the
+       10: end for                                                                      orthogonal projection supported on Ω and the complement of
+                                                                                        Ω, respectively.
+                                                                                           2) Model Description: In this study, we introduce the nuclear
+                                                                                        norm of the circulant tensor C(X) in Definition 2, which follows
+                                                                                        the tensor nuclear norm proposed in [33], [34].
+                                                                                           Definition 2 (Circulant Tensor Nuclear Norm): For any ma-
+                                                                                        trix X ∈ RN ×T , the corresponding circulant tensor is C(X) ∈
+                                                                                        RN ×N ×T ×T , which can be factorized in the Tucker format (i.e.,
+                                                                                        higher-order singular value decomposition (SVD)) [35]:
+                                                                                                    C(X) = S ×1 U 1 ×2 U 1 ×3 U 2 ×4 U 2 ,                       (32)
+     Fig. 3. Empirical time complexity. The model is tested 50 times on each
+     generated data.                                                                    where S ∈ RN ×N ×T ×T is the core tensor (consisting of singular
+                                                                                        values [33], [34]), while U 1 ∈ RN ×N and U 2 ∈ RT ×T are uni-
+                                                                                        tary matrices. The notation ×k , ∀k ∈ {1, 2, 3, 4} represents the
+        As a result, ∂g/∂z = 0 produces a closed-form solution:                         mode-k product between tensor and matrix [35]. The circulant
+                                                                                      tensor nuclear norm is defined as
+         z : = z | ∂g/∂PΩ (z) + ∂g/∂PΩ⊥ (z) = 0                                                                                T
+                                                                                                                             N 
+                                                                                                                             
+                    1                    1                                                                   C(X)∗ =                 sn,n,t,t ,                (33)
+               =       PΩ (λx + w + ηy) + PΩ⊥ (λx + w).                        (31)                                          n=1 t=1
+                   λ+η                   λ
+     In this case, if η → +∞, then the solution refers to the LCR with                  where sn,n,t,t is the (n, n, t, t)-th entry of the core tensor S.
+     strong observation constraint in (12). In terms of the parameter η,                   Recall that the temporal regularization in the univariate LCR
+     we can preferably set its value to η = c · λ with c ∈ {102 , 103 }                 model works on each time series independently. To jointly
+     to preserve the observation information.                                           characterize the spatial and temporal dependencies for traf-
+        5) Solution Algorithm: As mentioned above, our LCR model                        fic time series, we consider a separable kernel in the LCR
+     reinforces the modeling processes of global low-rank and local                     model, namely, K  s  ∈ RN ×T with the spatial kernel
+     temporal trends in time series data. Since we utilize the circulant                s = (1, 0, . . . , 0) ∈ RN (i.e., the first column of the N -by-N
+     matrix and circular convolution, it is not hard to show the                        identity matrix). In the case of spatial modeling, s can also
+     appealing properties of DFT and lead to an elegant and fast                        be introduced as the Laplacian kernel in Definition 1. The
+     solution algorithm. Algorithm 1 summarizes the implementation                      optimization problem of two-dimensional LCR (LCR-2D) can
+     of the proposed LCR model.                                                         be formulated as follows,
+        To analyze the empirical time complexity of LCR (with 50                                                              γ
+                                                                                                            min C(X)∗ + K  X2F
+     iterations by default), Fig. 3 shows the running times of LCR                                           X                2
+     on the generated data with different data lengths (i.e., data                                           s.t. PΩ (X − Y )F ≤ ,                            (34)
+     y ∈ RT with T ∈ {210 , 211 , . . . , 220 }). As shown in Fig. 3(a),
+     we compare LCR with ConvNNM (e.g., kernel size τ̃ = 24 in                          where  · F denotes the Frobenius norm of a matrix. The
+     this case), demonstrating that LCR is more efficient than Con-                     two-dimensional circular convolution is described in Defini-
+     vNNM. Typically, ConvNNM can be converted into a standard                          tion 3. Although s = (1, 0, . . . , 0) ∈ RN does not provide any
+     nuclear norm minimization with singular value thresholding                         spatial dependencies, the nuclear norm of circulant operator on
+     (i.e., of time complexity O(τ̃ 2 T )) [5], [6], [11], [12], [32]. The              X can achieve implicit spatial modeling. If applicable, one can
+     computational cost of ConvNNM would increase with a larger                         characterize spatial correlations by using the Laplacian kernel.
+
+Authorized licensed use limited to: University of Electronic Science and Tech of China. Downloaded on September 26,2025 at 16:44:43 UTC from IEEE Xplore. Restrictions apply.
+       6496                                                       IEEE TRANSACTIONS ON KNOWLEDGE AND DATA ENGINEERING, VOL. 36, NO. 11, NOVEMBER 2024
+
+
+
+         Definition 3 (Two-Dimensional Circular Convolution [25],                         Algorithm 2: Two-Dimensional Laplacian Convolutional
+       [36]): For any matrices X ∈ RN ×T and K ∈ Rν1 ×ν2 with                             Representation (LCR-2D).
+       ν1 ≤ N, ν2 ≤ T , the circular convolution of two matrices is
+                                                                                           Input: Data Y ∈ RN ×T with observed index set Ω,
+       defined as
+                                                                                            Laplacian kernel size τ ∈ Z+ , and hyperparameters
+                               Z = K  X ∈ RN ×T ,                              (35)        {γ, λ, η}.
+                                                                                           Output: Reconstructed matrix X ∈ RN ×T .
+       or element-wise,                                                                    1: Initialize {X 0 , Z 0 , W 0 }.
+                                     ν2
+                                  ν1 
+                                                                                          2: Construct the Laplacian kernel  ∈ RT with τ .
+                         zn,t =             κi,j xn−i+1,t−j+1 ,                 (36)       3: Construct the spatial kernel s = (1, 0, . . . , 0) ∈ RN (or
+                                  i=1 j=1                                                     s ∈ RN with τs ) and build up a separable kernel
+       where n = 1, 2, . . . , N and t = 1, 2, . . . , T . κi,j is the (i, j)-th              K  s   .
+       entry of K.                                                                         4: for i = 0 to maximum iteration do
+          Remark 5: In the field of signal processing, the two-                            5: Perform FFT on {Z i , W i }.
+       dimensional circular convolution also possesses the properties                      6: Compute X̂ by referring to the shrinkage in (28).
+       that are associated with two-dimensional DFT. According to the                      7: Compute X i+1 by X i+1 = F −1 (X̂).
+       convolution theorem and the Parseval’s theorem, we have                             8: Compute Z i+1 by (38).
+                                    1                                                      9: Compute W i+1 by (38).
+                     K  X2F =      F(K) ◦ F(X)2F ,            (37)                   10: end for
+                                   NT
+       where F(·) denotes the two-dimensional DFT. Typically, two-
+       dimensional DFT can be computed by first transforming each                        norm, the computation of the circulant tensor nuclear norm
+       column vector (or row vector) and then each row vector (or                        minimization is actually converted into an 1 -norm minimization
+       column vector) of the matrix [25].                                                with two-dimensional FFT. Algorithm 2 summarizes the whole
+          3) ADMM Scheme and Solution Algorithm: As mentioned                            scheme of LCR-2D.
+       above, LCR-2D in the multivariate case is a convex problem
+       that can be resolved by the ADMM. Following (16), the ADMM                               V. UNIVARIATE TRAFFIC TIME SERIES IMPUTATION
+       scheme is given by
+          ⎧                                                                                 This section evaluates the reconstruction of univariate time
+          ⎪
+          ⎪  X := arg min L(X, Z, W ),                                                   series from partial observations with LCR. We focus on under-
+          ⎪
+          ⎪
+          ⎨Z := arg X   min L(X, Z, W )                                                  standing how well the reconstructed time series preserve the
+          ⎪            Z                                                                 global and local trends in the imputation task. Experiments are
+          ⎪
+          ⎪
+                     1
+                 = λ+η   PΩ (λX + W + ηY ) + 1λ PΩ⊥ (λX + W ),
+          ⎪
+          ⎩
+                                                                                         conducted on both traffic speed time series (weak periodicity and
+             W := W + λ(X − Z),                                                          strong noises) and traffic volume time series (strong periodicity)
+                                                                   (38)                  collected through dual-loop detectors on the highway network
+       where L(X, Z, W ) is the augmented Lagrangian function:                           of Portland, USA.1 Specifically, the datasets include: (Traffic
+                                         γ                                               speed) The speed observations with 15-min time resolution (i.e.,
+           L(X, Z, W ) = C(X)∗ + K  X2F
+                                         2                                               96 expected data samples per day) over three days (i.e., of length
+                                 λ                                                       288). (Traffic volume) The volume observations have the same
+                               + X − Z2F + W , X − Z                                  time resolution as the traffic speed. In particular, we consider
+                                 2
+                                 η                                                       the imputation scenarios on fully observed, 20%, 10%, and 5%
+                               + PΩ (Z − Y )2F .                 (39)                  observed data, respectively. To generate partially observed data,
+                                 2
+                                                                                         we randomly mask a certain number of data as missing values.
+          Although the nuclear norm of circulant tensor in Definition 2                  Since both traffic speed and volume time series show cyclical
+       is more complicated than the nuclear norm of circulant matrix                     patterns, the start data points and the end data points can be
+       (see Lemma 1), two-dimensional DFT allows one to find the                         connected by circulant matrix and circular convolution without
+       solution to X, if not mentioning the difficulty of obtaining                      flipping operation in Remark 1.
+       a unique decomposition of circulant tensor. In the frequency                         In the following experiments, to evaluate the imputation per-
+       domain, it takes                                                                  formance, we use the mean absolute percentage error (MAPE)
+                                            γ                                            and the root mean square error (RMSE):
+                 X̂ := arg min X̂1 +          K̂ ◦ X̂2F
+                                           2N T                                                                                     
+                            X̂
+                                                                                                          n                          n
+                                                                                                       1  |yi − ŷi |              1 
+                          +
+                               λ
+                                   X̂ − Ẑ + Ŵ /λ2F ,                        (40)        MAPE =                     , RMSE =             (yi − ŷi )2 ,
+                              2N T                                                                     n i=1     yi                    n i=1
+
+       where {K̂, X̂, Ẑ, Ŵ } refers to {K, X, Z, W } in the fre-                       where n is the total number of estimated values, and yi and ŷi
+       quency domain. Without loss of generality, this subproblem for                    are the actual value and its estimation, respectively.
+       1 -norm minimization in complex space can also be solved by
+       the shrinkage operator in (28). Although Definition 2 describes
+       the formula of higher-order SVD that leads to the nuclear                           1 https://portal.its.pdx.edu/
+
+
+Authorized licensed use limited to: University of Electronic Science and Tech of China. Downloaded on September 26,2025 at 16:44:43 UTC from IEEE Xplore. Restrictions apply.
+     CHEN et al.: LAPLACIAN CONVOLUTIONAL REPRESENTATION FOR TRAFFIC TIME SERIES IMPUTATION                                                                       6497
+
+
+
+
+     Fig. 4. Univariate traffic time series imputation on the freeway traffic speed time series. The blue curve represents the ground truth time series, while the red
+     curve refers to the reconstructed time series produced by LCR. Here, partial observations are illustrated as blue circles.
+
+
+     A. Traffic Speed
+        Fig. 4(a) demonstrates the reconstructed time series by LCR
+     on the fully observed time series, in which the data noises can be
+     smoothed out due to the existence of temporal regularization and
+     the relaxation of observation constraint PΩ (x − y)2 ≤  in
+     which y and x are the partial observations and the reconstructed
+     time series, respectively. Fig. 4(b) and (c) show the imputation
+     performance by LCR with partial observations. Of these results,
+     the reconstructed time series can accurately approximate both
+     partial observations and missing values while preserving the
+     trends of the ground truth time series.
+        Next, we test a more challenging scenario in which we aim
+     to reconstruct 95% missing values from 5% observations (i.e.,
+     reconstructing 274 missing values from only 14 data samples).
+     We compare the time series imputation of LCR with the fol-
+     lowing baseline models: (i) CircNNM [11] (equivalent to LCR
+     without temporal regularization), (ii) ConvNNM [11], and (iii)
+     ConvNNM+ (i.e., ConvNNM with temporal regularization) such
+     that
+                                                 γ
+                           min Cτ̃ (x)∗ +          x22
+                             x                   2
+                            s.t. PΩ (x − y)2 ≤ .                            (41)
+
+        Essentially, comparing the proposed LCR model with these
+     baseline models allows one to highlight 1) the importance of
+     global and local trends modeling in LCR, and 2) the fast imple-
+     mentation of LCR via the use of FFT. The imputation results on
+     the given time series are shown in Fig. 5, we can summarize the
+     following findings:
+        r The reconstructed time series by CircNNM shows high                           Fig. 5. Univariate traffic time series imputation on the freeway traffic speed
+                                                                                        time series. In this case, we mask 95% observations as missing values and only
+           fluctuations due to the lack of local trend modeling. As                     have 14 speed observations for training the model.
+           a result, the reconstructed time series fails to reproduce
+           trends of the ground truth at such a high missing rate.
+        r ConvNNM performs better than CircNNM. The recon-
+                                                                                        of ground truth time series, and our LCR model clearly outper-
+           structed time series fits the observed values well, but the                  forms the baseline models. By comparing CircNNM with LCR,
+           trend does not match the ground truth perfectly. Unlike Cir-                 the imputation results emphasize the importance of temporal
+           cNNM, ConvNNM cannot employ a fast implementation                            regularization Rτ (x).
+           via FFT. As a result, ConvNNM is not well-suited to large
+           problems (also see Fig. 3).
+        r ConvNNM+ outperforms ConvNNM. This demonstrates                               B. Traffic Volume
+           the significance of Laplacian kernel for time series mod-                       In Fig. 6, the traffic volume time series is characterized by a
+           eling. However, both ConvNNM and ConvNNM+ require                            strong daily rhythm. The time series shows relatively low traffic
+           implementing the singular value thresholding on T -by-τ̃                     volume at night, and the traffic volume reaches a peak during
+           convolution matrices.                                                        rush hours, implying typical travelers’ behavioral rhythms. In
+        As shown in Fig. 5(d), the reconstructed time series by LCR                     this case, the time series possesses strong seasonality and three
+     demonstrates consistent global and local trends with the trends                    remarkable peaks over three days.
+
+Authorized licensed use limited to: University of Electronic Science and Tech of China. Downloaded on September 26,2025 at 16:44:43 UTC from IEEE Xplore. Restrictions apply.
+       6498                                                       IEEE TRANSACTIONS ON KNOWLEDGE AND DATA ENGINEERING, VOL. 36, NO. 11, NOVEMBER 2024
+
+
+
+
+       Fig. 6. Univariate time series imputation on the freeway traffic volume time series. In this case, we randomly remove 95% observations as missing values, and
+       we only have 14 volume observations for the reconstruction.
+
+
+
+
+          The task is reconstructing 95% missing values from 5% obser-
+       vations. As can be seen, due to the lack of explicit temporal mod-
+       eling, both CircNNM and ConvNNM models cannot produce
+       time series as smooth as LCR. Observing the reconstructed time
+       series, it is clear that LCR produces more accurate reconstruction
+       results than both CircNNM and ConvNNM. Yet, in contrast to
+       the traffic speed time series, due to the strong seasonality (i.e.,               Fig. 7. Constructing the matrix that flips the original matrix Y along rows and
+       daily rhythm in traffic flow) in the traffic volume time series, both             columns simultaneously. This operation can prevent the LCR-2D model from
+       CircNNM and ConvNNM can produce reasonable time series,                           misleading values on the border rows and columns.
+       which seems to be consistent with the results in [12].
+
+              VI. MULTIVARIATE TRAFFIC TIME SERIES IMPUTATION
+                                                                                         multiple lanes. We select the video #46 for experiments and the
+          In this section, we consider some real-world multivariate
+                                                                                         resultant speed field tensor is of size 142 × 595 × 3, i.e., 142
+       traffic time series imputation scenarios, including speed field
+                                                                                         discrete locations (3-meter spatial resolution), 595 time steps
+       reconstruction of vehicular traffic flow and large-scale traffic
+                                                                                         (2-second time resolution), and 3 lanes, see Fig. 8(a), (d), and (g).
+       speed data imputation. The experiments and evaluation of LCR
+                                                                                         In terms of the CitySim dataset, it contains video recordings of
+       are expected to demonstrate the efficiency of global and local
+                                                                                         vehicular trajectory data collected from various road infrastruc-
+       trends modeling on traffic time series with spatiotemporal set-
+                                                                                         tures, including freeways, expressways, and intersections. We
+       tings.
+                                                                                         select the trajectory data of one freeway for experiments. The
+                                                                                         resultant speed field tensor is of size 126 × 442 × 3, i.e., 126
+       A. Speed Field Reconstruction
+                                                                                         discrete locations (5-meter spatial resolution), 442 time steps
+          Speed field reconstruction is a critical problem in vehicular                  (2-second time resolution), and 3 lanes, see Fig. 9(a), (d), and
+       traffic flow modeling as the data collection process is often far                 (g). In the experiment, we randomly mask a certain fraction of
+       from ideal [37]. The task is to reconstruct the traffic speed                     trajectories (e.g., 30%, 50%, and 70%) and then construct the
+       distribution along a road segment during a period using the                       speed field that shows partial observations.
+       motion states (i.e., time, location, and speed) of a small portion                   2) Baseline Models: For comparison, we consider some low-
+       of vehicles [38], e.g., to estimate the traffic congestion by using               rank matrix/tensor completion models, including LRMC [6],
+       only the motion states of taxis.                                                  Hankel tensor factorization (HTF [7] in the form of CP fac-
+          1) Datasets: Traffic states such as movement speeds measure                    torization), High-accuracy low-rank tensor completion (HaL-
+       the status of vehicular traffic flow, which can be extracted                      RTC [41]), and low-rank tensor completion with truncated nu-
+       from high-resolution vehicle trajectories [37]. In the literature,                clear norm (LRTC-TNN [42]). To highlight the advantage of
+       there are several classical traffic flow datasets, such as HighD2                 LCR-2D, we also choose the following baseline models:
+       and CitySim3 collected through drones across a fraction of                           r LCRN : We consider to implement LCR over N univariate
+       roads [39], [40]. The drones can gather the movement trajec-                            time series problems independently, i.e.,
+       tories of vehicles for driving behavior modeling and traffic
+       state analysis. In terms of the HighD dataset, there are 60 video                                           N                        N
+                                                                                                                                       γ
+       recordings available from several German highway sections, and                                     min            C(xn )∗ +            xn 22
+       each covers trajectory data on the 420-meter road segment with                                       X
+                                                                                                                   n=1
+                                                                                                                                        2 n=1
+
+         2 Highway Drone (HighD) dataset is available at https://www.highd-dataset.
+                                                                                                           s.t. PΩ (X − Y )F ≤ ,                               (42)
+       com/.
+         3 A Drone-Based Vehicle Trajectory Dataset for Safety-Oriented Research and
+       Digital Twins (CitySim) is available at https://github.com/ozheng1993/UCF-              where xn ∈ RT , n = 1, 2, . . . , N are the univariate time
+       SST-CitySim-Dataset.                                                                    series of X ∈ RN ×T .
+
+Authorized licensed use limited to: University of Electronic Science and Tech of China. Downloaded on September 26,2025 at 16:44:43 UTC from IEEE Xplore. Restrictions apply.
+     CHEN et al.: LAPLACIAN CONVOLUTIONAL REPRESENTATION FOR TRAFFIC TIME SERIES IMPUTATION                                                                       6499
+
+
+
+
+     Fig. 8. Speed field reconstruction achieved by LCR-2D on 70% masked trajectories of the HighD data. The speed fields with duration of 1,190 seconds are
+     collected from the road segment of length 426 meters.
+
+
+
+
+     Fig. 9. Speed field reconstruction achieved by LCR-2D on 70% masked trajectories of the CitySim data. The speed fields with duration of 884 seconds are
+     collected from the road segment of length 630 meters.
+
+         r CTNNM: Circulant tensor nuclear norm minimization                                 with the Laplacian matrix L̃ referring to (6), and tr(·)
+           whose objective function is specified as C(X)∗ (i.e., the                       denotes the trace of matrix. In the meanwhile, we let the
+           special case of LCR-2D without regularization term).                              spatial kernel be s = (1, 0, . . . , 0, 0) ∈ RN and the tem-
+         r Quadratic variation completion (QVC) such that                                    poral kernel be parameterized by τ in Definition 1, referring
+                                                                                             to Laplacian kernelized completion (LKC, i.e., the special
+                                     γ
+                               min     tr(X L̃X  )                                          case of LCR-2D without circulant tensor nuclear norm).
+                                X    2                                                    3) Model Setting: To eliminate correlations between the start
+                                s.t. PΩ (X − Y )F ≤ ,                       (43)     data points and the end data points in our model, we introduce a
+
+
+Authorized licensed use limited to: University of Electronic Science and Tech of China. Downloaded on September 26,2025 at 16:44:43 UTC from IEEE Xplore. Restrictions apply.
+       6500                                                       IEEE TRANSACTIONS ON KNOWLEDGE AND DATA ENGINEERING, VOL. 36, NO. 11, NOVEMBER 2024
+
+
+
+                                                                     TABLE I
+                 RECONSTRUCTION PERFORMANCE (IN MAPE (%)/RMSE) ACHIEVED BY LCR-2D AND BASELINE MODELS ON BOTH SPEED FIELD DATASETS
+
+
+
+
+       2 N -by-2 T block matrix (i.e., with four blocks) which flips the                 traffic speed collected from 11,160 traffic measurement sensors
+       original matrix Y , see Fig. 7. This matrix can be regarded as the                over 4 weeks (the first 4 weeks in the year of 2018) with a 5-
+       input into the LCR-2D model. The model results are constructed                    minute time resolution (288 time intervals per day) in California,
+       by averaging the blocks according to the flipping operation.                      USA.4 It can be arranged in a matrix of size 11160 × 8064, and
+          In this case, we intend to highlight the importance of                         this dataset contains about 90 million observations. To set up
+       global/local trend modeling on the speed field. Since each                        the imputation task, we randomly mask 30%, 50%, 70%, and
+       speed field dataset includes lane-level trajectories, we evalu-                   90% traffic speed observations as missing values, referred to as
+       ate LCR-2D on each lane-level speed field independently. The                      30%, 50%, 70%, and 90% missing rates, respectively. To assess
+       default hyperparameter η is set as 102 λ. On the HighD dataset,                   the imputation performance, we use the actual values of the
+       we set λ = 10−3 N T and γ = λ. We validate the kernel size                        masked missing entries as the ground truth to compute MAPE
+       as τ = 1 on the 30%-trajectory speed field and τ = 2 on the                       and RMSE. For comparison, the chosen baseline models are
+       50%-/70%-trajectory speed field. On the CitySim dataset, we set                   CircNNM [11], LRMC [6], HaLRTC [41], LRTC-TNN [42],
+       λ = 10−4 N T , γ = λ, and τ = 3 after the numerical evaluation.                   and nonstationary temporal matrix factorization (NoTMF [17]).
+          4) Results: Table I gives the speed field reconstruction per-                  We also consider the comparison with (i) LCR-2D, (ii) LCRN
+       formance of LCR-2D and some baseline models. We can sum-                          (i.e., implementing LCR over N univariate time series indepen-
+       marize the following findings: (i) As LCRN works on the uni-                      dently), (iii) LCR (i.e., the LCR model via vectorization on the
+       variate time series independently, spatial correlations of speed                  N -by-T multivariate time series), and (iv) CTNNM. Due to the
+       fields are totally ignored. The better performance of LCR-2D                      day-to-day cyclical patterns of this dataset, we do not consider
+       against LCRN highlights the importance of spatial modeling                        the flipping operation (see Fig. 7) in the numerical evaluation.
+       for speed field reconstruction. (ii) Recall that CTNNM is a                          As shown in Table II, LCR-2D, LCRN , and LCR achieve
+       special case of LCR-2D without Laplacian kernels, we empiri-                      very competitive imputation accuracy and outperform baseline
+       cally demonstrate that LCR-2D outperforms CTNNM on both                           models. Among the baseline models in Table II, CTNNM and
+       datasets, implying that the spatiotemporal local trend modeling                   CircNNM are the special cases of LCR-2D and LCR, respec-
+       is of great significance for producing accurate reconstruction of                 tively. Both models can be implemented by FFT like our LCR
+       sparse speed fields. (iii) QVC and LKC cannot produce accurate                    models. Comparing the imputation performance of CTNNM
+       reconstruction of speed fields as the proposed LCR-2D model,                      (or CircNNM) and LCR-2D (or LCR) shows the significant
+       and this implies the importance of circulant tensor nuclear norm                  improvement of imputation achieved by LCR-2D over CTNNM,
+       in LCR-2D. (iv) LCR-2D performs better than a sequence of                         mainly due to the existence of the regularization term with Lapla-
+       matrix/tensor completion models on both datasets. This demon-                     cian kernels. Therefore, introducing local trend modeling with
+       strates that an appropriate spatiotemporal modeling on the low-                   Laplacian kernels in our LCR models is of great significance
+       rank framework is important for speed field reconstruction.                       for traffic time series imputation. Despite the aforementioned
+          As mentioned above, both circulant tensor nuclear norm                         comparison, our LCR models perform significantly better than
+       and regularization term with Laplacian kernels in the objective                   some matrix/tensor completion algorithms such as LRMC, HaL-
+       function of LCR-2D are of great significance. Figs. 8 and 9                       RTC, and LRTC-TNN. Here, these matrix/tensor completion
+       show the reconstruction of speed fields with sparse inputs (i.e.,                 algorithms provide well-suited frameworks for reconstructing
+       on 70% masked trajectories). It seems that LCR-2D can achieve                     missing values in data matrix/tensor. However, they involve high
+       satisfactory results for speed field reconstruction because of the                time complexity in the singular value thresholding process, e.g.,
+       spatiotemporal correlation of traffic wave [43] characterized by
+       both global and local trends.                                                     O(min{N 2 T, N T 2 }) (SVD) vs. O(N T log(N T )) (FFT),
+
+                                                                                         making it extremely costly for large-scale problems. In contrast,
+       B. PeMS Traffic Speed Imputation                                                  our LCR models take an 1 -norm minimization in the frequency
+          In what follows, we study the generalization of LCR to                         domain via the use of FFT. NoTMF jointly characterizes global
+       high-dimensional data and evaluate the model on a large-scale                     and local trends by a unified and efficient temporal matrix
+       traffic flow dataset. The data are collected by the California
+       department of transportation through their Performance Mea-
+       surement System (PeMS) [44]. This dataset contains freeway                          4 The dataset is available at https://doi.org/10.5281/zenodo.3939792.
+
+
+
+
+Authorized licensed use limited to: University of Electronic Science and Tech of China. Downloaded on September 26,2025 at 16:44:43 UTC from IEEE Xplore. Restrictions apply.
+     CHEN et al.: LAPLACIAN CONVOLUTIONAL REPRESENTATION FOR TRAFFIC TIME SERIES IMPUTATION                                                                         6501
+
+
+
+                                                                        TABLE II
+                                      IMPUTATION PERFORMANCE (MAPE (%)/RMSE) ON THE PEMS-4 W TRAFFIC SPEED DATASET
+
+
+
+
+     factorization framework, but as can be seen, it is inferior to the                  [2] X. Miao, Y. Wu, J. Wang, Y. Gao, X. Mao, and J. Yin, “Generative semi-
+     LCR models.                                                                             supervised learning for multivariate time series imputation,” in Proc. AAAI
+                                                                                             Conf. Artif. Intell., 2021, pp. 8983–8991.
+                                                                                         [3] Y. Wu, D. Zhuang, A. Labbe, and L. Sun, “Inductive graph neural networks
+                                 VII. CONCLUSION                                             for spatiotemporal kriging,” in Proc. AAAI Conf. Artif. Intell., 2021,
+                                                                                             pp. 4478–4485.
+        In this study, we focus on reconstructing spatiotemporal traffic                 [4] L. Li, X. Su, Y. Zhang, Y. Lin, and Z. Li, “Trend modeling for traffic time
+     data from partial observations. To model the local trends in                            series analysis: An integrated study,” IEEE Trans. Intell. Transp. Syst.,
+                                                                                             vol. 16, no. 6, pp. 3430–3439, Dec. 2015.
+     traffic time series, we introduce a Laplacian kernel for temporal                   [5] E. J. Candes and Y. Plan, “Matrix completion with noise,” Proc. IEEE,
+     regularization in the form of circular convolution. Following                           vol. 98, no. 6, pp. 925–936, Jun. 2010.
+     that definition, we propose an LCR model that integrates the                        [6] J.-F. Cai, E. J. Candès, and Z. Shen, “A singular value threshold-
+                                                                                             ing algorithm for matrix completion,” SIAM J. Optim., vol. 20, no. 4,
+     temporal regularization into a circulant-matrix-based low-rank                          pp. 1956–1982, 2010.
+     model for characterizing both global and local trends in traf-                      [7] T. Yokota, B. Erem, S. Guler, S. K. Warfield, and H. Hontani, “Missing
+     fic time series, bridging the gap between low-rank models                               slice recovery for tensors using a low-rank model in embedded space,” in
+                                                                                             Proc. IEEE Conf. Comput. Vis. Pattern Recognit., 2018, pp. 8251–8259.
+     and graph Laplacian models. When developing the solution                            [8] J.-F. Cai, T. Wang, and K. Wei, “Fast and provable algorithms for spectrally
+     algorithm, we borrow the properties of circulant matrix and                             sparse signal reconstruction via low-rank Hankel matrix completion,”
+     circular convolution, and prove that our LCR model has a fast                           Appl. Comput. Harmon. Anal., vol. 46, no. 1, pp. 94–121, 2019.
+                                                                                         [9] H. Cai, J.-F. Cai, T. Wang, and G. Yin, “Accelerated structured alternating
+     implementation with FFT. Specifically, the nuclear norm mini-                           projections for robust spectrally sparse signal recovery,” IEEE Trans.
+     mization with Laplacian kernelized temporal regularization can                          Signal Process., vol. 69, pp. 809–821, 2021.
+     be converted into an 1 -norm minimization in complex space.                       [10] R. Yamamoto, H. Hontani, A. Imakura, and T. Yokota, “Fast algorithm for
+                                                                                             low-rank tensor completion in delay-embedded space,” in Proc. IEEE/CVF
+     Beyond univariate time series imputation, LCR can be easily                             Conf. Comput. Vis. Pattern Recognit., 2022, pp. 2058–2066.
+     adapted to multivariate or even multidimensional time series                       [11] G. Liu and W. Zhang, “Recovery of future data via convolution nuclear
+     imputation.                                                                             norm minimization,” IEEE Trans. Inf. Theory, vol. 69, no. 1, pp. 650–665,
+                                                                                             Jan. 2023.
+        In the numerical experiments, we conduct both univariate and                    [12] G. Liu, “Time series forecasting via learning convolutionally low-rank
+     multivariate time series imputation tasks on several real-world                         models,” IEEE Trans. Inf. Theory, vol. 68, no. 5, pp. 3362–3380,
+     traffic flow datasets. On the sparse and noisy traffic data, LCR                        May 2022.
+                                                                                        [13] D. Cai, X. He, J. Han, and T. S. Huang, “Graph regularized nonnegative
+     can accurately reconstruct traffic time series with the elimination                     matrix factorization for data representation,” IEEE Trans. Pattern Anal.
+     of data noises and reinforce local time series trends, demon-                           Mach. Intell., vol. 33, no. 8, pp. 1548–1560, Aug. 2011.
+     strating the importance of local trend modeling. On the speed                      [14] X. Mao, K. Qiu, T. Li, and Y. Gu, “Spatio-temporal signal recovery based
+                                                                                             on low rank and differential smoothness,” IEEE Trans. Signal Process.,
+     field reconstruction task, the results demonstrate the importance                       vol. 66, no. 23, pp. 6281–6296, Dec. 2018.
+     of spatiotemporal modeling with Laplacian kernels. On the                          [15] L. Xiong, X. Chen, T.-K. Huang, J. Schneider, and J. G. Carbonell,
+     large-scale dataset, LCR outperforms the baseline models and                            “Temporal collaborative filtering with Bayesian probabilistic tensor fac-
+                                                                                             torization,” in Proc. SIAM Int. Conf. Data Mining, 2010, pp. 211–222.
+     demonstrates strong generalization to high-dimensional prob-                       [16] H.-F. Yu, N. Rao, and I. S. Dhillon, “Temporal regularized matrix factor-
+     lems due to the efficient implementation and relatively low time                        ization for high-dimensional time series prediction,” in Proc. Adv. Neural
+     complexity. Despite the great success of temporal modeling in                           Inf. Process. Syst., 2016, pp. 847–855.
+                                                                                        [17] X. Chen, C. Zhang, X.-L. Zhao, N. Saunier, and L. Sun, “Nonstationary
+     LCR, the key idea lies in connecting the low-rank models and the                        temporal matrix factorization for multivariate time series forecasting,”
+     Laplacian kernelized regularization through FFT, which is also                          2022, arXiv:2203.10651.
+     well-suited to some complicated spatiotemporal reconstruction                      [18] X. Chen, Z. He, and L. Sun, “A Bayesian tensor decomposition approach
+                                                                                             for spatiotemporal traffic data imputation,” Transp. Res. Part C, Emerg.
+     problems. This study provides insight into traffic time series data                     Technol., vol. 98, pp. 73–84, 2019.
+     modeling, nevertheless, the essential idea of LCR also matches                     [19] F. Sedighin, A. Cichocki, T. Yokota, and Q. Shi, “Matrix and tensor
+     the need for time series imputation and forecasting in other                            completion in multiway delay embedded space using tensor train, with
+                                                                                             application to signal reconstruction,” IEEE Signal Process. Lett., vol. 27,
+     domains, while the existing studies (e.g., [11], [12]) already                          pp. 810–814, 2020.
+     discussed the applications of circulant/convolution matrix-based                   [20] Z. Chen and A. Cichocki, “Nonnegative matrix factorization with tempo-
+     methods to various time series data.                                                    ral smoothness and/or spatial decorrelation constraints,” Laboratory for
+                                                                                             Advanced Brain Signal Processing, RIKEN, Tech. Rep. 68, 2005.
+                                                                                        [21] Y. Wang, Y. Zhang, X. Piao, H. Liu, and K. Zhang, “Traffic data recon-
+                                       REFERENCES                                            struction via adaptive spatial-temporal correlations,” IEEE Trans. Intell.
+                                                                                             Transp. Syst., vol. 20, no. 4, pp. 1531–1543, Apr. 2019.
+       [1] X. Chen and L. Sun, “Bayesian temporal factorization for multidimen-         [22] X. Chen, Y. Chen, N. Saunier, and L. Sun, “Scalable low-rank tensor
+           sional time series prediction,” IEEE Trans. Pattern Anal. Mach. Intell.,          learning for spatiotemporal traffic data imputation,” Transp. Res. Part C,
+           vol. 44, no. 9, pp. 4659–4673, Sep. 2022.                                         Emerg. Technol., vol. 129, 2021, Art. no. 103226.
+
+
+
+Authorized licensed use limited to: University of Electronic Science and Tech of China. Downloaded on September 26,2025 at 16:44:43 UTC from IEEE Xplore. Restrictions apply.
+       6502                                                          IEEE TRANSACTIONS ON KNOWLEDGE AND DATA ENGINEERING, VOL. 36, NO. 11, NOVEMBER 2024
+
+
+
+       [23] X. Chen, M. Lei, N. Saunier, and L. Sun, “Low-rank autoregressive tensor                               Xinyu Chen received the PhD degree from the Uni-
+            completion for spatiotemporal traffic data imputation,” IEEE Trans. Intell.                            versity of Montreal, Montreal, QC, Canada. He is now
+            Transp. Syst., vol. 23, no. 8, pp. 12301–12310, Aug. 2022.                                             a postdoctoral associate with the Massachusetts Insti-
+       [24] N. Rao, H.-F. Yu, P. K. Ravikumar, and I. S. Dhillon, “Collaborative                                   tute of Technology, Cambridge, MA, United States.
+            filtering with graph information: Consistency and scalable methods,” in                                His current research centers on machine learning, spa-
+            Proc. Adv. Neural Inf. Process. Syst., 2015, pp. 2107–2115.                                            tiotemporal data modeling, intelligent transportation
+       [25] P. C. Hansen, J. G. Nagy, and D. P. O’leary, Deblurring Images: Matrices,                              systems, and urban science.
+            Spectra, and Filtering. Philadelphia, PA, USA: SIAM, 2006.
+       [26] J. Wright and Y. Ma, High-Dimensional Data Analysis With Low-
+            Dimensional Models: Principles, Computation, and Applications. Cam-
+            bridge, U.K.: Cambridge Univ. Press, 2022.
+       [27] S. L. Brunton and J. N. Kutz, Data-Driven Science and Engineering:
+            Machine Learning, Dynamical Systems, and Control. Cambridge, U.K.:                                     Zhanhong Cheng (Member, IEEE) received the BS
+            Cambridge Univ. Press, 2022.                                                                           and MS degrees from the Harbin Institute of Technol-
+       [28] A. Sandryhaila and J. M. Moura, “Discrete signal processing on graphs:                                 ogy, Harbin, China and the PhD degree from McGill
+            Graph fourier transform,” in Proc. IEEE Int. Conf. Acoust. Speech Signal                               University. He is now a postdoc researcher with the
+            Process., 2013, pp. 6167–6170.                                                                         Department of Civil Engineering, McGill University,
+       [29] C. Chen, B. He, Y. Ye, and X. Yuan, “The direct extension of ADMM for                                  Montreal, QC, Canada. His research interests in-
+            multi-block convex minimization problems is not necessarily convergent,”                               clude public transportation, travel behavior modeling,
+            Math. Program., vol. 155, no. 1/2, pp. 57–79, 2016.                                                    spatiotemporal forecasting, and machine learning in
+       [30] J. Yang, W. Yin, Y. Zhang, and Y. Wang, “A fast algorithm for edge-                                    transportation.
+            preserving variational multichannel image restoration,” SIAM J. Imag. Sci.,
+            vol. 2, no. 2, pp. 569–592, 2009.
+       [31] G. Liu, Z. Lin, S. Yan, J. Sun, Y. Yu, and Y. Ma, “Robust recovery
+            of subspace structures by low-rank representation,” IEEE Trans. Pattern
+            Anal. Mach. Intell., vol. 35, no. 1, pp. 171–184, Jan. 2013.                                           HanQin Cai (Member, IEEE) received the PhD de-
+       [32] E. Candes and B. Recht, “Exact matrix completion via convex optimiza-                                  gree in applied mathematics and computational sci-
+            tion,” Commun. ACM, vol. 55, no. 6, pp. 111–119, 2012.                                                 ences from the University of Iowa. He is currently the
+       [33] O. Semerci, N. Hao, M. E. Kilmer, and E. L. Miller, “Tensor-based                                      Paul N. Somerville Endowed assistant professor with
+            formulation and nuclear norm regularization for multienergy computed                                   the Department of Statistics and Data Science and
+            tomography,” IEEE Trans. Image Process., vol. 23, no. 4, pp. 1678–1693,                                the Department of Computer Science, University of
+            Apr. 2014.                                                                                             Central Florida. He is also the director of Data Science
+       [34] C. Lu, J. Feng, Y. Chen, W. Liu, Z. Lin, and S. Yan, “Tensor robust principal                          Lab. His research interests include machine learning,
+            component analysis with a new tensor nuclear norm,” IEEE Trans. Pattern                                data science, mathematical optimization, and applied
+            Anal. Mach. Intell., vol. 42, no. 4, pp. 925–938, Apr. 2020.                                           harmonic analysis.
+       [35] T. G. Kolda and B. W. Bader, “Tensor decompositions and applications,”
+            SIAM Rev., vol. 51, no. 3, pp. 455–500, 2009.
+       [36] E. O. Brigham, The Fast Fourier Transform and its Applications. Engle-
+            wood Cliffs, NJ, USA: Prentice-Hall, Inc., 1988.                                                       Nicolas Saunier received an engineering and the
+       [37] M. Treiber and A. Kesting, “Traffic flow dynamics,” in Traffic Flow Dy-                                Doctorate (PhD) degrees in computer science from
+            namics: Data, Models and Simulation, Berlin, Germany: Springer-Verlag,                                 Telecom ParisTech, Paris, France, respectively in
+            pp. 983–1000, 2013.                                                                                    2001 and 2005. He is currently a full professor with
+       [38] C. De Fabritiis, R. Ragona, and G. Valenti, “Traffic estimation and pre-                               the Civil, Geological and Mining Engineering De-
+            diction based on real time floating car data,” in Proc. 11th Int. IEEE Conf.                           partment, Polytechnique Montreal, Montreal, QC,
+            Intell. Transp. Syst., 2008, pp. 197–203.                                                              Canada. His research interests include intelligent
+       [39] R. Krajewski, J. Bock, L. Kloeker, and L. Eckstein, “The highd dataset: A                              transportation, road safety, and data science for trans-
+            drone dataset of naturalistic vehicle trajectories on German highways for                              portation.
+            validation of highly automated driving systems,” in Proc. 21st Int. Conf.
+            Intell. Transp. Syst., 2018, pp. 2118–2125.
+       [40] O. Zheng, M. Abdel-Aty, L. Yue, A. Abdelraouf, Z. Wang, and N.
+            Mahmoud, “CitySim: A drone-based vehicle trajectory dataset for safety-
+            oriented research and digital twins,” Transp. Res. Rec., J. Transp. Res.
+            Board, vol. 2678, pp. 606–621, Jul. 2023.                                                              Lijun Sun (Senior Member, IEEE) received the BS
+       [41] J. Liu, P. Musialski, P. Wonka, and J. Ye, “Tensor completion for estimating                           degree in civil engineering from Tsinghua Univer-
+            missing values in visual data,” IEEE Trans. Pattern Anal. Mach. Intell.,                               sity, Beijing, China, in 2011, and the PhD degree
+            vol. 35, no. 1, pp. 208–220, Jan. 2013.                                                                in civil engineering (transportation) from the Na-
+       [42] X. Chen, J. Yang, and L. Sun, “A nonconvex low-rank tensor com-                                        tional the University of Singapore in 2015. He is
+            pletion model for spatiotemporal traffic data imputation,” 2020, arXiv:                                currently an associate professor and William Daw-
+            2003.10271.                                                                                            son Scholar with the Department of Civil Engineer-
+       [43] X. Wang, Y. Wu, D. Zhuang, and L. Sun, “Low-rank hankel tensor                                         ing, McGill University, Montreal, QC, Canada. His
+            completion for traffic speed estimation,” 2021, arXiv:2105.11335.                                      research centers on intelligent transportation sys-
+       [44] C. Chen, K. Petty, A. Skabardonis, P. Varaiya, and Z. Jia, “Freeway                                    tems, traffic control and management, spatiotempo-
+            performance measurement system: Mining loop detector data,” Transp.                                    ral modeling, Bayesian statistics, and agent-based
+            Res. Rec., vol. 1748, no. 1, pp. 96–102, 2001.                                                         simulation.
+
+
+
+
+Authorized licensed use limited to: University of Electronic Science and Tech of China. Downloaded on September 26,2025 at 16:44:43 UTC from IEEE Xplore. Restrictions apply.
+

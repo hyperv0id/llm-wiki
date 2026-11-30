@@ -1,0 +1,2531 @@
+                                                              On Expressive Power of Looped Transformers:
+                                                       Theoretical Analysis and Enhancement via Timestep Encoding
+
+
+                                                                                           Kevin Xu 1 Issei Sato 1
+
+
+                                                                  Abstract                                    To address these limitations, Looped Transformers presents
+                                                                                                              a promising approach. The architecture consists of fixed-
+                                               Looped Transformers provide advantages in pa-
+                                                                                                              size Transformer layers, in which the output is recursively
+                                               rameter efficiency, computational capabilities,
+
+
+
+
+arXiv:2410.01405v7 [cs.LG] 5 Jun 2025
+                                                                                                              fed back into the input. Looped Transformers exhibit advan-
+                                               and generalization for reasoning tasks. However,
+                                                                                                              tages in parameter efficiency thanks to their weight-tying
+                                               their expressive power regarding function approx-
+                                                                                                              structure (Lan et al., 2020; Takase & Kiyono, 2021; Csordás
+                                               imation remains underexplored. In this paper,
+                                                                                                              et al., 2024; Bae et al., 2025), achieving performance com-
+                                               we establish the approximation rate of Looped
+                                                                                                              parable to standard Transformers while using fewer param-
+                                               Transformers by defining the modulus of conti-
+                                                                                                              eters. Additionally, they are well suited for size general-
+                                               nuity for sequence-to-sequence functions. This
+                                                                                                              ization by adjusting the loop count based on task complex-
+                                               reveals a limitation specific to the looped archi-
+                                                                                                              ity (Dehghani et al., 2019; Fan et al., 2024b). Their recursive
+                                               tecture. That is, the analysis prompts the incorpo-
+                                                                                                              structure endows them with the expressive power to emulate
+                                               ration of scaling parameters for each loop, con-
+                                                                                                              iterative algorithms and universal computational capabili-
+                                               ditioned on timestep encodings. Experiments
+                                                                                                              ties, akin to programmable computers (Giannou et al., 2023).
+                                               validate the theoretical results, showing that in-
+                                                                                                              Furthermore, their inductive bias enhances performance on
+                                               creasing the number of loops enhances perfor-
+                                                                                                              reasoning tasks (Saunshi et al., 2025).
+                                               mance, with further gains achieved through the
+                                               timestep encoding. Code is available at https:                 In contrast, the expressive power of Looped Transform-
+                                               //github.com/kevin671/tmlt.                                    ers and the properties unique to the looped architecture in
+                                                                                                              function approximation remain unexplored. The expressive
+                                                                                                              power of standard Transformers, on the other hand, has
+                                        1. Introduction                                                       been examined extensively in prior studies. These studies
+                                                                                                              show that Transformers can be universal approximators for
+                                        Transformers (Vaswani et al., 2017) have become the stan-             continuous permutation-equivariant functions on compact
+                                        dard architecture for a wide range of machine learning tasks,         domains (Yun et al., 2020; Kajitsuka & Sato, 2024). Further-
+                                        including natural language processing and computer vi-                more, their approximation rate has been analyzed by identi-
+                                        sion. However, they exhibit certain limitations, particularly         fying specific properties of the target functions (Takakura &
+                                        when applied to complex tasks. The expressive power of                Suzuki, 2023; Jiang & Li, 2024; Wang & E, 2024), providing
+                                        Transformers is theoretically constrained (Merrill & Sabhar-          insights into the underlying characteristics of Transformer
+                                        wal, 2023; Feng et al., 2023), and they empirically strug-            architectures. However, these findings cannot be directly
+                                        gle with reasoning and planning problems (Kambhampati                 extended due to the weight-tying constraints. Although the
+                                        et al., 2024). Although chain-of-thought reasoning (Wei               approximation rate of looped ReLU networks has been es-
+                                        et al., 2022) can mitigate these challenges in some cases,            tablished only recently (Zhang et al., 2023), that of Looped
+                                        it typically relies on manually crafted prompts or costly in-         Transformers remains unknown.
+                                        termediate supervision. Moreover, Transformers encounter
+                                        difficulties with length generalization (Deletang et al., 2023)       Our contributions are summarized as follows:
+                                        and require substantial computational resources as the num-
+                                        ber of model parameters increases (Pope et al., 2022).                • We establish the approximation rate of Looped Trans-
+                                                                                                                formers for fixed-length continuous sequence-to-sequence
+                                           1
+                                            The University of Tokyo. Correspondence to: Kevin                   functions by introducing three newly defined types of
+                                        Xu <kevinxu@g.ecc.u-tokyo.ac.jp>, Issei Sato <sato@g.ecc.u-
+                                                                                                                modulus of continuity.
+                                        tokyo.ac.jp>.
+
+                                        Proceedings of the 42 nd International Conference on Machine          • We identify an intrinsic limitation of the looped architec-
+                                        Learning, Vancouver, Canada. PMLR 267, 2025. Copyright 2025             ture and address it by introducing timestep encoding and
+                                        by the author(s).                                                       the Timestep-Modulated Looped Transformer (TMLT).
+
+                                                                                                          1
+                                         On Expressive Power of Looped Transformers
+
+2. Background                                                         2.2. Looped Transformer
+This section defines the Transformer and Looped Trans-                Looped Transformer with a single layer is represented as:
+former architectures, reviews related work, and examines                                    L2 ◦ TF◦r ◦ L1 ,
+prior theoretical studies on the function approximation capa-
+bilities of Transformers and weight-tied networks, thereby            where L2 and L1 represent token-wise affine linear layers,
+clarifying the research question addressed in this paper.             and TF◦r denotes the composition of TF applied r times.
+                                                                      While we focus on single-layer as (Dehghani et al., 2019;
+Notations: Vectors are represented by lowercase boldface              Lan et al., 2020; Yang et al., 2024; Fan et al., 2024b), they
+letters e.g., v, and matrices are denoted by uppercase bold-          can also be implemented with multiple layers as (Csordás
+face letters e.g., X. The i-th element of a vector v is denoted       et al., 2024; Bae et al., 2025; Saunshi et al., 2025).
+by vi , and the (i, j)-th element of a matrix X is denoted by
+Xi,j . The n-th column of a matrix X is denoted by X:,n .             Overview of Previous Work The recursive structure was
+Given an input sequence X = [x1 , x2 , . . . , xN ] ∈ Rm×N ,          introduced into Transformers (Dehghani et al., 2019), where
+where xi ∈ Rm , and a function f : Rm → Rm , the token-               the number of loops can be adaptively adjusted, allowing for
+wise application of f is denoted by the bold symbol f i.e.            size generalization (Fan et al., 2024a). Looped Transformers
+                                                                      are closely related to weight-tying Transformers (Lan et al.,
+     f (X) = [f (x1 ), f (x2 ), . . . , f (xN )] ∈ Rm×N .             2020; Takase & Kiyono, 2021), achieving performance com-
+For p ∈ [1, ∞), the p-norm, denoted by ∥·∥p , represents the          parable to standard Transformers using fewer parameters.
+entry-wise p-norm. This norm applies to both vectors and              Deep equilibrium models (Bai et al., 2019), which compute
+matrices e.g., ∥X∥p . The Lp -norm of a function is defined           fixed points of iterative layers, are also related. In addition,
+for p ∈ [1, ∞) as:                                                    the recursive structure enables the model to emulate iterative
+                      Z                 1/p                         algorithms, including basic computational primitives (Gi-
+                                   p
+            ∥f ∥Lp :=      ∥f (X)∥p dX         ,                      annou et al., 2023) and learning algorithms (Giannou et al.,
+                           Ω                                          2024; Yang et al., 2024). Furthermore, recent studies have
+where Ω represents the domain of the function f .                     demonstrated that Looped Transformers exhibit an inductive
+                                                                      bias towards reasoning tasks (Saunshi et al., 2025). To im-
+2.1. Transformer Architecture                                         prove performance, more sophisticated architectures, such
+                                                                      as mixture-of-experts (Csordás et al., 2024) and relaxed
+Given an input sequence X ∈ Rm×N , composed of N
+                                                                      weight-tying (Bae et al., 2025), have been introduced.
+token embedding of dimension size m, the self-attention
+layers with h heads and head size s, and the feed-forward
+                                                                      2.3. Theoretical Analysis on Expressive Power
+layer with width size q, are defined as follows:
+                 h
+                 X                                                    We review related work and summarize the comparisons
+                       WOi WVi Xσs (WK
+                                     i
+                                       X)⊤ WQi X ,                    between our problem setting and previous studies in Table 1.
+                                               
+   Attn(X) =
+                 i=1
+   FF(X:,n ) = W2 σR (W1 X:,n + b1 ) + b2 ,                           Universality of Transformers The universal approxima-
+                                                                      tion theorem for fully connected neural networks (Cybenko,
+where WOi ∈ Rm×s , WVi , WK      i
+                                   , WQi ∈ Rs×m , W1 ∈                1989; Hornik et al., 1989) shows that networks of sufficient
+  q×m             m×q
+R     , W2 ∈ R        , b1 ∈ R , b2 ∈ Rm are parameters,
+                               q
+                                                                      size can approximate certain classes of functions with arbi-
+σR denotes ReLU function, and σs denotes a softmax oper-              trarily low error. For Transformers, the target function class
+ator applied to the columns of the matrix.                            extends to sequence-to-sequence functions. Transformers
+Transformer block TF : Rm×N → Rm×N is defined by                      compute a contextual mapping of the input, which requires
+                                                                      capturing the entire sequence and computing the token em-
+                       X ′ = X + Attn(X),                             bedding within context (Yun et al., 2020), formulated as:
+                TF(X) = X ′ + FF(X ′ ),
+where FF represents token-wise FF. In other words,                    Definition 2.1 (Yun et al., 2020). Consider a finite set L ⊂
+                                                                      Rd×N . A map CM : L → R1×N defines a contextual
+             TF = (id + FF) ◦ (id + Attn),                            mapping if the map satisfies the following:
+where id denotes the identity mapping, where we omit the              1. For any L ∈ L, the N entries in CM(L) are all distinct.
+domain of definition for simplicity. For the analysis of ex-          2. For any L, L′ ∈ L, with L ̸= L′ , all entries of CM(L)
+pressive power in Section 3, we exclude layer normalization              and CM(L′ ) are distinct.
+and our constructive proof relies on the softmax function
+to approximate the hardmax function as in previous stud-              Prior studies have shown that Transformers can compute
+ies (Yun et al., 2020; Kim et al., 2023)                              contextual mappings, enabling memorization (Kim et al.,
+
+                                                                  2
+                                         On Expressive Power of Looped Transformers
+
+
+        Table 1. Comparisons of our problem setting with related work on the theoretical analysis of function approximation.
+
+             Paper             Model Type              Function Class             Approximation Rate      Looped (Weight-Tying)
+        Yarotsky (2018)           FFN               Continuous functions                 ✓                         ×
+        Yun et al. (2020)      Transformer     Continuous seq-to-seq functions           ×                         ×
+   Takakura & Suzuki (2023)    Transformer        γ-smooth infinite-length               ✓                         ×
+    Kajitsuka & Sato (2024)    Transformer     Continuous seq-to-seq functions           ×                         ×
+       Jiang & Li (2024)       Transformer      Temporal coupled functions               ✓                         ×
+       Wang & E (2024)         Transformer       Long but sparse memories                ✓                         ×
+      Zhang et al. (2023)         FFN               Continuous functions                 ✓                         ✓
+             Ours              Transformer     Continuous seq-to-seq functions           ✓                         ✓
+
+
+2023) and universal approximation (Yun et al., 2020; Kajit-          require contextual mappings. For a sequence-to-sequence
+suka & Sato, 2024).                                                  function f : Rd×N → Rd×N , the modulus of continuity
+                                                                     can be generalized as:
+For Looped Transformers, as the fixed parameters of a single
+Transformer layer are used, the results of previous studies            ωf (δ) := sup ∥f (X) − f (X ′ )∥p : ∥X − X ′ ∥2 ≤ δ
+                                                                                    
+cannot be directly applied. This leads to the question: Can
+Looped Transformers compute contextual mappings? and                 We investigate whether this modulus of continuity alone can
+Are they universal approximators?                                    determine the approximation rate.
+
+Approximation Rate of Transformers Beyond the uni-                   For Looped Transformers, it has been shown that they can
+versality, the approximation rate provides deeper insights           represent standard Transformers, although their parameter
+into the characteristics of models (Barron, 1993; Yarotsky,          count grows with both the desired approximation accuracy
+2018). This rate is derived as an upper bound of error in            and the sequence length (Saunshi et al., 2025). Moreover,
+terms of the properties of the target functions and the com-         no existing work has established their approximation rate.
+plexity of the networks. For Transformers, recent studies
+have investigated these rates and the nature of the target           3. Approximation Rate Analysis
+functions (Takakura & Suzuki, 2023; Jiang & Li, 2024;
+Wang & E, 2024). Specifically, they have shown conditions            In this section, we establish the approximation rate of
+under which Transformers can overcome the curse of dimen-            Looped Transformers. We define three types for the modu-
+sionality (Takakura & Suzuki, 2023) and revealed structures          lus of continuity in Section 3.2 that determine the approxi-
+in target functions that Transformers can effectively approx-        mation rate. The main results are presented in Section 3.3,
+imate (Jiang & Li, 2024; Wang & E, 2024).                            followed by a proof sketch in Section 3.4.
+
+Our study focuses on understanding the architectural proper-         3.1. Preliminaries
+ties of Looped Transformers, particularly in comparison to
+standard Transformers. To this end, we explore the approxi-          The target function class of our analysis is continuous func-
+mation rate and investigate the properties of target functions       tions that Transformers can represent. Specifically, these
+that determine their approximation errors.                           are permutation-equivariant functions, defined as follows:
+                                                                     Definition 3.1 (Yun et al., 2020). A function f : Rd×N →
+Expressive Power of Weight-Tied Neural Networks Re-                  Rd×N is said to be permutation equivariant if f (XP ) =
+cently, it has been shown that single fixed-size networks can        f (X)P holds for any permutation matrix P . Let FPE (Ω)
+serve as universal approximators in a parameter-efficient            denote the set of continuous functions, defined on Ω, that
+manner; that is, the parameter count depends solely on the           are permutation equivariant.
+input dimension, not the approximation error (Zhang et al.,
+2023). Furthermore, the approximation rate of weight-tied            We evaluate both the number of parameters and the bit com-
+ReLU networks has been established with respect to the               plexity, the maximum number of bits required to represent
+number of loops and the modulus of continuity of con-                the network’s weights (Vardi et al., 2022; Kim et al., 2023).
+tinuous functions (Zhang et al., 2023). The modulus of
+                                                                     In our proofs, we introduce IDs for tokens, sequences, and
+continuity for g : Rd → R and δ ≥ 0 is defined as:
+                                                                     tokens within sequences as theoretical constructs to formal-
+     ωg (δ) := sup |g(x) − g(x′ )| : ∥x − x′ ∥2 ≤ δ .
+                    
+                                                                     ize contextual mappings.
+Our question is whether the results can be extended to               Definition 3.2. A token ID is a unique integer assigned to
+sequence-to-sequence functions and Transformers, which               each token. A sequence ID uniquely identifies each sentence.
+
+                                                                 3
+                                         On Expressive Power of Looped Transformers
+
+A contextual token ID uniquely identifies a specific token             3.3. Main Result
+within a specific sentence. We denote the set of contextual
+                                                                       The result establishes the approximation rate of Looped
+token IDs as K = 0, 1, . . . , K − 1, with corresponding
+                                                                       Transformers in terms of the number of loops and the three
+embeddings yk ∈ Rd for each k ∈ K.
+                                                                       types of moduli of continuity of the target function.
+This notion is defined in Kim et al. (2023), to which we               Theorem 3.6. Given a function f ∈ FPE ([0, 1]d×N ), r >
+refer for further details, for constructive proofs of contextual       N , there exists a Looped Transformer, composed of TF :
+mappings. The actual construction of contextual token IDs              R(17d+9)×N → R(17d+9)×N with two heads, head size 1,
+may vary depending on the specific proof. In our case, we              and width size of q = 49d + 25, and two affine linear maps
+adopt a different construction from that of Kim et al. (2023).         L1 : Rd → R17d+9 and L2 : R17d+9 → Rd s.t.
+
+3.2. Definition of modulus of Continuity                                 L2 ◦ TF◦r ◦ L1 − f Lp
+                                                                                 1
+                                                                                          √              √            √
+As briefly mentioned in the preliminary discussion, we de-               ≤ (N d) p ωftok (δ d) + ωfcont (δ N d) + ωf (δ N d)
+fine the modulus of continuity in Eq. 2.3 as:                                                                         1/p 
+                                                                                   + O(N 2/p δ d/p ) + O (M δ)−1 dN           ,
+Definition 3.3 (Modulus of Sequence Continuity). Given
+                                                                                                     −1/((N +1)d+1)
+a sequence-to-sequence continuous function f : Rd×N →                       where δ = (r − N )/2                     ,
+Rd×N , the modulus of sequence continuity is defined by:
+                                                                       where M is the maximum absolute value of the model pa-
+  ωf (δ) := sup ∥f (X) − f (X ′ )∥p : ∥X − X ′ ∥2 ≤ δ .
+               
+                                                                       rameters, and the bit complexity is O(δ −(N +1)d ).
+We omit the subscript p for simplicity. This quantifies how            Theorem 3.6 shows that increasing the number of loops r
+the output sequence shifts relative to differences in input,           reduces the approximation error. Under infinite-precision
+hence referred to as sequence continuity.                              weights, this leads to a universal approximation theorem.
+We found that this alone is insufficient to determine the              Corollary 3.7 (Universality). The hypothesis space of
+approximation rate of Looped Transformers, in contrast to              Looped Transformers, defined by
+the case of ReLU networks (Zhang et al., 2023). Informally,
+                                                                         H := L2 ◦ TF◦r ◦ L1 : [0, 1]d×N → [0, 1]d×N |
+                                                                             
+this issue arises because Transformers compute contextual
+mappings. We notably identified two additional types of                        m, q ≤ Cd, h = 2, s = 1, r ∈ N, W ∈ Rnw ,
+modulus of continuity, defined as follows.
+                                                                       where C is a positive constant, W denotes the flattened
+Definition 3.4 (Modulus of Contextual Continuity). Given
+                                                                       set of all weights in the network, and nw represents the
+a sequence-to-sequence continuous function f : Rd×N →
+                                                                       total number of these weights, is dense in FPE ([0, 1]d×N )
+Rd×N , the modulus of contextual continuity is defined by:
+                                                                       w.r.t.the Lp norm.
+     ωfcont (δ) := sup ∥f (X):,n − f (X ′ ):,n ∥p
+                        
+                 n,X,X ′                                               This approximation analysis highlights the characteristics
+                                ′            ′                         of Looped Transformers, including both their capabilities
+                    : ∥X − X ∥2 ≤ δ, X:,n = X:,n         .
+                                                                       and limitations, as summarized below:
+Definition 3.5 (Modulus of Token Continuity). Given a
+sequence-to-sequence continuous function f : Rd×N →
+                                                                       • While the number of parameters remains fixed at O(d), in-
+Rd×N , the modulus of token continuity is defined by:
+                                                                         dependent of the desired approximation accuracy and the
+     ωftok (δ) := sup ∥f (X):,n − f (X ′ ):,n ∥p :
+                       
+                                                                         sequence length, the error can be reduced by increasing
+                  n,X,X ′
+                                                                         the number of loops.
+               ′                   ′
+      ∥X:,n − X:,n ∥2 ≤ δ, X:,q = X:,q (∀q ̸= n) .
+                                                                       • Looped Transformers, even with weight-tied self-attention
+The modulus of contextual continuity quantifies the variation            using a hard-max function, can compute contextual map-
+in the contextual token embeddings induced by perturba-                  pings and become universal approximators.
+tions of context. For example, consider the sentences: (1)
+                                                                       • The approximation rate depends on three types of conti-
+“I write papers” and (2) “You write books”. It measures the
+                                                                         nuity, with contextual and token dependencies unique to
+difference in the contextual token embedding of the same
+                                                                         Looped Transformers; these dependencies are not present
+word ‘write’ within different contexts.
+                                                                         in standard Transformers or looped ReLU networks.
+On the other hand, the modulus of token continuity quantifies
+the variation in the output embedding caused by perturba-              Our contribution lies in establishing the approximation rate
+tions to the token itself within the same context such as (1)          with respect to the number of loops, based on novel moduli
+“I write papers” and (2) “I draft papers”.                             of continuity that are unique to Looped Transformers.
+
+                                                                   4
+                                                          On Expressive Power of Looped Transformers
+
+        Token ID from Step 1                     Sequence ID from Step 2                      Kim et al., 2023) cannot be directly applied to Looped Trans-
+ 𝛽"                  𝑧 = 11              ℬ!,"                       Beethoven                 formers due to the following distinctions:
+                      paper                                         writes music.
+
+                                                                                              • Yun et al. (2020) employed both sparse and uniform at-
+                                                                                                tention mechanisms, whereas Looped Transformers are
+      𝑧=1            𝑧=9                        I draft                                         limited to a single fixed attention layer.
+      write          music                      papers.
+
+      𝑧=0                                       I write                                       • Kim et al. (2023) used N layers to store N parameters
+      draft                                     papers.
+                                                                                                required for representing the target function, whereas
+      𝑧: token ID                   𝛽!                                    ℬ!,!
+                                                                                                Looped Transformers have a fixed parameter size.
+
+                                                                                              Notably, we found that Looped Transformers with N -loops
+              I write papers.       Beethoven             𝒦: Contextual token ID
+                                    writes music.
+                                                                                              can compute contextual mapping. Let z ∈ {0, 1, . . . , δ −d −
+                                                                                              1}N represent a sequence consist of N ordered and distinct
+Figure 1. The networks construct contextual token IDs by combin-                              token IDs, satisfying z1 > z2 > · · · > zN . The network
+ing token IDs with sequence IDs.                                                              then maps z to a sequence ID through an inner product with
+                                                                                              u = (δ −d(N −1) , . . . , δ −d , 1), which satisfies
+Furthermore, the additional dependency can amplify the ap-                                                  |u⊤ z − u⊤ z ′ | > 1,     if z ̸= z ′ .       (3)
+proximation error, revealing a limitation inherent to Looped
+Transformers. A detailed discussion of this issue, along                                      This guarantees that the network assigns distinct sequence
+with improvement methods, is provided in Section 4.                                           IDs for different z. Combined with token IDs, the network
+                                                                                              computes contextual mapping. The key idea is that the
+3.4. Proof Sketch                                                                             network requires only δ −d to represent u, allowing it to be
+                                                                                              implemented with Looped Transformers.
+This section presents a proof sketch, emphasizing distinc-
+tions from prior studies and challenges unique to the looped                                  Step 3. Function Value Mapping. The network maps
+architecture. The formal proof is provided in Appendix A.                                     the contextual token IDs into the target embeddings in a
+The basic strategy involves approximating the continu-                                        token-wise manner, using K − 1 loops to sequentially map
+ous target function f with a piecewise constant function                                      k = 0, 1, . . . , K − 1 to y˜k ∈ Rd , which approximates yk ,
+f¯, which is approximated by the network, denoted by f˜.                                      in each iteration. In our constructive proofs, we design both
+For δ −1 ∈ N, δ −1 ≥ 2, the input space [0, 1]d×N is                                          the set of contextual token IDs and their ordering.
+divided into discretized cubes with width δ, denoted by                                       Weight-tied feed-forward networks cannot map accurately,
+{QB }B∈{0,1,...,δ−1 −1}d×N . Each cube is assigned a rep-                                     and the error can only be bounded by the maximum differ-
+resentative point X̂B ∈ QB , and the piecewise constant                                       ence between adjacent contextual token embeddings, i.e.
+function f¯ is then defined as:
+                                                                                                         |(ỹk − yk )i | ≤ max
+                                                                                                                            ′
+                                                                                                                               |(yk′ − yk′ −1 )i |        (4)
+       f¯(X) = f (X̂B ) where B satisfies X ∈ QB .                                  (1)                                    k ∈K
+
+                                                                                              holds for k ∈ K and i = 1, . . . , d.
+The approximation with networks consists of three steps.
+First, the network assigns a token ID to each token. Second,                                  Generally, the following inequality holds, for x ∈ Rm ,
+it assigns a sequence ID. The combination of the token ID                                                                             1
+and sequence ID constitutes the contextual token IDs as                                                    max |xi | ≤ ∥x∥p ≤ m p max |xi |.              (5)
+                                                                                                             i                            i
+in Fig. 1. Finally, these are mapped to embeddings that
+represent the output of the target function at each token.                                    That is, by controlling the p-norm, ∥yk − yk−1 ∥p , the error
+                                                                                              in Eq. 4 can bounded. We require K to be designed such
+Step 1. Token-wise Quantization. The network uses the                                         that the differences between neighboring contextual token
+feed-forward network to assign each input token, denoted by                                   embeddings are bounded w.r.t.the p-norm.
+X:,n , to a token ID, denoted by z, in a token-wise manner.                                   To illustrate our idea, consider the following sentences:
+                                d                              −d
+          X:,n ∈ [0, 1] → z ∈ {0, 1, . . . , δ                      − 1}.           (2)
+                                                                                              (1) I write papers. ; I write papers. (different token ID
+                                                                                                  with same sequence ID)
+Step 2. Contextual Mapping. The network, given N to-
+ken IDs computes their sequence ID. We notice that the                                        (2) I write papers. ; You write books. (same token ID
+result of previous studies on Transformers (Yun et al., 2020;                                     with different sequence ID)
+
+                                                                                          5
+                                           On Expressive Power of Looped Transformers
+
+ 𝑦       ・ 𝑦"! (model)
+         ・ linear interpolation
+                                                   < 𝝎𝒄𝒐𝒏𝒕 (𝜹 𝑵𝒅)
+
+                            < 𝝎𝐭𝐨𝐤 (𝜹 𝒅)
+
+                                                                                                       < 𝝎𝒄𝒐𝒏𝒕 𝜹 𝑵𝒅 + 𝝎𝒕𝒐𝒌 (𝜹 𝒅)
+
+
+
+
+                   I draft I write      He writes papers.                Mozart writes     She talks                          He drinks   𝒦
+                   papers. papers.                                       music.            at you.                            coffee.
+
+Figure 2. Approximation error and modulus of continuity. The linear interpolation technique reduces the error by a factor of 1/δ −1 .
+
+
+We found that none of the moduli of continuity, defined in               where O(N 2/p δ d/p ) arises from the case where identical
+                                                                                                                                 
+Section 3.2, alone can bound the difference between ‘write                                                                   1/p
+                                                                         tokens appear in sequences, and O (M δ)−1 dN              re-
+and ‘papers’ in (1). In contrast, the error of ‘write’ in (2) can
+                                                                         sults from the restriction on the norm of weights.
+be bounded by the contextual continuity, ωfcont . Thus, we
+designed contextual token IDs such that, basically, identical            Considering the error within cubes in Eq. 1, we obtain
+or similar tokens with different sequence IDs are positioned                     Z                                  √
+adjacent to each other, as shown in Fig. 2. To reduce errors                        ∥f¯(X) − f (X)∥p dX ≤ ωf (δ N d).           (10)
+in corner cases, linear interpolation is applied; further details
+are provided in Appendix A. This allows us to obtain the                 Since, generally, the norm of sequences can be bounded by
+following error bound.                                                   the maximum norm of the token-wise vectors as
+                               tok
+                                      √        cont
+                                                       √                                                    1
+  max
+    ′
+       ∥y k ′ − yk ′ −1 ∥p ≤ ω
+                              f    (δ   d) + ωf     (δ   N d). (6)                   ∥f (X)∥p ≤ (N d) p max |f (X)i,n |,                  (11)
+  k ∈K                                                                                                          i,n
+
+Substituting x = yk − yk−1 into Eq. 5, with Eq. 4 and                    the error between f˜ and f˜ can be bounded by
+Eq. 6, the following result holds:                                        Z
+                                                                                                             1
+                                  √              √                           ∥f˜(X) − f¯(X)∥p dX ≤ (N d) p max     |ỹk′ − yk′ |. (12)
+        |(ỹk − yk )i | ≤ ωftok (δ d) + ωfcont (δ N d), (7)                                                     ′     k ∈K
+
+                                                                         Substituting x = ỹk − yk into Eq. 5, and using Eq. 7 and
+for i = 1, . . . , d and k ∈ K.                                          Eq. 12, we obtain:
+                                                                                  Z
+Concatenated into a Single Transformer Layer In the                                  ∥f˜(X) − f¯(X)∥p dX
+final construction, we show that the composition of the three                                                                  (13)
+                                                                                          1
+                                                                                                   √              √    
+sub-networks from Steps 1, 2, and 3 can be implemented                            ≤ (N d) p ωftok (δ d) + ωfcont (δ N d) .
+within a single Transformer block. While our proof strategy
+follows Zhang et al. (2023), their approach necessitates an
+additional layer. In contrast, we show that a single Trans-              We then express δ in terms of the number of loops r to
+former block suffices, as detailed in Appendix A.                        determine the approximation rate. We use δ −1 − 1 loops for
+                                                                         Step 1, N loops for Step 2, and 2δ −(N +1)d − 1 loops for
+                                                                         Step 3, with 1 loop required to connect each step i.e.
+Deriving Approximation Rate Lastly, we analyze the
+approximation error of our construction and establish the                                 r = δ −1 + 2δ −(N +1)d + N.                     (14)
+approximation rate in terms of the number of loops.
+                                                                         Now, δ can be bounded in terms of the number of loops as:
+With the triangle inequality, we obtain the following:
+               Z                                                               δ −1 + 2δ −(N +1)d = r − N                                 (15)
+                                                                                     −1     −(N +1)d                     −1
+∥f˜ − f ∥Lp ≤ ∥f˜(X) − f (X)∥p dX                      (8)                      ⇒δ    · 2δ        ≥ r − N (δ ≥ 2)              (16)
+    Z                            Z                                                     r − N −1/((N +1)d+1)
+ ≤ ∥f˜(X) − f¯(X)∥p dX + ∥f¯(X) − f (X)∥p dX                                   ⇔δ≤                            .                (17)
+                                                                                           2
+                                                                         By combining Eq. 10 and Eq 13 with Eq. 9, and substituting
+                                           1/p 
+      + O(N 2/p δ d/p ) + O (M δ)−1 dN             ,   (9)
+                                                                         Eq. 17, we obtain Theorem 3.6.
+
+                                                                     6
+                                             On Expressive Power of Looped Transformers
+
+4. From Theory to Practice: Introducing                              4.2. Timestep-Modulated Looped Transformer
+   Timestep Encoding                                                 We employ timestep encodings to condition scaling parame-
+The theoretical result in Section 3 highlights a limitation of       ters on the loop index (timestep). This method is inspired
+the looped architecture. We show that a variant of architec-         by adaptive instance normalization (Peebles & Xie, 2023).
+ture can overcome this limitation.                                   To condition on timesteps, frequency embeddings are pro-
+                                                                     cessed through a two-layer MLP with hidden size matching
+4.1. Motivation                                                      the Transformer block and SiLU activation. Let TE(t) ∈
+Limitation Specific to Looped Transformers The ap-                   Rd denote timestep embeddings, defined as:
+proximation rate in Theorem 3.6 includes two additional                    TE(t) = W3 · SiLU(W4 · PE(t) + b4 ) + b3 ,
+moduli of continuity, which can lead to increased errors,
+reflecting a limitation inherent to Looped Transformers.             where W3 , W4 ∈ Rd×d , b3 , b4 ∈ Rd , and PE(t) ∈ Rd de-
+                                                                     notes the timestep encoding function that maps the timestep
+We can identify the cause of additional dependency in the
+                                                                     into a d-dimensional embedding, s.t.
+error in Eq. 4, caused by weight-tied feed-forward networks.
+This can be formalized as follows:                                                  PE(t)2i = sin(t/100002i/d ),
+Lemma 4.1. Given yk ∈ Rd for k = 0, 1, . . . , K − 1 with                         PE(t)2i+1 = cos(t/100002i/d ).
+           |(yk − yk−1 )i | ≤ εi      for i = 1, . . . , d,
+                                                                     We use the root mean square layer normalization (RM-
+there exists a feed-forward layer FF : R12d → R12d with              SNorm) (Zhang & Sennrich, 2019), which is widely used in
+a width size of 18d, and two affine linear maps L1 : R →             several recent LLMs (et al., 2023; Team, 2024), defined as:
+R12d and L2 : R12d → Rd s.t.                                                                                    v
+                                                                                                                u d
+                                                                                      x                         u1 X
+    | L2 ◦ (id + FF)◦(K−1) ◦ L1 (k) − yk i | ≤ εi , (18)
+                                           
+                                                                        x̄ = α ⊙          , where RMS(x) = t             x2 ,
+                                                                                  RMS(x)                          d i=1 i
+for i = 1, . . . , d and k = 0, 1, . . . , K − 1.
+                                                                     where α ∈ Rd is a gain parameter for rescaling. We define
+This shows that large variations in the target function may
+                                                                     time-dependent RMSNorm, denoted by RMSN, as:
+lead to approximation errors, raising the question of whether
+inequality in Eq. 18 can be replaced with equality.                                                         x
+                                                                                 RMSN(x, t) = α(t) ⊙
+                                                                                                          RMS(x)
+Improving Approximation Rate of Looped Transformers
+To eliminate this dependency, we introduce time-dependent            where α(t) ∈ Rd is a time-dependent parameter generated
+parameters. Specifically, we modify the feed-forward layers          by a network. With scaling parameters, the time-dependent
+by adding a scaling vector for each loop step as follows:            Transformer block is defined as follows:
+
+      FF(X) → η(t) ⊙ FF(X) for the t-th loops,                                 X ′ = X + γ1 (t) ⊙ Attn(RMSN1 (X, t)),
+                                                                        TF(X, t) = X ′ + γ2 (t) ⊙ FF(RMSN2 (X ′ , t)),
+where ⊙ is an element-wise product,t ∈ N is the loop index,
+and η(t) ∈ Rd is the scaling parameter for each loop. This           where γ1 (t), γ2 (t) ∈ Rd are time-dependent parameters
+method is analogous to Hypernetworks (Ha et al., 2016).              applied token-wise, as well as RMSNorm.
+With the definition
+                                                                     The time-dependent vector parameters are generated as:
+(id+η ⊙FF)r := (id+η(r)⊙FF)◦· · ·◦(id+η(1)⊙FF),
+                                                                      α1 (t), α2 (t), γ1 (t), γ2 (t) = W5 · SiLU(TE(t)) + b5 ,
+we show that this model can memorize labels exactly.
+Theorem 4.2. Given yk ∈ Rd for k = 0, 1, . . . , K − 1,              where W5 ∈ R4d×d and b5 ∈ Rd .
+there exists a feed-forward layer FF : R4d → R4d with a
+width size of 6d, η(t) ∈ R4d for t = 1, . . . , K − 1, and two       5. Experiments
+affine linear maps L1 : R → R4d and L2 : R4d → Rd s.t.
+                                                                     This section presents experimental results supporting our
+    | L2 ◦ (id + η ⊙ FF)◦(K−1) ◦ L1 (k) − yk i | = 0,
+                                                   
+                                                                     theoretical findings. We used Looped Transformers with
+for i = 1, . . . , d and k = 0, 1, . . . , K − 1.                    varying numbers of loops, both with and without timestep
+                                                                     encoding, and compared to standard Transformers. We
+The proof is provided in Appendix B. For implementation,             assess approximation capabilities based on test evaluation,
+adding parameters per loop increases the total parameter             as we observe a strong correlation between train and test
+count proportionally. Thus, we introduce timestep encoding.          performance. The details are provided in Appendix C.
+
+                                                                 7
+                                           On Expressive Power of Looped Transformers
+
+
+                 Table 2. Test accuracy for reasoning tasks. Performance improves as the number of loops increases..
+
+    Task                TF                        Looped TF                                  w/ Timestep Encoding
+                       L=6          r=4         r=8     r=16              r=32          r=4       r=8     r=16               r=32
+    Sudoku              0.0         0.0         0.0     65.6              87.9          0.0       0.0     62.0               90.2
+    Countdown          53.8         28.3       52.7     81.0              88.1          33.2     54.4     80.2               90.5
+                       L=12         r=5        r=10     r=50             r=100          r=5      r=10     r=50              r=100
+    LCS (60)           70.0         66.0       81.8     98.6              96.9          68.5     80.5     99.3               97.1
+    LCS (100)          39.8         39.6       45.1     93.5              98.2          36.7     45.6     98.1               98.6
+    ED (40)            54.2         41.4       57.9     85.4              90.4          44.8     63.5     94.5               96.1
+    ED (60)            41.4         23.8       32.6     47.3              47.7          26.6     38.9     57.3               88.3
+
+
+5.1. Problem Setting                                                   5.2. Results
+We evaluate the model on two types of tasks. The first                 The results in Table 2 demonstrate that increasing the num-
+consists of reasoning problems known to be challenging for             ber of loops improves performance on reasoning tasks, with
+standard Transformers. These are used to examine whether               higher loop counts significantly outperforming standard
+increasing the number of loops and incorporating timestep              Transformers. Furthermore, incorporating timestep encod-
+encodings can enhance performance. The second includes                 ings leads to additional gains; in particular, for the edit
+core Transformer benchmarks, such as in-context learning               distance task with input size n = 60, the model with loop
+and language modeling.                                                 counts r = 100 achieves significantly better performance
+                                                                       when timestep encodings are incorporated.
+5.1.1. R EASONING TASKS
+Dynamic Programming is a method for solving complex                             Table 3. MSE (↓) on the in-context learning task.
+problems by breaking them down into simpler sub-problems.
+We use edit distance (ED) and longest common subsequence                          TF L=12      Looped r=12        w/ Timestep r=12
+(LCS) tasks with varying input lengths. Each task has 106                Test      8.6e-03       1.4e-02               1.7e-03
+train samples and 103 test samples.
+Sudoku is a constrained satisfaction problem that involves                   Table 4. Perplexity (↓) on the WikiText-103 dataset.
+filling a 9×9 grid with digits from 1 to 9, such that each digit
+appears exactly once in every row, column, and predefined                         TF L=12       Looped r=24        w/ Timestep r=24
+3 × 3 sub-grid. The grid is flattened into a sequence rep-              Train       15.9           17.1                  15.9
+resentation. Unlike (Yang et al., 2023), we use the dataset             Test        20.5           20.6                  19.6
+from (Radcliffe, 2020), sampling 3M instances for training
+and 100K for testing.                                                  As evidenced by the results in Table 3 and Table 4, the use
+Countdown is a game in which a given set of input numbers              of timestep encodings leads to performance gains in both
+must be combined using basic arithmetic operations to reach            in-context learning and language modeling.
+a target number (Yao et al., 2023; Gandhi et al., 2024). We
+consider cases with 4 input numbers and target numbers                 6. Conclusion
+ranging from 10 to 100, where 10% of the target numbers
+are reserved for evaluation. We generate 5M samples for                We establish the approximation rate of Looped Transform-
+training and 1K samples for testing.                                   ers with respect to the number of loops and the moduli of
+                                                                       continuity of the target function. Our analysis reveals a
+5.1.2. I N -C ONTEXT AND L ANGUAGE M ODELING                           limitation of Looped Transformers, which is addressed by
+                                                                       timestep encodings. To the best of our knowledge, this study
+The in-context learning problem is to learn the function               is the first to investigate the function approximation capa-
+class from a given sequence, which was investigated with               bilities of Looped Transformers. Extending the analysis to
+Looped Transformers (Yang et al., 2024) without timestep               multiple layers, varying input lengths, and characterizing op-
+encodings. We use decision tree functions. For the language            timal memorization capacity presents promising avenues for
+modeling task, we use the WikiText-103 (Merity et al., 2017)           future research. Beyond expressivity, investigating estima-
+dataset, containing over 100 million tokens from Wikipedia             tion performance and enhancing training stability constitute
+articles. Details are in Appendix C.2 and Appendix C.3.                important challenges moving forward.
+
+                                                                   8
+                                       On Expressive Power of Looped Transformers
+
+Acknowledgements                                                   et al., H. T. Llama: Open and efficient foundation lan-
+                                                                      guage models, 2023. URL https://arxiv.org/
+This work was supported by JSPS KAKENHI Grant Num-                    abs/2302.13971.
+ber JP24H00709.
+                                                                   Fan, Y., Du, Y., Ramchandran, K., and Lee, K. Looped
+Impact Statement                                                     transformers for length generalization, 2024a. URL
+                                                                     https://arxiv.org/abs/2409.15647.
+This paper presents work whose goal is to advance the field
+of Machine Learning. There are many potential societal             Fan, Y., Du, Y., Ramchandran, K., and Lee, K. Looped
+consequences of our work, none which we feel must be                 transformers for length generalization, 2024b. URL
+specifically highlighted here.                                       https://arxiv.org/abs/2409.15647.
+
+                                                                   Feng, G., Zhang, B., Gu, Y., Ye, H., He, D., and Wang,
+References                                                           L. Towards revealing the mystery behind chain of
+Bae, S., Fisch, A., Harutyunyan, H., Ji, Z., Kim, S., and            thought: A theoretical perspective. In Thirty-seventh
+  Schuster, T. Relaxed recursive transformers: Effective pa-         Conference on Neural Information Processing Systems,
+  rameter sharing with layer-wise loRA. In The Thirteenth            2023. URL https://openreview.net/forum?
+  International Conference on Learning Representations,              id=qHrADgAdYu.
+  2025. URL https://openreview.net/forum?
+  id=WwpYSOkkCt.                                                   Gandhi, K., Lee, D. H. J., Grand, G., Liu, M., Cheng,
+                                                                    W., Sharma, A., and Goodman, N. Stream of search
+Bai, S., Kolter, J. Z., and Koltun, V. Deep equilibrium mod-         (sos): Learning to search in language. In First Con-
+  els. Advances in neural information processing systems,            ference on Language Modeling, 2024. URL https:
+  32, 2019.                                                         //openreview.net/forum?id=2cop2jmQVL.
+
+Barron, A. R. Universal approximation bounds for super-            Garg, S., Tsipras, D., Liang, P., and Valiant, G. What
+  positions of a sigmoidal function. IEEE Transactions on            can transformers learn in-context? a case study of sim-
+  Information theory, 39(3):930–945, 1993.                           ple function classes. In Oh, A. H., Agarwal, A., Bel-
+                                                                     grave, D., and Cho, K. (eds.), Advances in Neural In-
+Bartlett, P., Maiorov, V., and Meir, R. Almost linear vc             formation Processing Systems, 2022. URL https:
+  dimension bounds for piecewise polynomial networks.               //openreview.net/forum?id=flNZJ2eOet.
+  Advances in neural information processing systems, 11,
+  1998.                                                            Giannou, A., Rajput, S., Sohn, J.-Y., Lee, K., Lee,
+                                                                     J. D., and Papailiopoulos, D. Looped transformers
+Csordás, R., Irie, K., Schmidhuber, J., Potts, C., and Man-         as programmable computers. In Proceedings of the
+  ning, C. D. MoEUT: Mixture-of-experts universal trans-             40th International Conference on Machine Learning,
+  formers. In The Thirty-eighth Annual Conference on Neu-            2023. URL https://proceedings.mlr.press/
+  ral Information Processing Systems, 2024. URL https:               v202/giannou23a.html.
+  //openreview.net/forum?id=ZxVrkm7Bjl.
+                                                                   Giannou, A., Yang, L., Wang, T., Papailiopoulos, D.,
+Cybenko, G. Approximation by superpositions of a sig-                and Lee, J. D. How well can transformers emu-
+  moidal function. Mathematics of control, signals and               late in-context newton’s method?   arXiv preprint
+  systems, 2(4):303–314, 1989.                                       arXiv:2403.03183, 2024. URL https://arxiv.
+                                                                     org/abs/2403.03183.
+Dehghani, M., Gouws, S., Vinyals, O., Uszkoreit, J.,
+  and Kaiser, L.     Universal transformers.  In In-               Ha, D., Dai, A., and Le, Q. V. Hypernetworks. arXiv
+  ternational Conference on Learning Representations,                preprint arXiv:1609.09106, 2016.
+  2019. URL https://openreview.net/forum?
+  id=HyzdRiR9Y7.                                                   Hornik, K., Stinchcombe, M., and White, H. Multilayer
+                                                                     feedforward networks are universal approximators. Neu-
+Deletang, G., Ruoss, A., Grau-Moya, J., Genewein, T., Wen-           ral networks, 2(5):359–366, 1989.
+  liang, L. K., Catt, E., Cundy, C., Hutter, M., Legg, S.,
+  Veness, J., and Ortega, P. A. Neural networks and the            Jiang, H. and Li, Q. Approximation rate of the transformer
+  chomsky hierarchy. In The Eleventh International Confer-            architecture for sequence modeling. arXiv preprint
+  ence on Learning Representations, 2023. URL https:                  arXiv:2305.18475, 2024. URL https://arxiv.
+  //openreview.net/forum?id=WbxHAzkeQcn.                              org/abs/2305.18475.
+
+                                                               9
+                                       On Expressive Power of Looped Transformers
+
+Kajitsuka, T. and Sato, I. Are transformers with one layer          Saunshi, N., Dikkala, N., Li, Z., Kumar, S., and Reddi, S. J.
+  self-attention using low-rank weight matrices universal             Reasoning with latent thoughts: On the power of looped
+  approximators? In The Twelfth International Conference              transformers. In The Thirteenth International Conference
+  on Learning Representations, 2024. URL https://                     on Learning Representations, 2025. URL https://
+  openreview.net/forum?id=nJnky5K944.                                 openreview.net/forum?id=din0lGfZFd.
+
+Kambhampati, S., Valmeekam, K., Guan, L., Verma, M.,                Takakura, S. and Suzuki, T. Approximation and estimation
+  Stechly, K., Bhambri, S., Saldyt, L. P., and Murthy, A. B.          ability of transformers for sequence-to-sequence func-
+  Position: LLMs can’t plan, but can help planning in                 tions with infinite dimensional input. In Proceedings of
+  LLM-modulo frameworks. In Forty-first International                 the 40th International Conference on Machine Learning,
+  Conference on Machine Learning, 2024. URL https:                    2023. URL https://proceedings.mlr.press/
+ //openreview.net/forum?id=Th8JPEmH4z.                                v202/takakura23a.html.
+
+Kim, J., Kim, M., and Mozafari, B. Provable memo-                   Takase, S. and Kiyono, S. Lessons on parameter shar-
+  rization capacity of transformers. In The Eleventh In-              ing across layers in transformers. arXiv preprint
+  ternational Conference on Learning Representations,                 arXiv:2104.06022, 2021.
+  2023. URL https://openreview.net/forum?
+                                                                    Team, G. Gemma 2: Improving open language models at
+  id=8JCg5xJCTPR.
+                                                                      a practical size, 2024. URL https://arxiv.org/
+Lan, Z., Chen, M., Goodman, S., Gimpel, K., Sharma,                   abs/2408.00118.
+  P., and Soricut, R. Albert: A lite bert for self-                 Vardi, G., Yehudai, G., and Shamir, O. On the optimal
+  supervised learning of language representations. In                 memorization power of reLU neural networks. In In-
+  International Conference on Learning Representations,               ternational Conference on Learning Representations,
+  2020. URL https://openreview.net/forum?                             2022. URL https://openreview.net/forum?
+  id=H1eA7AEtvS.                                                      id=MkTPtnjeYTV.
+Loshchilov, I. and Hutter, F. Fixing weight decay regular-          Vaswani, A., Shazeer, N. M., Parmar, N., Uszkoreit, J.,
+  ization in adam, 2018. URL https://openreview.                      Jones, L., Gomez, A. N., Kaiser, L., and Polosukhin, I.
+  net/forum?id=rk6qdGgCZ.                                             Attention is all you need. In Neural Information Process-
+                                                                      ing Systems, 2017.
+Merity, S., Xiong, C., Bradbury, J., and Socher, R. Pointer
+ sentinel mixture models. In International Conference               Wang, M. and E, W. Understanding the expressive power
+ on Learning Representations, 2017. URL https://                     and mechanisms of transformer for sequence modeling.
+ openreview.net/forum?id=Byj72udxe.                                  In The Thirty-eighth Annual Conference on Neural In-
+                                                                     formation Processing Systems, 2024. URL https:
+Merrill, W. and Sabharwal, A. The parallelism tradeoff:              //openreview.net/forum?id=0o7Rd5jngV.
+ Limitations of log-precision transformers. Transactions
+ of the Association for Computational Linguistics, 11:531–          Wei, J., Wang, X., Schuurmans, D., Bosma, M., brian ichter,
+ 545, 2023.                                                          Xia, F., Chi, E. H., Le, Q. V., and Zhou, D. Chain of
+                                                                     thought prompting elicits reasoning in large language
+Peebles, W. and Xie, S. Scalable diffusion models with               models. In Oh, A. H., Agarwal, A., Belgrave, D., and Cho,
+  transformers. In Proceedings of the IEEE/CVF Interna-              K. (eds.), Advances in Neural Information Processing
+  tional Conference on Computer Vision, pp. 4195–4205,               Systems, 2022. URL https://openreview.net/
+  2023.                                                              forum?id=_VjQlMeSB_J.
+
+Pope, R., Douglas, S., Chowdhery, A., Devlin, J., Bradbury,         Yang, L., Lee, K., Nowak, R. D., and Papailiopoulos,
+  J., Levskaya, A., Heek, J., Xiao, K., Agrawal, S., and              D. Looped transformers are better at learning learn-
+  Dean, J. Efficiently scaling transformer inference, 2022.           ing algorithms. In The Twelfth International Confer-
+  URL https://arxiv.org/abs/2211.05102.                               ence on Learning Representations, 2024. URL https:
+                                                                      //openreview.net/forum?id=HHbRxoDTxE.
+Radcliffe, D. G. 3 million sudoku puzzles with ratings,
+  2020.                                                             Yang, Z., Ishay, A., and Lee, J. Learning to solve constraint
+                                                                      satisfaction problems with recurrent transformer. In The
+Radford, A., Wu, J., Child, R., Luan, D., Amodei, D.,                 Eleventh International Conference on Learning Represen-
+  Sutskever, I., et al. Language models are unsupervised              tations, 2023. URL https://openreview.net/
+  multitask learners. OpenAI blog, 2019.                              forum?id=udNhDCr2KQe.
+
+                                                               10
+                                        On Expressive Power of Looped Transformers
+
+Yao, S., Yu, D., Zhao, J., Shafran, I., Griffiths, T. L., Cao,
+  Y., and Narasimhan, K. R. Tree of thoughts: Deliberate
+  problem solving with large language models. In Thirty-
+  seventh Conference on Neural Information Processing
+  Systems, 2023. URL https://openreview.net/
+  forum?id=5Xc1ecxO1h.
+Yarotsky, D. Optimal approximation of continuous func-
+  tions by very deep relu networks. In Conference on learn-
+  ing theory, pp. 639–649. PMLR, 2018.
+Yun, C., Bhojanapalli, S., Rawat, A. S., Reddi, S., and
+  Kumar, S. Are transformers universal approximators of
+  sequence-to-sequence functions? In International Confer-
+  ence on Learning Representations, 2020. URL https:
+  //openreview.net/forum?id=ByxRM0Ntvr.
+Zhang, B. and Sennrich, R. Root mean square layer nor-
+  malization. Advances in Neural Information Processing
+  Systems, 32, 2019.
+
+Zhang, S., Lu, J., and Zhao, H. On enhancing expressive
+  power via compositions of single fixed-size relu network.
+  In International Conference on Machine Learning, pp.
+  41452–41487. PMLR, 2023.
+
+
+
+
+                                                                 11
+                                          On Expressive Power of Looped Transformers
+
+A. Proofs for Theorem 3.6
+The main theorem incorporates a restriction on the norm of weights, leading to errors when approximating discontinuous
+functions, such as step functions with ReLU or hardmax functions with softmax. We first establish the approximation rate
+assuming that weights can take arbitrary precision real values, as outlined below. Then, we account for the bit complexity of
+bounded weights to complete the proof of the main Theorem 3.6.
+Theorem A.1. Given a function f ∈ FPE ([0, 1]d×N ), r > N , there exists a Looped Transformer, composed of TF :
+R(17d+9)×N → R(17d+9)×N with two heads, head size 1, a width size of q = 49d + 25, and two affine linear maps
+L1 : Rd → R17d+9 and L2 : R17d+9 → Rd s.t.
+                                          1
+                                                 √              √            √
+          L2 ◦ TF◦r ◦ L1 − f Lp ≤ (N d) p ωftok (δ d) + ωfcont (δ N d) + ωf (δ N d) + O(N 2/p δ d/p ),     (19)
+
+                         −1/((N +1)d+1)
+where δ = (r − N )/2                       .
+
+A.1. Proof of Theorem A.1
+Proof. Since any continuous function can be approximated by a piecewise constant function with arbitrarily small errors, we
+approximate f ∈ FPE ([0, 1]d×N ) with piece-wise constant function f¯ : [0, 1]d×N → Rd×N . We choose δ −1 ∈ N, δ −1 ≥ 2,
+determining how finely the input is divided: we divide the input space [0, 1]d×N into δ-discretized cubes, denoted by {QB }
+for B ∈ {0, 1, . . . , δ −1 − 1}d×N defined by
+                          n                                                                                 o
+              QB := X ∈ [0, 1]d×N : Xi,n ∈ Bi,n δ, (Bi,n + 1)δ , i = 1, 2, . . . , d, n = 1, 2, . . . , N .
+                                                                    
+                                                                                                                       (20)
+
+
+Each cube QB is associated with a representative point X̂B , defined as the vertex of QB with the minimal ℓ1 norm. Then,
+we define the piecewise constant function f¯ for X ∈ [0, 1]d×N as
+
+                                                        f¯(X) := f (X̂B ).                                                     (21)
+
+Since we can bound the error within each cube, we have:
+                                                                                √
+                                               max   {∥f¯(X) − f (X)∥p } ≤ ωf (δ N d).                                         (22)
+                                        X∈[0,1]d×N
+
+
+
+Our construction consists of three steps to approximate f¯, as outlined below.
+
+1. The network, with δ −1 − 1 loops, maps the input space [0, 1]d token-wise to the coordinates β ∈ {0, 1, . . . , δ −1 −
+   1}d of discretized cubes, and then bijectively maps these coordinates to integers, representing token IDs in the set
+   {0, 1, . . . , δ −d − 1}, using a δ −1 -base system; for example, if d = 2 and δ −1 = 3, then coordinates (β1 , β2 ) = (2, 1) are
+   mapped to the integer 2 × 31 + 1 × 30 = 7.
+
+2. The network, with N loops, computes a contextual mapping from the set of N distinct token IDs into the set of contextual
+   token ID. Contextual token IDs refer to token IDs assigned to each token within the context of a sequence ID.
+
+3. The network, with 2δ −(N +1)d − 1 loops, approximately maps contextual token IDs into the output embeddings of each
+   token in a token-wise manner. To achieve a small approximation error, the network has to be designed so that neighboring
+   IDs correspond to similar output token embeddings. Furthermore, dummy indices are used to reduce the error.
+
+The details for each step are provided below.
+
+Step 1. Token-wise Quantization. The input space for each token x ∈ [0, 1]d are divided into δ-discretized cubes denoted
+by {Qβ } for β ∈ {0, 1, . . . , δ −1 − 1}d , defined as
+                                n                                                                         o
+                           Qβ := x ∈ [0, 1]d : xi ∈ βi δ, (βi + 1)δ ,
+                                                                  
+                                                                               for all i = 1, 2, . . . , d .                   (23)
+
+                                                                12
+                                              On Expressive Power of Looped Transformers
+
+By Lemma A.5, there exists a feed-forward layer FF(1) : R5d → R5d of width size q = 7d, and two affine linear maps
+ (1)                 ′(1)
+L1 : Rd → R5d and L2 : R5d → Rd such that
+
+                                     ′(1)                        ◦(δ−1 −1)        (1)
+                                L2          ◦ id + FF(1)                      ◦ L1 (x) = β          s.t. x ∈ Qβ .            (24)
+
+In addition, we need to bijectively map the d-dimensional vector β to an integer token ID, denoted by z. We use a δ −1 -base
+system: we define the vector u(δ−1 ) ∈ Rd as
+
+                                              u(δ−1 ) := (δ −(d−1) , δ −(d−2) , . . . , δ −1 , 1)⊤ ,                         (25)
+
+and define z as
+                                                   z := u⊤
+                                                         (δ −1 ) β         ∈ {0, 1, . . . , δ −d − 1}.                       (26)
+                                                                   (1)
+To implement this, we define an affine linear map L2 : R5d → R via
+                                                             (1)                         ′(1)
+                                                           L2 (x) = u⊤
+                                                                     (δ −1 ) L2 (x).                                         (27)
+
+Thus, we have                                                                
+                               (1)           (1)      −1             (1)
+                              L2 ◦ (FF1 )◦(δ               −1)
+                                                                 ◦ L1 (x)          = u⊤
+                                                                                      (δ −1 ) β = z      s.t. x ∈ Qβ .       (28)
+                                                                               n
+
+We establish an upper bound on the maximum distance in input space between adjacent token IDs to derive the approximation
+error for the following steps. Define the input cubes corresponding to each token ID z as follows:
+                         n                                                                              o
+                  Qz := x ∈ [0, 1]d : xi ∈ βi δ, (βi + 1)δ for i = 1, 2, . . . , d s.t. z = u⊤
+                                                            
+                                                                                                   −1
+                                                                                                 (δ ) β  .           (29)
+
+Then we have                                         ( √
+                                                      δ d,   ′                           if βd ∈ {1, 2, . . . , δ −1 − 1},
+                               max        ∥x − x ∥2 ≤ √                                                                      (30)
+                                   ′
+                          z,x∈Qz ,x ∈Qz−1               d,                               if βd = 0.
+
+Informally, in this δ −1 -based representation, the least significant digit corresponds to the index of the d-th dimension,
+βd . As the token ID increments sequentially, the index in the d-th dimension increases as 0, 1, 2, . . . , δ −1 − 1, while the
+higher-order digits remain unchanged. Consequently,  √ consecutive token IDs correspond to tokens that are “similar” in the
+d-dimensional space, with a maximum distance of δ d. However, when a carry occurs, the higher-order digits may change
+significantly, leading to cases where tokens
+                                        √ that are not adjacent in input space become adjacent in their indices. In such
+cases, the distance is only bounded by d.
+
+Step 2. Contextual Mapping. The networks, with N -loops, map the list of N token IDs, denoted by z ∈ {0, 1, . . . , δ −d −
+1}N , into sequence IDs bijectively. Combined with token IDs, the network computes contextual mapping.
+We consider only the case where all N input tokens are distinct, disregarding other cases, as they can be treated as negligible
+when δ is small. The number of subsets in which at least one of the N tokens is duplicated is given by
+                                                                           N (N − 1) −(N −1)d
+                         (δ −d )N − δ −d · (δ −d − 1) · · · (δ −d − N + 1) <         δ         ,                             (31)
+                                                                                2
+when δ is sufficiently small. The volume of these subsets is bounded by
+
+                                                            Cδ −(N −1)d
+                                                                        = O(N 2 δ d ).                                       (32)
+                                                              δ −N d
+
+Thus, the error with respect to the Lp norm is bounded by O(N 2/p δ d/p ).
+Let Lδ denote the set of N distinct token IDs, i.e.
+
+                                     Lδ := {z ∈ {0, 1, . . . , δ −d − 1}N | zi ̸= zj for all i ̸= j}.                        (33)
+
+                                                                              13
+                                         On Expressive Power of Looped Transformers
+
+Due to permutation equivariance, we can assume without loss of generality that elements of z ∈ Lδ are ordered, i.e.,
+z1 > z2 > · · · > zN . Define u(δ−d ) := (δ −(N −1)d , . . . , δ −d , 1)⊤ , which satisfy
+
+                                |u⊤            ⊤        ′
+                                  (δ −d ) z − u(δ −d ) z | > 1,   for any z, z ′ ∈ Lδ with z ̸= z ′ .                   (34)
+
+This mapping, u⊤
+               (δ −d ) z, represents z in a δ
+                                              −d
+                                                 -base system. Then, we define sequence ID for z ∈ Lδ as:
+                                                                       N
+                                                                       X
+                                             s(z) := u⊤
+                                                      (δ −d ) z =          zn δ −(N −n)d .                              (35)
+                                                                    n=1
+
+By Lemma A.6, there exists a Transformer block TF′(2) : R5×N → R5×N with single head, head size s = 1, and width
+                                         ′(2)            ′(2)
+size q = 3, and two affine linear maps L1 : R → R5 and L2 : R5 → R such that
+                                        ′(2)      ◦N      ′(2)
+                                      L2 ◦ TF′(2)     ◦ L1 (z ⊤ ) = s(z) · 1⊤
+                                                                            N.                              (36)
+
+Furthermore, we have to add dummy indices to alleviate the approximation error caused by the looped architecture in Step
+3. Recall that B ∈ {0, 1, . . . , δ −1 − 1}d×N represents the coordinates of the inputs. Let ZB ∈ {0, 1, . . . , δ −1 − 1}d×N
+denote the ordered coordinates of B where the tokens are ordered by their token IDs, i.e., (u⊤                    ⊤
+                                                                                              (δ −1 ) ZB ) > (u(δ −1 ) ZB ) >
+                                                                                                                  1      2
+· · · > (u⊤                                   ⊤
+          (δ −1 ) ZB ) , in other words, z = u(δ −1 ) ZB . Recall that we consider only the case where all N input tokens are
+                   N
+distinct. By redefining the sequence ID of Eq. 35 for B instead of z, sequence IDs in δ −d -base can be rewritten in the
+δ −1 -base system as follows:
+                                          s(B) := u⊤         ⊤
+                                                   (δ −d ) (u(δ −1 ) ZB )                                               (37)
+                                                    d X
+                                                    X N                                 
+                                                =             (ZB )i,n δ − (N −n)d+(d−i) .                              (38)
+                                                    i=1 n=1
+
+Then, we define extended sequence IDs as:
+                                                 svalid (B) := 2s(B) − (ZB )d,N                                         (39)
+and the dummy sequence IDs as:
+                                                    sbdummy (B) := svalid (B) + b.                                      (40)
+for b ∈ {δ −1 , δ −1 + 1, . . . , 2δ −1 − 1}. Then, define each set as follows:
+                   Svalid := svalid (B) : B ∈ {0, 1, . . . , δ −1 − 1}d×N ,
+                             
+
+                Sdummy := sbdummy (B) : B ∈ {0, 1, . . . , δ −1 − 1}d×N , b ∈ {δ −1 , δ −1 + 1, . . . , 2δ −1 − 1} .
+                             
+
+Recalling that (ZB )d,N ∈ {0, . . . , δ −1 − 1}, we observe that
+
+                                           Svalid ∩ Sdummy = ∅,                                                         (41)
+                                                                                 −N d
+                                           Svalid ∪ Sdummy = {0, 1, . . . , 2δ          − 1}.                           (42)
+We define the input cubes for each valid sequence ID s ∈ Svalid as follows:
+                                        n                                      o
+                                 Qs := X ∈ [0, 1]d×N : X ∈ QB , s.t. s = s′ (B) .                                       (43)
+
+Analogous to Eq. 30, we have
+                                                           ( √
+                                                            δ Nd                 if Bd,N ∈ {1, 2, . . . , δ −1 − 1},
+                               max            ∥X − X ′ ∥2 ≤ √                                                           (44)
+                    s∈Svalid ,X∈Qs ,X ′ ∈Qs−1                 Nd                 if Bd,N = 0.
+
+To implement this, we slightly modified TF′(2) . By Corollary A.7, there exists a Transformer block TF(2) : R8×N → R8×N
+                                                                                       (2)                 (2)
+with two heads, head size s = 1, and width size q = 5, and two affine linear maps L1 : R2 → R8 and L2 : R8 → R s.t.
+                                                          ⊤ 
+                               (2)         ◦N       (2)     z
+                              L2 ◦ TF(2)         ◦ L1                 = (2s(z) − Zd,N ) · 1⊤ N.                     (45)
+                                                            Zd,:
+
+                                                                  14
+                                          On Expressive Power of Looped Transformers
+
+Step 3. Token-wise Function Value Mapping. In Steps 1 and 2, the network receives a token ID and extended sequence
+ID as input for each token, collectively forming a contextual token ID. With 2δ −(N +1)d − 1 loops, the network approximately
+maps contextual token IDs to the output token embeddings of the target function.
+                                                                                          (3)
+To construct contextual token IDs, we define a bijective affine linear mapping L0 : N2 → N as follows:
+                                                        (3)
+                                                      L0 (z, s) := 2zδ −N d + s,                                            (46)
+
+where z represents a token ID, defined in Eq. 26, and s represents an sequence ID. Recall that z ∈ {0, 1, . . . , δ −d − 1} and
+sequence IDs are less than 2δ −N d , so informally, it’s as if we are adding another digit, z, as the most significant digit in a
+δ −d -based system. Define the set of contextual token IDs as:
+                                                                                              
+                                            (3)
+                             Kvalid := L0 z, s) : z ∈ {0, 1, 2, . . . , δ −d − 1}, s ∈ Svalid .                              (47)
+
+and dummy contextual token ID as
+                                                                                                          
+                                               (3)
+                            Kdummy :=         L0     z, s) : z ∈ {0, 1, 2, . . . , δ −d − 1}, s ∈ Sdummy       .            (48)
+
+
+From Eq. 41 and Eq. 42, the following holds:
+
+                                              Kvalid ∩ Kdummy = ∅,                                                          (49)
+                                    K := Kvalid ∪ Kdummy = {0, 1, . . . , 2δ −(N +1)d − 1}.                                 (50)
+
+We now define the target output embedding for each ID. Let yk ∈ Rd denote the contextual token embedding corresponding
+to each contextual token ID, defined as follows:
+                    (
+                                          (3)
+                      f¯(X̂B ):,n s.t. L0 zn , s′ (B) = k
+                                                            
+                                                                                                       for k ∈ Kvalid ,
+             yk :=                                                               -                −1
+                                                                                                                       (51)
+                      lin interp ynear (k,Kvalid ) , ynear (k,Kvalid ) , k − near (k, Kvalid ), δ
+                                       -                  +                                            for k ∈ Kdummy ,
+
+where the nearest functions are defined as
+
+                            near+ (a, S) := arg min |a − b| ,            near- (a, S) := arg min |a − b| ,                  (52)
+                                                   b∈S,b>a                               b∈S,b<a
+
+and a function lin interp is defined by
+                                                                                t
+                                               lin interp(a, b, t, n) := a +      (b − a).                                  (53)
+                                                                                n
+The illustration of y is shown in Fig. 2.
+Thanks to our design of K, the error between neighboring contextual token embeddings can be bounded as follows. There
+are two types of error: the variation induced by contextual perturbation and the variation induced by token perturbation, or
+both. The examples of each pattern are shown in Fig. 2, such that
+
+ (1) I draft papers. ; I write papers. (perturbation of token)
+
+ (2) He writes papers. ; Mozart writes music. (perturbation of context)
+
+ (3) He drinks coffee. ; He drinks coffee. (perturbation of both token and context)
+
+Recall that there are two types of adjacency that generally have small errors, with a few instances causing large errors when
+‘carryover’ occurs, as stated in Eq. 30 and Eq. 44. The key point of our design of K is that when a large variation occurs,
+linear interpolation inevitably takes place to smooth out the steep changes between adjacent indices.
+
+                                                                    15
+                                               On Expressive Power of Looped Transformers
+                                                                                                   √
+Thus for token ID in Eq. 30, if a small variation of token ID, with same context, in input space, δ d, occurs, the error
+ek = ∥yk − yk−1 ∥p in the output contextual token embedding can be bounded by the modulus of token continuity as
+                                                                             √
+                                                                ek ≤ ωftok (δ d).                                                  (54)
+                                                                 √
+In contrast, if a large variation in token input space,              d, occurs in the token input space, the error can be bounded using
+linear interpolation with δ −1 intermediate points as:
+                                                                             √
+                                                                ek ≤ δωftok ( d).                                                  (55)
+
+The same holds for sequence IDs in Eq. 44. That is, since the variation in context is bounded by sequence variation, the
+difference in adjacent contextual token IDs caused by perturbations in context is bounded as
+                                                   √                          √
+                                     ek ≤ ωfcont (δ N d), or ek ≤ δωfcont ( N d).                                   (56)
+
+for k = 0, 1, . . . , K − 1.
+Since that
+                                                       ωfcont, tok (n · t) ≤ n · ωfcont, tok (t)                                   (57)
+for any n ∈ N and t ∈ [0, ∞), with δ < 1, it follows that (note that it holds with opposite inequality due to δ < 1)
+                                        √                √                                √                √
+                               δωfcont ( N d) ≤ ωfcont (δ N d)          and      δωfcont ( N d) ≤ ωfcont (δ N d).                  (58)
+
+Considering the maximum difference when both token and context perturbations occur, we have, with the triangle inequality,
+                                            
+                                                tok
+                                                     √        cont
+                                                                     √      
+                                                                                  tok
+                                                                                         √        cont
+                                                                                                          √
+                 max
+                  ′
+                     ∥yk ′ − yk ′ −1 ∥p ≤ δ   ωf    (  d) + ωf     (   N d)   ≤ ωf    (δ   d) + ωf     (δ   N d).   (59)
+                     k ∈K
+
+
+
+Generally, the following inequality holds, for any vector x ∈ Rd ,
+                                                                                  1
+                                                   max |xi | ≤ ∥x∥p ≤ d p max |xi |.                                               (60)
+                                                       i                               i
+
+Substituting x = yk − yk−1 into the above inequality results in
+
+                                                 max |(yk − yk−1 )i | ≤ ∥yk − yk−1 ∥p .                                            (61)
+                                                   i
+
+
+
+By Lemma 4.1, there exists a feed-forward layer FF(3) : R12d → R12d of width size 18d and two affine linear maps
+ (3)                 (3)
+L1 : R → R12d and L2 : R12d → Rd such that
+
+                                                   (K−1)
+                                                                     
+                                  (3)                       (3)
+                               | L2 ◦ (id + FF(3) )      ◦ L1 (k) − yk | ≤ max
+                                                                            ′
+                                                                               |(yk′ − yk′ −1 )i |,                                (62)
+                                                                                       i     k ∈K
+
+
+for i = 1, 2, . . . , d and k = 0, 1, . . . , K − 1, where K = 2δ −(N +1)d .
+                                         (3)                     (K−1)
+Let ỹk ∈ Rd be defined as ỹk := L2 ◦ (id + FF(3) )                      ◦ L(3) (k). Then we have
+
+                                  |(ỹk − yk )i | ≤ max
+                                                     ′
+                                                        |(yk′ − yk′ −1 )i |                                                        (63)
+                                                       k ∈K
+                                                  ≤ max    ∥yk′ − yk′ −1 ∥p because of Eq. 61                                      (64)
+                                                    k′ ∈K
+                                                            √              √
+                                                  ≤ ωftok (δ d) + ωfcont (δ N d) because of Eq. 59,                                (65)
+
+for i = 1, 2, . . . , d and k = 0, 1, . . . , K − 1.
+
+                                                                         16
+                                        On Expressive Power of Looped Transformers
+
+Concatenated into a Single Transformer Layer Define the input space for each step as:
+                         X (0) ∈ R1×N ,       X (1) ∈ R5d×N ,    X (2) ∈ R8×N ,       X (3) ∈ R12d×N ,                  (66)
+where X (0) act as counter. Define Attn : R(17d+9)×N → R(17d+9)×N with two heads, head size s = 1, and width size
+q = 5 via
+                                               X (0)
+                                                                      
+                                                                01×N
+                                           X (1)          05d×N       
+                                    Attn  X (2)  =  Attn(2) (X (2) )  ,
+                                                                                                        (67)
+                                               X (3)           012d×N
+where Attn(2) denote the self-attention layer of TF(2) and 0m×N denote m × N zero matrix. Let
+                                      x0 ∈ R,      x1 ∈ R5d ,    x 2 ∈ R8 ,    x3 ∈ R12d
+denote the token-wise input space. Define FF : R17d+9 → R17d+9 , with the impulse function in Proposition A.4, as:
+                                                                    1
+                                                                                        
+                               x0
+                                                                  (1)
+                           x1                            FF (x1 )                       
+                       FF 
+                           x2  =  FF(2) (x2 ) + impulse(δ−1 −1) L′ (x1 ), x0 
+                                                                                                           (68)
+                               x3              FF(3) (x3 ) + impulse(δ−1 +N ) L′′ (x2 ), x0
+                                                                                            
+
+
+where FF(2) denotes the feed-forward layer of TF(2) , two linear maps L′ : R5d → R8 and L′′ : R8 → R12d are defined
+respectively as follows:
+                                                        (1)      
+                                                  (2)      L2 (x)
+                                       L′ (x) := L1                                                             (69)
+                                                             x5d
+                                                                           
+                                                  (3)    (3)        (2)
+                                      L′′ (x) := L1 L0 (x2 )1 , L2 (x2 )                                        (70)
+
+and impulse refers to the dimension-wise application of impulse function. Note that x0 serves the role of a counter.
+Each step should always be zero or set to an appropriate initial value at the beginning of the corresponding loop iteration.
+If the bias term causes it to deviate from this value before the iteration starts, the offset can be subtracted in advance to
+compensate.
+As shown in Proposition A.4, the impulse function requires 2 ReLU functions per dimension and 2 ReLU functions for the
+corresponding loop iteration. Since the total dimension of x2 and x3 is 12d + 8, this results in an additional width size of
+24d + 16 + 4 = 24d + 20. Since the width size is 7d for FF(1) , 5 for TF(2) , and 18d for FF(3) , resulting in a total width
+size of 49d + 25.
+Define two affine linear maps L1 : Rd → R17d+9 and L2 : R17d+9 → Rd via
+                                        (1)               ⊤                                ⊤      (3)
+                         L1 (x) = (0, L1 (x), 012d+8 ⊤ ) ,       L2 (x0 , x1 , x2 , x3 )        = L2 (x3 ).             (71)
+Thus, the network, consisting of three steps, is defined as:
+
+                                                f˜(X) := L2 ◦ TF◦r ◦ L1 (X)                                             (72)
+
+where r = δ −1 + N + 2δ −(N +1)d and TF : R(17d+9)×N → R(17d+9)×N consists of Attn and FF.
+
+Deriving Approximation Error        Generally, the following inequality holds.
+                                       n            n
+                                                          !p
+                                      X    p
+                                                   X
+                                         xi ≤          xi      for xi ≥ 0 and p ≥ 1.                                    (73)
+                                       i=1          i=1
+
+Substituting xi = ∥f¯(X) − f (X)∥p into the above inequality results in
+                                    Z                         1/p Z
+                                                         p
+                      ∥f¯ − f ∥Lp =      f¯(X) − f (X) p dX           ≤ ∥f¯(X) − f (X)∥p dX.                            (74)
+
+                                                                17
+                                         On Expressive Power of Looped Transformers
+
+Also, generally, the following inequality holds, for x ∈ Rm ,
+                                                                           1
+                                               max |xi | ≤ ∥x∥p ≤ m p max |xi |.                                               (75)
+                                                 i                                i
+
+With the triangle inequality, we can bound the approximation error as
+                       Z
+         ∥f˜ − f ∥Lp ≤ ∥f˜(X) − f (X)∥p dX because of Eq. 74                                                                   (76)
+                       Z                                    Z
+                     ≤ ∥f (X) − f (X)∥p dX + ∥f¯(X) − f (X)∥p dX
+                             ˜          ¯                                                                                      (77)
+                                                          Z
+                              1
+                     ≤ (N d) p max    |ỹ k ′ − y k ′ | +    ∥f¯(X) − f (X)∥p dX + O(N 2/p δ d/p ) because of Eq. 75           (78)
+                                k′ ∈K
+                              1                                √
+                     ≤ (N d) p max
+                                 ′
+                                      |ỹk′ − yk′ | + ωf (δ N d) + O(N 2/p δ d/p ) because of Eq. 22                           (79)
+                                k ∈K
+                              1          √                  √             √
+                     ≤ (N d) ωftok (δ d) + ωfcont (δ N d) + ωf (δ N d) + O(N 2/p δ d/p ) because of Eq. 65.
+                                                                  
+                              p                                                                                                (80)
+Then, δ is expressed in terms of the number of loops as:
+                                r = δ −1 + N + 2δ −(N +1)d ⇔ δ −1 + 2δ −(N +1)d = r − N                                        (81)
+                                                                      −1          −(N +1)d
+                                                                 ⇒δ        · 2δ              ≥r−N                              (82)
+                                                                                                    
+                                                                            r − N −1/ (N +1)d+1
+                                                                 ⇔δ≤(            )              .                              (83)
+                                                                              2
+Thus, we have completed the proof of Theorem A.1.
+
+A.2. Proof of Theorem 3.6
+Extending the construction in Theorem A.1, we then account for the boundedness of the weights and bit complexity.
+
+Proof. Due to the use of bounded weights to approximate discontinuous functions, there inevitably exist regions where
+quantization errors arise in Step 1 of our construction. We define these regions, for 0 < ϵ < δ, as
+                                                                                         −1
+                                                                                                         
+                                                                                        δ[              
+                Ω([0, 1]d×N , δ −1 , ϵ) := X ∈ [0, 1]d×N : ∃ i, n such that Xi,n ∈           (kδ − ϵ, kδ) .      (84)
+                                                                                                        
+                                                                                                k=1
+
+That is, Ω consists of all inputs for which at least one coordinate Xi,n lies within an ϵ-neighborhood of a quantization
+discontinuity point kδ for some k ∈ {1, . . . , δ −1 }.
+Outside the region Ω, the quantization function is piecewise constant and can be precisely approximated using bounded
+weights. By the construction in Lemma A.5, the maximum magnitude of weights required is proportional to 1/ϵ. We now
+estimate the Lebesgue measure of Ω. For each coordinate (i, n), the set
+                                                          −1
+                                                         δ[
+                                                               (kδ − ϵ, kδ)
+                                                         k=1
+
+is a union of δ −1 intervals, each of length ϵ, so the total measure of this set is δ −1 ϵ. Since the input X has d × N coordinates,
+and since we consider the event that at least one coordinate lies in a bad region, we apply the union bound for measures to
+obtain meas(Ω) ≤ dN × δ −1 ϵ. Substituting the bound on meas(Ω), and using the fact that the maximum magnitude of the
+                                                                  −1    −1                          p
+weights M satisfies M = 1/ϵ, we          meas(Ω) ≤ dN × δ M . Consequently, the L -norm of the quantization error
+                                       have
+                                     1/p
+is bounded by O (M δ)−1 dN
+                                   
+                                          .
+
+When replacing hardmax with softmax, it is required that the error in step 2 remains sufficiently small so that it does not
+affect step 3. Specifically, a step function is used, in Lemma 4.1 for step 3, to map the index, defined for ϵ > 0 as
+                                                            (
+                                                              1    if x ≥ 0,
+                                                stepϵ (x) =                                                            (85)
+                                                              0    if x < 0 − ϵ,
+
+                                                                 18
+                                        On Expressive Power of Looped Transformers
+
+The construction of Lemma 4.1 use this function for indices k ∈ K obtained from step 2 as stepϵ (k −i) for i = 0, 1 · · · K −1.
+Thus, the error in step 2 does not affect step 3 if the perturbed indices, denoted by k̃, satisfies
+
+                               stepϵ (k̃ + 1 − i) = stepϵ (k − i) for all i = 0, 1 · · · K − 1.                                 (86)
+
+To estimate the error introduced by replacing hardmax with softmax in step 2, we revisit the construction of Lemma A.6.
+Specifically, we extract and reformulate the key components necessary for this estimation. In particular, we consider a
+simplified form of the attention computation in Eq. 135, denoted by gH : RN × RN → R, which is defined as
+
+                                                   gH (v, a) := varg maxi ai                                                    (87)
+
+When hardmax in Eq. 135 is replaced with softmax, the function can be expressed as
+                                                             N
+                                                             X     exp(λai )
+                                           gS (v, a, λ) :=       PN             vi ,                                            (88)
+                                                             i=1  j=1 exp(λaj )
+
+where λ > 0. Note that limλ→∞ gS (v, a, λ) = gH (v, a). According to the construction of Lemma A.6, such as Eq. 147,
+the domains, denoted by v ∈ Lδ and a ∈ Aδ , are restricted on
+
+                                Lδ := {z ∈ {0, 1, . . . , δ −d − 1}N | zi ̸= zj for all i ̸= j},                                (89)
+  Aδ := a ∈ RN       ai ∈ {0, 1, . . . , δ −d − 1} or ai < 0,
+         
+                                                                   if ai , aj ≥ 0, then ai ̸= aj for all i ̸= j,   ∃i s.t. ai > 0 .
+                                                                                                                                 (90)
+
+We impose the following two additional assumptions on v ∈ Lδ and a ∈ Aδ
+
+                                         n = arg max ai ,               vn = max vi .                                           (91)
+                                                    1≤i≤N                       1≤i≤N
+
+
+Under these assumptions, for any finite λ > 0 we have
+
+                                                 0 < gS (v, a, λ) < gH (v, a)                                                   (92)
+
+and
+                                                              exp(λan )
+                                             gS (v, a, λ) ≥ PN             vn ,                                                 (93)
+                                                             j=1 exp(λaj )
+
+Thus we have
+
+                            gH (v, a) − gS (v, a, λ) = vn − gS (v, a, λ)                                                        (94)
+                                                       PN
+                                                          j=1 exp(λaj ) − exp(λan )
+                                                     ≤         PN                    vn                                         (95)
+                                                                 j=1 exp(λaj )
+                                                               P
+                                                                 j̸=n exp(λaj )
+                                                     =P                              vn                                         (96)
+                                                          j̸=n exp(λaj ) + exp(λan )
+                                                       P
+                                                          j̸=n exp(λaj )
+                                                     ≤                   vn                                                     (97)
+                                                           exp(λan )
+                                                          X                     
+                                                     = vn      exp λ(aj − an )                                                  (98)
+                                                                j̸=n
+
+                                                      ≤ vn N exp(−λ) because aj − an ≤ −1                                       (99)
+                                                           −d
+                                                      ≤δ        N exp(−λ).                                                     (100)
+
+Thus, if we aim to bound the error within ϵ > 0, λ must satisfies
+                                                                                 δ −d N 
+                                         δ −d N exp(−λ) < ϵ ⇔ λ > log                        .                                 (101)
+                                                                                    ϵ
+                                                                  19
+                                         On Expressive Power of Looped Transformers
+
+ From Eq. 46, the error of contextual ID k − k̃ can be bounded in terms of the error of ϵ = gH (v, a) − gS (v, a, λ) as:
+
+                                          k − k̃ ≤ (u(δ−d ) )⊤ (ϵ1N ) ≤ ϵN δ −(N −1)d                                     (102)
+
+where u(δ−d ) := (δ −(N −1)d , . . . , δ −d , 1)⊤ and 1N ∈ RN denotes the all-ones vector.
+
+Since Eq. 86 holds if 0 < k − k̃ < 1, it follows that
+                                                               
+                                λ > log δ −d N · (N δ −(N −1)d ) ⇒ ϵN δ −(N −1)d < 1,
+                                                   
+                                                                                                                          (103)
+
+and Eq. 86 holds. Thus, the bit complexity of λ can be bounded by
+
+                                                    O log log(δ −N d N 2 ) ,
+                                                                          
+                                                                                                                          (104)
+
+while ensuring that no error occurs in step 3 when using the softmax function instead of the hardmax function.
+The bit complexity at each step of the computation can be analyzed as follows. In Step 1 and Step 2, the bit complexity is
+bounded by O(log δ −1 ), reflecting the cost of maintaining precision within error δ. In contrast, Step 3 incurs a significantly
+higher cost, with a bit complexity bounded by O(2δ −(N +1)d ), due to the need to evaluate higher-order terms accurately.
+As a result, the overall bit complexity of the Looped Transformer is dominated by Step 3 and can be bounded by
+
+                           O(max{log log(δ −N d N 2 ), 2δ −(N +1)d }) = O(δ −(N +1)d )       (δ → 0).                     (105)
+
+With Theorem A.1, the proof of Theorem 3.6 is completed.
+
+A.3. Approximating Discontinuous Piecewise Functions
+We define three utility functions using ReLU activations. Since the target function is discontinuous, there are negligible
+‘trifling regions’ introduced by the bounded weights of the networks.
+Proposition A.2 (Rectangular function). Given t1 , t2 ∈ R, there exist four ReLU functions that can approximate the
+following function, denote by rectt : R → R, for 0 < ϵ < t2 − t1 , such that:
+                                                      (
+                                                       1  if x ∈ [t1 , t2 − ϵ],
+                                rect(t1 ,t2 ,ϵ) (x) =                                                         (106)
+                                                       0  if x ∈ (−∞, t1 − ϵ] ∪ [t2 , ∞),
+
+which is represented by
+
+                     rect(t1 ,t2 ,ϵ) (x) = σR x−tϵ1 +ϵ − σR x−t     + σR −x+t    − σR −x+tϵ 2 −ϵ − 1.
+                                                                                             
+                                                             ϵ
+                                                                1
+                                                                           ϵ
+                                                                             2
+                                                                                                                          (107)
+
+Note that maximum magnitude of the weights is 1/ϵ and ‘trifling regions’ are (t − ϵ, t) ∪ (t + 1 − ϵ, t − 1).
+Proposition A.3 (Step function). There exist four ReLU functions that can approximate the following function, denote by
+step : R → R, for ϵ > 0, such that:                    (
+                                                         1    if x ≥ 0,
+                                           stepϵ (x) =                                                            (108)
+                                                         0    if x < 0 − ϵ,
+which is represented via
+                                              stepϵ (x) = σR xϵ + 1 − σR xϵ .
+                                                                          
+                                                                                                                          (109)
+Proposition A.4 (Impulse function). Given θ ∈ N, there exist four ReLU functions that can approximate the following
+function, denote by impulseθ : R × N → R for x ∈ [−M, M ] and t ∈ N, such that:
+                                                         (
+                                                           x      if t = θ,
+                                       impulseθ (x, t) =                                                       (110)
+                                                           0      otherwise.
+
+which is represented via
+                                                                    
+                           impulseθ (x, t) :=σR x + 2M (t − θ + 1/2) − 2M σR (t − θ + 1/2)
+                                                                                                                         (111)
+                                             − σR x + 2M (t − θ − 1/2) + 2M σR (t − θ − 1/2).
+
+                                                               20
+                                            On Expressive Power of Looped Transformers
+
+
+
+
+                                                        Figure 3. An illustration of hk (x).
+
+
+A.4. Step 1. Token-wise Quantization
+We aim to construct quantization function g : [0, 1]d → {0, 1, . . . , δ −1 }d , for ϵ < δ, for each dimension as
+                                                ⊤
+     g(x) = (g(x1 ), g(x2 ), . . . , g(xd )) ,          where g(x) = k            if x ∈ [kδ, (k + 1)δ − ϵ] for k = 0, . . . , δ −1 − 1.   (112)
+
+This function g : R → R can be expressed as
+                                                                   n−1
+                                                                   X
+                                                    g(x) =               i · rect(iδ,(i+1)δ),ϵ) (x)                                        (113)
+                                                                   i=0
+
+for any n ∈ N and x ∈ R. The illustration of hk (x) := k · rect(kδ,(k+1)δ))     (x) is shown in Fig 3. The key idea is that
+hk (x) can be represented with a single function h in the form of h kx, k 2 , k . Lemma A.5 implement h kx, k 2 , k with a
+feed-forward layer and perform the summation through a skip connection.
+Lemma A.5. Given any δ −1 ∈ N and x ∈ Rd , there exists a feed-forward layer FF : R5d → R5d of width size q = 7d
+with the maximum magnitude of the weights 1/ϵ, and two affine linear maps L1 : Rd → R5d and L2 : R5d → Rd s.t.
+                                  ◦(δ−1 −1)           
+                    L2 ◦ id + FF                ◦ L1 (x) = k              if x ∈ [kδ, (k + 1)δ − ϵ],      for k = 0, . . . , δ −1 − 1      (114)
+                                                              i
+
+for any i = 1, 2, . . . , d.
+
+Proof. On the basis of Proposition A.2, define function hk (x) = k · rectk (x) via
+
+                       hk (x) := σR kϵ (x − kδ + ϵ) − σR kϵ (x − kδ) + σR kϵ (−x + kδ + 1)
+                                                                                         
+                                                                                                                                           (115)
+                                                       − σR kϵ (−x + kδ + 1 − ϵ) − k,
+                                                                                   
+
+
+which satisfies                                     (
+                                                        k         if x ∈ [kδ, (k + 1)δ − ϵ],
+                                      hk (x) =                                                                                             (116)
+                                                        0         if x ∈ (−∞, kδ − ϵ] ∪ [(k + 1)δ, ∞),
+
+For any x ∈ [kδ, (k + 1)δ − ϵ] for k = 0, 1, . . . , δ −1 − 1, we have
+
+                                                            δ −1
+                                                              X  −1
+                                                                      hi (x) = hk (x) = k.                                                 (117)
+                                                             i=0
+
+Define function h : R3 → R to represent hk via
+
+                                                k2 δ           k2 δ              k2 δ
+                       h(kx, k 2 , k) := σR kx              kx
+                                                                      + σR − kx       k
+                                                                                      
+                                             ϵ − ϵ + k − σR ϵ − ϵ             ϵ + ϵ + ϵ
+                                                                                           2
+                                                                                                                                           (118)
+                                                                      − σR − kx  k δ   1−ϵ
+                                                                              ϵ + ϵ + k ϵ ) − σR (k) = hk (x).
+
+                                                                             21
+                                      On Expressive Power of Looped Transformers
+
+Define ξk as
+                                                              k−1
+                                                               X         ⊤
+                                          ξk = kx, k 2 , k, x,     hi (x) .                                 (119)
+                                                                    i=0
+Then, construct a feed-forward layer FF : R5 → R5 with a skip connection such that
+                                                                       k−1
+                                                                         X            
+                                                                2                   ⊤
+                                                     
+                             id + FF (ξk ) = id + FF (kx, k , k, x,         hi (x))                         (120)
+                                                                                 i=0
+                                                                            k
+                                                                             X       ⊤
+                                            = (k + 1)x, (k + 1)2 , k + 1, x,   hi (x)                       (121)
+                                                                                        i=0
+                                            = ξk+1 .                                                        (122)
+via
+                                                        
+                              kx                    kx
+                        
+                           k2        
+                                                 k2       
+                                                             
+               id + FF 
+                             k        = 
+                                                  k       +
+                                                             
+                             x                  x       
+                           Pk−1                Pk−1
+                            i=0 hi (x)           i=0 hi (x)
+                                                                                      
+                                               0      0     0   1 0                       
+                 1 0 0 0 0 0           0      0       0     2   0 0          kx            0
+                                                                                  2
+                                              1         δ
+                                                                                        
+               0 1 0 0 0 0
+                                      0  
+                                           1ϵ       −  ϵ   1   0   0 
+                                                                              k         1 
+                                                                                          
+                                                          δ                      k
+                                         σR  ϵ1 −δ ϵ
+               0 0 0 0 0 0            0                   0   0 0                  +  1           (123)
+                                                             1
+                                                                                        
+               0 0 0 0 0 0            0     −
+                                              ϵ       ϵ     ϵ   0   0 
+                                                                         Pk−1   x        0 
+                                                                                         
+                 0 0 1 −1 1 −1 −1            − 1      δ    1−ϵ
+                                                                  0   0           h (x)        0
+                                                                              i=0 i
+                                                                                        
+                                                  ϵ     ϵ     ϵ
+                                                 0      0     1   0 0
+                                                                         
+                                                    kx                 x
+                                             
+                                                   k2         2k + 1 
+                                                                          
+                                           =       k       +
+                                                                     1    
+                                                                                                           (124)
+                                                    x               0    
+                                               Pk−1
+                                                 i=0 hi (x)
+                                                                     hk (x)
+                                                                     
+                                                       kx + x
+                                             
+                                                   k 2 + 2k + 1      
+                                                                      
+                                           =          k+1           
+                                                                                                           (125)
+                                                          x          
+                                               Pk−1
+                                                 i=0 hi (x) + hk (x)
+                                                            
+                                                (k + 1)x
+                                              (k + 1)2 
+                                                            
+                                           =    k+1        .
+                                                                                                           (126)
+                                                    x       
+                                               Pk
+                                                 i=0 ih  (x)
+Then, define two affine linear maps L1 : R1 → R5 and L2 : R5 → R1 by
+                                L1 (x) := (0, 0, 0, x, 0),   L2 (x1 , x2 , x3 , x4 , x5 ) := x5 .           (127)
+Thus, we have
+                                           ◦(δ−1 −1)                                  ◦(δ−1 −1)
+                            L2 ◦ id + FF                ◦ L1 (x) = L2 ◦ id + FF                     (ξ0 )   (128)
+                                                                = L2 (ξδ−1 )                                (129)
+                                                                    −1
+                                                                    δX−1
+                                                                =          hi (x).                          (130)
+                                                                    i=0
+
+For d-dimensional inputs, we need d-times more parameters.
+
+                                                             22
+                                              On Expressive Power of Looped Transformers
+
+A.5. Step 2. Contextual Mapping
+The network takes token IDs as inputs, denoted by z ∈ {0, 1, . . . , δ −d − 1}N . We only consider cases where all token IDs
+are distinct. The network maps token IDs into a sequence ID using the inner product with the vector u ∈ RN defined as
+u := (δ −(N −1)d , δ −(N −2)d , . . . , δ −d , 1)⊤ i.e.
+                                                        s(z) := u⊤ z.                                                  (131)
+Due to permutation equivariance, we can assume without loss of generality that elements of z ∈ Lδ are ordered, i.e.,
+z1 > z2 > · · · > zN . Then the map s satisfies
+
+                                                    |u⊤ z − u⊤ z ′ | > 1,     if z ̸= z ′ .                              (132)
+                                                                                                     PN
+In other words, s represent z in δ −d -base system. The network computes u⊤ z in the form of i=1 δ −(N −i)d zi . The
+                               k
+network computes s(k) := i=1 δ −(k−i)d zi in each loop, and after N -loops, it outputs s(N ) = u⊤ z. To implement this,
+                            P
+the self-attention layer selects zk in the k-th loop iteration. We design the key, query, and value weights to select the
+maximum token ID. The feed-forward layer post-processes the token ID in such a way that if it is selected, then it is replaced
+with a negative value to prevent selection in subsequent iterations, i.e., the post-processed token IDs for the k-th loop are
+                                                            (
+                                            (k)               z < 0 if i ≤ k,
+                                          zi = z s.t.
+                                                              z = zi otherwise.
+
+
+We focus on self-attention layers that employ the hardmax function.
+Lemma A.6. Consider the set of distinct indices corresponding to the d-dimensional δ-discretized regions of N tokens, i.e.
+
+                                    Lδ := {z ∈ {0, 1, . . . , δ −d − 1}N | zi ̸= zj for all i ̸= j}.                     (133)
+
+There exists a function s : RN → R composed of Transformer block TF : R5×N → R5×N with the hardmax function,
+single head, head size s = 1, and width size q = 3, and two affine linear maps L1 : R → R5 and L2 : R5 → R, such that
+
+                                                 L2 ◦ TF◦N ◦ L1 (z ⊤ ) = (u⊤ z) · 1⊤
+                                                                                   N,
+
+for any z ∈ Lδ , where u := (δ −(N −1)d , δ −(N −2)d , . . . , δ −d , 1)⊤ .
+
+Proof. Due to permutation equivariance, we can assume without loss of generality that elements of z ∈ Lδ are ordered, i.e.,
+z1 > z2 > · · · > zN . Define u ∈ RN as u := (δ −(N −1)d , . . . , δ −d , 1)⊤ , which satisfy
+
+                                        |u⊤ z − u⊤ z ′ | > 1,       if z ̸= z ′ for any z, z ′ ∈ Lδ .                    (134)
+
+We construct Transformer block TF : R5×N → R5×N with single head and head size s = 1 such that, for any z ∈ Lδ ,
+
+                                                       z⊤            0⊤
+                                                                         
+                                                                       N
+                                                     z ⊤        0⊤       
+                                                                       N
+                                                 ◦N 
+                                                     ⊤            ⊤
+                                                                              
+                                               TF  1N   
+                                                            =
+                                                                   1 N
+                                                                              .
+                                                                                                                        (135)
+                                                     0⊤
+                                                        N
+                                                                  0 ⊤
+                                                                       N
+                                                                              
+                                                       0⊤
+                                                        N       (u ⊤
+                                                                     z)  · 1⊤
+                                                                            N
+
+
+where 0N , 1N ∈ RN denote the all-zero and all-one vectors, respectively. For z ∈ Lδ , define two series for k = 0, · · · N as:
+                                          (
+                        (k)                 z < 0 if i ≤ k,
+                       zi := z s.t.                                  for i = 1, . . . , N, ∈ RN ,                         (136)
+                                            z = zi otherwise,
+                                        k
+                                        X
+                              s(k) :=         δ −(k−i)d zi   ∈ R.                                                        (137)
+                                        i=0
+
+
+                                                                     23
+                                         On Expressive Power of Looped Transformers
+
+While z (k) is not uniquely determined, any vector that satisfies the conditions is accepted as z (k) . The series s(k) satisfies
+                                                      k+1
+                                                      X
+                                          s(k+1) =          δ −(k+1−i)d zi                                                      (138)
+                                                      i=1
+                                                       k+1−1
+                                                        X
+                                                                δ −(k+1−i)d zi + zk
+                                                                              
+                                                  =                                                                             (139)
+                                                        i=1
+                                                       k
+                                                       X
+                                                             δ −d · δ −(k−i)d zi + zk+1
+                                                                                
+                                                  =                                                                             (140)
+                                                       i=0
+                                                       −d
+                                                  =δ        · sk + zk+1 ,                                                       (141)
+
+for k = 0, . . . , N − 1. Note that s(N ) = u⊤ z. Define a single-head self-attention Attn : R5×N → R5×N such that
+
+                                                                        0⊤
+                                              ⊤                                  
+                                                  v                       N
+                                              a⊤                   0⊤N
+                                                                                      
+                                                                          ⊤
+                                              ⊤                                  
+                                        Attn  1N  = 
+                                                                   0 N
+                                                                                      ,                           (142)
+                                              ∗⊤   (varg max aj ) · 1⊤
+                                                                                      
+                                                                                   N
+                                                                                      
+                                                                          j
+                                                  ∗⊤                    0⊤N
+
+
+where v, a ∈ RN , and ∗ ∈ RN denotes arbitrary vectors, via the weight parameters
+            
+           0
+          0 
+                                                                                                                    
+ WO =    0  , WV = 1 0 0 0 0 , WK = 0 1 0 0 0 , WQ = 0                                                  0   1   0   0       . (143)
+             
+          1 
+           0
+
+Define FF : R5 → R5 of width size q = 3 via:
+                                                                                                  
+                    x1             0      0       0                                            x1       0
+                 x2  −M 0                    0         0 1                 0    −1     0  x2   ϵ 
+                                                                                                          
+                                                      
+                 x3  =  0
+             FF                          0       0    σR  0 0                 0     1     0  x
+                                                                                                  3 +  0                     (144)
+                                                                                                    
+                                                                                                            
+                 x4   0             −1       0         0 0                 0     0     1  x4   0 
+                    x5             0      1 δ −d − 1                                               x5     0
+                                                                
+                                                0
+                                
+                                      −M σR (x2 − x4 + ϵ)       
+                                                                 
+                            =                 0                ,
+                                                                                                                               (145)
+                                           −σR (x4 )            
+                                   (δ −d − 1)σR (x5 ) + σR (x4 )
+                              −d
+where 0 < ϵ < 1 and M > δ ϵ−1 .
+For x2 ∈ {0, 1, . . . , δ −d − 1} ∪ {x | x ≤ 0} and x4 ∈ {0, 1, . . . , δ −d − 1} with x4 ≥ x2 , we have
+                                                                           (
+                                                                             z = x1 if x4 > x2 ,
+                                x2 − M σR (x2 − x4 + ϵ) = z, s.t.                                                               (146)
+                                                                             z < 0 if x4 = x2 .
+
+This post-processes the token ID in such a way that if it is selected, then it is replaced with a negative value i.e.
+                                                                         (
+                            (k)            (k)                             z < 0 if i ≤ k + 1,
+                           zi − M σR (zi − zk + ϵ) = z s.t.
+                                                                           z = zi otherwise,                                    (147)
+                                                                  (k+1)
+                                                               = zi          for i = 1, . . . , N.
+
+                                                                 24
+                                        On Expressive Power of Looped Transformers
+
+We confirm that the Transformer block TF : R5×N → R5×N , composed of Attn and FF, satisfies, for k = 0, . . . , N − 1,
+
+                           z⊤                                                z⊤
+                                                                              
+                      (z (k) )⊤                                   (z (k) )⊤ 
+                             ⊤                                           1⊤
+                                                                              
+                  TF 
+                         1 n
+                                  
+                                  
+                                   
+                                    = (id + FF) ◦ (id + Attn)              n
+                                                                                    
+                                                                                                                      (148)
+                      0⊤                                                     ⊤
+                             n
+                                                                         0n     
+                           (k) ⊤                                             (k) ⊤
+                         (s )                                              (s )
+                                                                 ⊤
+                                                                      
+                                                               z
+                                                      (z (k) )⊤ 
+                                                               1⊤
+                                                                      
+                                     = (id + FF)    
+                                                                n
+                                                                        
+                                                                                                                      (149)
+                                                      zk+1 · 1⊤   N
+                                                                        
+                                                               (k) ⊤
+                                                            (s )
+                                                 ⊤
+                                                                                   0⊤
+                                                                                               
+                                               z                                    n
+                                        (z (k) )⊤   −M σR (z (k) )⊤ − zk · 1⊤ + ϵ1⊤ 
+                                                                                                
+                                                                                         N    N
+                                               1⊤                                  0⊤
+                                                                                               
+                                     =          n
+                                                         +                        n
+                                                                                                                       (150)
+                                                                                    ⊤
+                                                                                                  
+                                        zk+1 · 1⊤   N
+                                                                            −zk+1 · 1N          
+                                              (k) ⊤                 −d         (k) ⊤          ⊤
+                                           (s )1N                 (δ − 1)(s )1N + σR (zk+1 1N )
+                                                          ⊤
+                                                                        
+                                                        z
+                                                   (z (k+1) )⊤          
+                                                          ⊤
+                                                                        
+                                     =                1 n
+                                                                          because of Eq. 147
+                                                                                                                       (151)
+                                                       0⊤n
+                                                                         
+                                          δ −d (s(k) )1⊤ N  + z     1
+                                                                k+1 N
+                                                                      ⊤
+
+                                                z⊤
+                                                          
+                                        (z (k+1) )⊤ 
+                                                1⊤
+                                                          
+                                     =          n
+                                                            because of Eq. 141.
+                                                                                                                       (152)
+                                               0⊤n
+                                                           
+                                             (k+1) ⊤
+                                          (s        )1N
+
+Define two affine linear maps L1 : R → R5 and L2 : R5 → R via L1 (x) := (x, x, 1, 0, 0) and L2 (x1 , x2 , x3 , x4 , x5 ) := x5
+respectively. Thus, we have
+
+                                           L2 ◦ TF◦N ◦ L1 (z ⊤ ) = (u⊤ z) · 1⊤
+                                                                             N.
+
+
+
+
+Combining the sequence ID with token ID, the network computes contextual mapping.
+Corollary A.7. There exists a Transformer block TF2 : R8×N → R8×N with the hardmax function, two heads, head size
+s = 1, and width size q = 5, and two affine linear maps L1 : R2 → R8 and L2 : R8 → R s.t.
+                                            ⊤ 
+                                  ◦N            z
+                      L2 ◦ TF(2) ◦ L1                   = 2u⊤ z − Zd,N · 1⊤
+                                                                        
+                                                                            N   for any z ∈ Lδ .
+                                                Zd,:
+
+Proof. Define a self-attention Attn : R8×N → R8×N such that
+
+                                             v⊤              0⊤
+                                                                    
+                                                              N
+                                           a⊤            ⊤
+                                                             0N          
+                                                              ⊤
+                                           ⊤                        
+                                           1  
+                                           N               0N
+                                                                         
+                                           ∗⊤   (varg max aj ) · 1⊤
+                                                                      
+                                                                         
+                                                                       N 
+                                     Attn  ⊤  = 
+                                                         j
+                                                              ⊤          ,                                             (153)
+                                           ∗            0N          
+                                           Zd,:  
+                                           ⊤            0⊤
+                                                              N
+                                                                         
+                                                                         
+                                           ∗                 ⊤
+                                                         Zd,N · 1N       
+                                              ⊤               ⊤
+                                             ∗               0N
+
+                                                             25
+                                           On Expressive Power of Looped Transformers
+
+where v, a ∈ RN , and ∗ ∈ RN denotes arbitrary vectors, via the weight parameters
+            
+           0
+          0 
+            
+          0 
+            
+          1 
+   1          , WV1 = 1 0 . . . 0 , WK             1
+                                                                                                            WQ1 =
+                                                                                                                                                            
+ WO =                                               = 0 1 0 ... 0 ,                                                    0       0     1       0       ...   0
+          0 
+             
+          0 
+            
+          0 
+           0
+                                                                                                                                                             (154)
+and                        
+                   0
+                  0 
+                  
+                  0 
+                  
+                  0 
+             2
+                                 WV2 , WK
+                                        2
+                                                                                           WQ2 =
+                                                                                                                                            
+                  0 ,
+            WO =                        =           0    ...    0   1    0   0       ,                0    0   1       0       ...       0       ,         (155)
+                  
+                  0 
+                  
+                  1 
+                   0
+where . . . denotes a sequence of zeros.
+Define FF : R8 → R8 of width size q = 5 via:
+                                                                                                                                  
+                                                                                                                       
+                                                                                                                                 0
+         x1        0                 0        0            0      0                                                       x1
+                                                                                                                        x2   ϵ 
+                                                                                                                                  
+       x2  −M                   0        0            0     0      
+           
+       x3   0
+                                                                         0       1       0   −1   0 0 0            0     
+                                                                                                                                 0 
+                                                                                                                                   
+                                     0        0            0      0                                                     x3 
+                                                                                                                                 0 
+                                                                   0       0       0    1   0 0 0            0 
+                                                                                                                                
+       x4   0                   −1       0            0     0                                                     x4 
+   FF      =                                                    σR 0       0       0    0   1 0 0            0       + 0 
+                                          δ −d − 1
+                                                                                                                               
+       x5   0
+                                  1                    −1      0     
+                                                                         0                                              x5       
+                                                                                  0       0    0   0 0 1            0 
+                                                                                                                           
+                                                                                                                                 0 
+                                                                                                                                   
+       x6   0                   0        0            0      0                                                     x6 
+                                                                    0       0       0    0   0 0 0            1        0 
+                                                                                                                                    
+       x7   0                   0        0           −1      0     
+                                                                                                                         x7       
+                                                                                                                                 0 
+         x8        0                 0        0            1     −1                                                       x8
+                                                                                                                                  0
+                                                                                                                                      (156)
+                                                                 
+                                            0
+                       
+                          −M σR (x2 − x4 + ϵ)      
+                                                    
+                       
+                                    0              
+                                                    
+                       
+                        −d     −σR (x4 )           
+                                                    
+                     =  (δ − 1)σR (x5 ) + σR (x4 ) 
+                       
+                                                    ,                                                                                                       (157)
+                       
+                                    0              
+                                                    
+                       
+                                    0              
+                                                    
+                               −σR (x7 )           
+                            σR (x7 ) − σR (x8 )
+                                −d
+where 0 < ϵ < 1 and M > δ ϵ−1 . Then, we define two affine linear maps L1 : R2 → R8 and L2 : R8 → R respectively:
+
+                 L1 (x1 , x2 ) := (x1 , x1 , 1, 0, 0, x2 , 0, 0),     L2 (x1 , x2 , x3 , x4 , x5 , x6 , x7 , x8 ) := 2x5 − x6                                (158)
+
+From Lemma A.6, the corollary holds for this construction.
+
+A.6. Step 3. Function Value Mapping with Bit Extraction
+We employ a bit extraction technique (Bartlett et al., 1998) , as used (Zhang et al., 2023) for weight-tied ReLU networks, to
+approximately memorize the label set. Given K ∈ N input indices k = 1, 2, . . . , K with associated values y1 , y2 , . . . , yK ∈
+R, the network approximately memorizes the differences yi − yi−1 using their base-2 representation. Since the binary
+
+                                                                      26
+                                            On Expressive Power of Looped Transformers
+
+representation is limited to {0, 1}, the differences yi − yi−1 must be rescaled by a factor ϵ := maxi |yi − yi−1 | as
+                                                                            yi 
+                                                                  ai =            ,                                                  (159)
+                                                                             ϵ
+where ⌊x⌋ := max{n : n ≤ x, n ∈ Z}. Then, the difference bi = ai − ai−1 satisfies bi ∈ {−1, 0, 1} and can be represented
+using two binary values ci , di ∈ {0, 1} as follows:
+
+                                                                 bi = ci − di ,                                                      (160)
+
+and we have
+                                          k
+                                          X                   k
+                                                              X             k
+                                                                            X
+                             ak = a0 +           bi = a0 +          ci −           di     for    k = 0, 1, . . . , n − 1.            (161)
+                                           i=0                i=0           i=0
+                                      Pk            Pk
+Lemma A.9 and Lemma 4.1 show that i=0 ci and i=0 di can be realized by composition of single feed-forward layer.
+Thus, the network can approximate yi using ϵai , denoted as ỹi , with the following accuracy:
+                                                              yi     yi       yi  yi
+                                          |ỹi − yi | = |ϵ          − ϵ | = ϵ|       − | ≤ ϵ.                                        (162)
+                                                               ϵ       ϵ         ϵ    ϵ
+For a d-dimensional input-output pair, we construct the networks for each dimension i.e.
+
+                                                           ỹ = (ỹ 1 , ỹ 2 , . . . , ỹ d )                                        (163)
+
+The basic strategy of our lemma and proof follows Lemma D.1 from Zhang et al. (2023), as shown below and Proposition
+3.2. However, their result cannot be directly applied here, as it requires depth-2 networks.
+Proposition A.8 (Lemma D.1 in Zhang et al. (2023)). Given any r ∈ N+ , there exists a function FF : R3d → R3d with width
+8 and depth 2, utilizing two affine linear maps L1 : R2 → R5 and L2 : R5 → R, such that for any θ1 , θ2 , . . . , θr ∈ {0, 1},
+the following holds:
+
+                                                                       k
+                                                                     X
+                              L2 ◦ FF◦r ◦ L1 k, bin 0.θ1 θ2 · · · θr =   θℓ                      for k = 1, 2, . . . , r,            (164)
+                                                                                        ℓ=1
+                                                                                Pr          −l
+where bin 0.θ1 θ2 · · · θr denote the binary representation of θ =                  l=1 θl 2 .
+
+We found that the loop unrolling technique allows us to reduce the number of layers from 2 to 1 by replacing
+xk+1 = ReLU(ReLU(x′k )) with (xk+1 , x′k ) = ReLU(x′k , xk ). Although our method makes the weights dependent
+on θ1 , θ2 , . . . , θr , this does not present an issue for our construction in function approximation. Specifically, θ1 , θ2 , . . . , θr
+is fixed for each target function, and the role of the network is to learn the weights tailored to that single function.
+Lemma A.9. Given θ1 , θ2 , . . . , θr ∈ {0, 1} for some r ∈ N+ , there exists a feed-forward layer FF : R6 → R6 of width
+size 9 and two affine linear maps L1 : R → R6 and L2 : R6 → R s.t.
+                                                                             k
+                                                      ◦r
+                                                                             X
+                                    L2 ◦ (id + FF)         ◦ L1 k) =                θl     for k = 1, 2, . . . , r,                  (165)
+                                                                              l=1
+
+where the bit complexity is bounded by O(r).
+
+Proof. From Proposition A.3, we have a function stepϵ (x), for ϵ > 0, defined by
+
+                                         stepϵ (x) = σR xϵ + 1 − σR xϵ ,
+                                                                           
+                                                                                                                                     (166)
+
+as shown in Figure 4, and it satisfies                          (
+                                                                 1             if x ≥ 0,
+                                                    stepϵ (x) =                                                                      (167)
+                                                                 0             if x ≤ 0 − ϵ.
+
+
+                                                                         27
+                                               On Expressive Power of Looped Transformers
+
+
+
+
+                                                      Figure 4. An illustration of stepϵ (x).
+
+
+Define βl for l = 0, 1, . . . , r as
+                                                       βl = bin 0.θl · · · θr ,                                      (168)
+                                                                Pr            −i                     −r
+where bin 0.θl · · · θr denote the binary representation of θ = i=l θi 2 and β0 := 0. If we set ϵ < 2 , it follows that
+
+                                                        θl = stepϵ (bin 0.θl · · · θr − 12 )                         (169)
+                                                             = stepϵ (βl − 12 ),                                     (170)
+
+implying, for l = 0, 1, . . . , r − 1,
+
+                                                        βl+1 = 2βl − θl                                              (171)
+                                                                = 2βl − stepϵ βl − 12
+                                                                                         
+                                                                                             .                       (172)
+
+For all l = 1, . . . , r, since the product xy satisfies
+
+                                                             xy = max{0, x + y − 1}                                  (173)
+                                                                = σR (x + y − 1),                                    (174)
+
+for x, y ∈ {0, 1}, it follows that
+                                         k
+                                         X            k
+                                                      X             r
+                                                                    X
+                                               θl =         θl +           0                                         (175)
+                                         l=1          l=1          l=k+1
+                                                      Xr
+                                                 =          θl · stepϵ (k − l)                                       (176)
+                                                      l=1
+                                                      Xr                             
+                                                 =          σR θl + stepϵ (k − l) − 1                                (177)
+                                                      l=1
+                                                      Xr                                          
+                                                 =          σR stepϵ (βl − 21 ) + stepϵ (k − l) − 1 .                (178)
+                                                      l=1
+
+To compute the right-hand side, we require two nested ReLU functions. By employing loop unrolling, we precompute
+T (βl − 12 ) and T (k − l) in the previous iterations, reducing the requirement to a single layer.
+Define ξl for l = 0, 1, . . . , r − 1 as
+                                                                  1                           ⊤
+                                ξl = k − l, βl , βl+1 , stepϵ (βl − ), stepϵ (k − l), sum(l) ,
+                                                                   2
+                                                    X  l                                                           (179)
+                                  where sum(l) :=         σR stepϵ (βi − 21 ) + stepϵ (k − i) − 1 .
+                                                              i=1
+
+Note that we have βl+1 in the l-th loop to precompute stepϵ (βl+1 − 12 ) and stepϵ (k − (l + 1) for the (l + 1)-th loop.
+                                                                                               
+
+
+                                                                               28
+                                             On Expressive Power of Looped Transformers
+
+Define FF : R6 → R6 with a width size of 9 such that
+                                                                  
+                                                      k−l
+                                              
+                                                      βl          
+                                                                    
+                                                  βl+1          
+               id + FF (ξl ) = id + FF        
+                                               stepϵ (βl − 1 ) 
+                                                                                                                    (180)
+                                                              2 
+                                               stepϵ (k − l) 
+                                                     sum(l)
+                                                                                    
+                          k−l               0 0 0 0               0     0      0 0 0
+                           βl        1 −1 0 0                  0     0      0 0 0
+                                                                                    
+                         βl+1            0 0 1 −1 1                  0      0 0 0
+              =                      +   
+                  stepϵ (βl − 1 )  0 −1 0 1 −1 −1 0 0 0
+                                                                                       
+                                 2                                                  
+                  stepϵ (k − l)  0 0 0 0                       0 −1 −1 1 0
+                        sum(l)              0 0 0 0               0     0      0 0 1
+                                                                                          
+                      0 1 0 0 0 0                                                   0
+                  0 0 0 1 0 0                                                 0                        
+                 
+                  0 0 1 0 0 0
+                                                         k−l                                           −1
+                                                                                   0          
+                 
+                  0 0 1/ϵ 0 0 0 
+                                                          βl           −1/(2ϵ) + 1   0 
+                                                                                                           
+                                                      β l+1
+                                                                                                       0   
+             σR  0 0 1/ϵ 0 0 0  stepϵ (βl − 1 )  +  −1/(2ϵ)  +  0                                          (181)
+                                                                                                        
+                  0 0 0 0 1 0                                  2              0                        
+                                               stepϵ (k − l)                              0 
+                 1/ϵ 0 0 0 0 0                                            −1/ϵ + 1 
+                                                     sum(l)                                           0
+                 1/ϵ 0 0 0 0 0                                                 −1/ϵ       
+                      0 0 0 1 1 0                                                   −1
+                                                                                                                 
+                                                                            −1
+                          k−l
+                                                              σR (βl ) − σR stepϵ (βl − 12 )
+                                                                                             
+                                                                                                                 
+                           βl        
+                                                                       βl+1 −1/2              βl+1 −1/2 
+                                                                                                                  
+                 
+                          β
+                                               σR (βl+1 ) − σR (         ϵ     + 1) − σR (      ϵ      )        
+                            l+1
+                                                                                                               
+              =                 1  +  −σR step (βl − 1 ) + σR ( l+1
+                                                                           β  −1/2
+                                                                                      + 1)   −  σ  ( βl+1  −1/2
+                                                                                                                )
+                                                                                                                     (182)
+                    step   (β
+                          ϵ l  −   )
+                                  2                    ϵ        2              ϵ               R        ϵ
+                                                                                                                  
+                  stepϵ (k − l)   −σR stepϵ (k − l) + σR ( k−(l+1) + 1) − σR ( k−(l+1) ) 
+                                                                                                                
+                                                                               ϵ                  ϵ            
+                        sum(l)                         σR stepϵ (k − l) + stepϵ (βl − 21 ) − 1
+                                                                               
+                             k − (l + 1)                       k − (l + 1)
+                      2βl − stepϵ (βl − 12 )                    βl+1           
+                  2βl+1 − stepϵ (βl+1 − 1 )  
+                                                                               
+                                              2 =                βl+2           
+                                                                                   = ξl+1 ,
+              =                         1                                   1                                        (183)
+                          stepϵ (βl+1 − 2 )       stepϵ (βl+1 − 2 )  
+                                                                               
+                 
+                      stepϵ (k − (l + 1)               stepϵ (k − (l + 1) 
+                             sum(l + 1)                        sum(l + 1)
+
+Define L1 : R → R6 and L2 : R6 → R via
+                                                            ⊤
+                             L1 (k) := (k, β0 , β1 , 0, 0, 0) = ξ0 ,    L2 (x1 , x2 , x3 , x4 , x5 , x6 ) := x6 ,     (184)
+
+respectively. The lemma holds for this construction.
+
+Then, we prove Lemma 4.1 with Lemma A.9.
+Lemma 4.1. Given yk ∈ Rd for k = 0, 1, . . . , K − 1 with
+
+                                                |(yk − yk−1 )i | ≤ εi   for i = 1, . . . , d,
+
+there exists a feed-forward layer FF : R12d → R12d with a width size of 18d, and two affine linear maps L1 : R → R12d
+and L2 : R12d → Rd s.t.
+                                     | L2 ◦ (id + FF)◦(K−1) ◦ L1 (k) − yk i | ≤ εi ,
+                                                                          
+                                                                                                                  (18)
+for i = 1, . . . , d and k = 0, 1, . . . , K − 1.
+
+                                                                   29
+                                        On Expressive Power of Looped Transformers
+
+Proof. We prove this for the case where d = 1, considering yk ∈ R for k = 0, 1, . . . , K − 1. Define
+
+                                         ak = yεk
+                                                
+                                                      for k = 0, 1, . . . , K − 1,                                               (185)
+
+where ⌊x⌋ = max{n : n ≤ x, n ∈ Z} and set
+
+                                        bk = ak − ak−1              for k = 1, 2, . . . , K − 1.                                 (186)
+
+Since bk ∈ {−1, 0, 1}, there exist ck ∈ {0, 1} and dk ∈ {0, 1} such that
+
+                                         bk = ck − dk           for k = 1, 2, . . . , K − 1.                                     (187)
+
+Thus, we have
+                                            k
+                                            X            k
+                                                         X
+                                ak = a0 +         ci −         di      for any k ∈ {1, 2, . . . , K − 1}                         (188)
+                                            i=1          i=1
+
+
+From Lemma A.9, there exist FF(c) , FF(d) : R6 → R6 of width size 9 and affine linear maps L′2 : R6 → R and
+ (c)  (d)
+L1 , L1 : R → R6 s.t.
+                                                          k                                                         k
+                                  ◦(m−1)    (c)
+                                                          X                                  ◦(m−1)    (d)
+                                                                                                                    X
+               L′2 ◦ (id + FF(c) )       ◦ L1     k) =          ci ,      L′2 ◦ (id + FF(d) )       ◦ L1     k) =         di ,   (189)
+                                                          i=1                                                       i=1
+
+for k = 0, 1, . . . , K − 1. Then, define FF : R12 → R12 of width size 18, for x, y ∈ R6 ,
+
+                                                                 FF(c) (x)
+                                                                        
+                                                     x
+                                               FF           :=                 .                                                 (190)
+                                                     y           FF(d) (y)
+
+Define L1 : R → R12 and L2 : R12 → R as
+                                 "        #
+                                    (c)                                   
+                                   L1 (x)                              x
+                                                                                 := ϵ a0 + L′2 (x) − L′2 (y) .
+                                                                                                            
+                       L1 (x) :=    (d)     ,             L2                                                                     (191)
+                                   L1 (x)                              y
+
+We can confirm that
+
+                                       L2 ◦ (id + FF)◦(K−1) ◦ L1 (k)                                                             (192)
+                                                                  "            #!
+                                                                       (c)
+                                                         ◦(K−1)      L1 (k)
+                                       = L2 ◦ (id + FF)                (d)                                                       (193)
+                                                                     L1 (k)
+                                                "                                #!
+                                                                           (c)
+                                                  (id + FF(c) )◦(K−1) ◦ L1 (k)
+                                       = L2                                (d)                                                   (194)
+                                                  (id + FF(d) )◦(K−1) ◦ L1 (k)
+                                                   k
+                                                   X                k
+                                                                    X       
+                                       = ϵ a0 +           ci −            di = ϵak .                                             (195)
+                                                    i=1             i=1
+
+Thus we have
+                                 |L2 ◦ (id + FF)◦(K−1) ◦ L1 (k) − yk | = |ϵak − yk | ≤ ε.                                        (196)
+For d-dimensional inputs, we need d-times more parameters.
+
+
+
+
+                                                                       30
+                                             On Expressive Power of Looped Transformers
+
+B. Role of Time-dependent Scaling Parameters
+We show that time-dependent scaling parameters overcome the limitations inherent to the looped architecture and eliminate
+the dependence of the modulus of continuity. We use the architecture defined in Section 4 as:
+
+                                            FF(x) → η(t) ⊙ FF(x) for the t-th loops,                               (197)
+
+The following lemma demonstrates that time-dependent scaling parameters can exactly map indices to output vectors.
+Theorem 4.2. Given yk ∈ Rd for k = 0, 1, . . . , K − 1, there exists a feed-forward layer FF : R4d → R4d with a width
+size of 6d, η(t) ∈ R4d for t = 1, . . . , K − 1, and two affine linear maps L1 : R → R4d and L2 : R4d → Rd s.t.
+
+                                         | L2 ◦ (id + η ⊙ FF)◦(K−1) ◦ L1 (k) − yk i | = 0,
+                                                                                 
+
+
+for i = 1, . . . , d and k = 0, 1, . . . , K − 1.
+
+
+Proof. We consider the case when d = 1, where yk ∈ R for k = 0, 1, . . . , K − 1. We update yk as follows:
+
+                                                               yk → yk + ϵ,                                        (198)
+
+where ϵ is chosen such that none of the yl values are zero.
+Next, we define η(l) ∈ R4 as:
+
+                                                      yl        yl ⊤
+                                    η(l) := (0, 1,        − 1,      )        for l = 1, 2, . . . , K − 1.          (199)
+                                                     yl−1      yl−1
+
+
+By Proposition A.4, we have, x ∈ [−M, M ] and t ∈ N,
+                                                                     
+                                impulse0 (x, t) = σR x + 2M (t + 1/2) − 2M σR (t + 1/2)
+                                                                         
+                                                    − σR x + 2M (t − 1/2) + 2M σR (t − 1/2)                        (200)
+                                                  (
+                                                    x    if t = 0,
+                                                =                                                                  (201)
+                                                    0    otherwise,
+
+where M > maxk∈{0,1,...,K−1} yk .
+Let k ∈ {0, 1, . . . , K − 1} be the input index that specifies which yk to extract. Define
+
+                                                              l
+                                                              X                        
+                                                    s(l) :=         impulse0 yi , k − i ,                          (202)
+                                                              i=0
+
+
+for l = 0, 1, . . . , K − 1, which satisfies
+                                                              s(K − 1) = yk .                                      (203)
+
+
+Define ξl ∈ R4 via
+                                                                                 ⊤
+                                                    ξl := k, k − l − 1, yl , s(l)) .                               (204)
+
+for l = 0, 1, . . . , K − 1.
+
+                                                                       31
+                                            On Expressive Power of Looped Transformers
+
+Then, define FF : R4 → R4 of width size q = 6 via:
+
+     (id + η(l) ⊙ FF)(ξl−1 ) = ξl−1 +
+                                                                                                   
+                                                        0      0      1     0             0           
+             0 0 0 0               0            0      0      0      −1    0          −1        0  
+                                                                                                   
+                                                                                          M   −1 
+                                                    σR 0     2M       1    0
+            0 0 0 0               0            0     
+     η(l) ⊙  
+            1 −1 0 0                                  0
+                                                                                 ξl−1 +        + 
+                                                                                          −M   0 
+                                                                                                                     (205)
+                                   0            0           2M       1    0                      
+             0 0 1 −1 −2M                      2M      0      1      0     0          1/2       0  
+                                                          0      1      0     0            −1/2
+                                                                                                 
+                                                                      0
+                            
+                                                                    −1                   
+                                                                                          
+               
+                     0
+                           
+                                                         σR (yl−1 ) − σR (−yl−1 )        
+                                                                                          
+                                                                                         
+                    1     
+                                                  σR yl−1 + 2M ((k − l) + 1/2)
+                                                                                         
+      = ξl−1 +   yl      ⊙                                                                                          (206)
+                yl−1 − 1  
+                                                                                          
+                                                                                          
+                     yl
+                                                                                         
+                   yl−1
+                            
+                                                   −2M σR ((k − l) + 1/2)                
+                                                                                        ! 
+                                                                                        
+                                       −σR yl−1 + 2M (k − l − 1/2) + 2M σR (k − l − 1/2)
+                                                                                         
+
+
+                              0
+                                                           
+             k                                    0
+        k−l                1               −1              
+        yl−1  +  yl−1
+      =                        −1 ⊙                                                                                 (207)
+                    yl                                      
+                                               yl−1             
+                             yl
+                                                              
+         s(l − 1)           yl−1       impulse  y
+                                              0 (l−1) , k − l)
+                  
+              k
+        k−l−1 
+      =            = ξl .                                                                                            (208)
+            yl    
+            s(l)
+
+for l = 1, 2, . . . , K − 1. Thus we have
+
+                               (id + η(K − 1) ⊙ FF) ◦ · · · ◦ (id + η(1) ⊙ FF)(ξ0 ) = ξK−1                             (209)
+
+Then, define two affine linear maps L1 : R → R4 and L2 : R4 → R by
+
+                                   L1 (x) := (k, k, y0 , 0),   L2 (x1 , x2 , x3 , x4 ) := x4 − ϵ.                      (210)
+
+We can extend this to d-dimensional input by using d times more parameters, by applying the above to each dimension
+
+C. Details of Experiments
+This appendix section provides additional details on the experiments for each task.
+
+C.1. Reasoning Tasks
+C.1.1. P ROBLEM S ETTINGS
+Longest Common Subsequence (LCS) is the longest common to a given set of sequences. We use problems with input
+lengths of 60 and 100. Two sequences are sampled uniformly from the alphabet.
+Edit Distance (ED) problem, also known as Levenshtein distance, is to find the minimum cost required to change one
+sequence into the other. We adopted the problem setting and data generation approach from Feng et al. (2023), but applied
+larger input lengths. The costs for insertion, deletion, and replacement were set to 2, 2, and 3, respectively. They generate
+instances of the edit distance problem as shown in Algorithm 1. The first string is randomly selected, while the second
+is generated in two ways: (1) a random string yielding a large edit distance, and (2) a corrupted copy of the first string,
+resulting in a small edit distance.
+
+                                                               32
+                                              On Expressive Power of Looped Transformers
+
+ Algorithm 1 ED Data Generation from Feng et al. (2023)
+  1: Input: Length of the First String n
+  2: Input: Alphabet V = {a, b...z}
+  3: Output: Sequence s1 , s2 Sample t uniformly from {3, 4...10} T ← Sample t letters from V s1 ← Sample n letters
+     uniformly from T Sample p uniformly from [0, 1]
+  4: if p < 0.4 then
+  5:    Sample l uniformly from {n − 3, n − 2, ..., n + 2}
+  6:    s2 ← Sample l letters uniformly from T
+  7: else
+  8:    while len(s2 ) not in [n − 3, n + 2] do
+  9:      s2 ← s1
+ 10:      for i ← 1 to n do
+ 11:         Sample p uniformly from {0, 1...len(s2 ) − 1}
+ 12:         Sample l uniformly from T
+ 13:         Randomly conduct one of the followings: pop s2 [p], substitute s2 [p] with l, insert l into s2 [p]
+ 14:      end for
+ 15:    end while
+ 16: end if
+
+
+ Sudoku We use the dataset from Radcliffe (2020), which contains over 3 million Sudoku puzzles. The puzzles are
+ flattened, with 0 representing blank grids. The input sequence is formatted as:
+
+  100503700603008090000009800010000000876100000000006000000000007080907604700060312.
+
+ Countdown To generate the dataset, we randomly sampled the target and input numbers for each instance. Pairs that have
+ no solution were excluded. For tokenization, we assigned unique tokens to each number and symbol. The target sequence is
+ represented as:
+
+                           58 84 48 62 96 62 - 58 = 4 48 / 4 = 12 84 + 12 = 96 .
+
+ The model learns to predict the target sequence from the input:
+
+                                 58 84 48 62 96 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .
+
+  C.1.2. T RAINING AND T EST ACCURACY C ORRELATION FOR E DIT D ISTANCE
+ Given that our study focuses on function approximation capabilities, one might question whether it is appropriate to rely
+ on test evaluations, which are influenced by generalization. Here, we confirm that there is a strong correlation between
+ training and test results, validating this approach. Figure 5 demonstrates a strong positive correlation between training and
+ test accuracy, enabling the evaluation of approximation power through test accuracy.
+
+                   Train Accuracy vs. Number of Loops                                        Test Accuracy vs. Number of Loops
+             0.9
+                   w/o time depnedncy                                                        w/o time depnedncy
+             0.8   w/ timestep encoding                                                0.8   w/ timestep encoding
+
+
+Train Accuracy                                                             Test Accuracy
+             0.7
+             0.6                                                                       0.6
+             0.5
+             0.4                                                                       0.4
+                   20       40       60            80         100                            20       40       60        80      100
+                             Number of Loops                                                           Number of Loops
+                         Figure 5. Training and test accuracy for the edit distance task with a sequence length of 60.
+
+
+
+                                                                      33
+                                           On Expressive Power of Looped Transformers
+
+C.1.3. M ODEL AND T RAINING C ONFIGURATION
+We used Looped Transformers with 4 attention heads and a 256-dimensional embedding. The AdamW optimizer (Loshchilov
+& Hutter, 2018) was used with β1 = 0.9, β2 = 0.999, a weight decay of 0.01, and a linear learning rate decay scheduler
+starting at lr = 10−4 and ending at 0, with 5 warm-up steps. Training consisted of 50 epochs for reasoning, 200K steps for
+in-context learning, and 100K iterations for language modeling, using a batch size of 64. For time-dependent models, γ(t)
+and α(t) were initialized as zero and one vectors, respectively, following Peebles & Xie (2023). The input embeddings are
+added at each loop iteration. Furthermore, for Sudoku and in-context learning tasks, the output of each intermediate loop is
+incorporated into the loss as (Yang et al., 2023).
+
+C.2. In-Context Learning
+We followed the setting of Yang et al. (2024). The problem is to learn the function class from a given sequence composed of
+the pairs of input xi and output values f (xi ). The input for model is (x1 , f (x1 ), . . . , xk , f (xk ), xtest ), and model learns to
+predict f (xtest ). The model is trained on f (xk ) and its performance is evaluated on f (xtest ) using the squared error.
+We use depth-4 decision trees with 20-dimensional inputs. Each function in this class is represented by a full binary tree
+with 16 leaf nodes. Non-leaf nodes are associated with specific input coordinates, while leaf nodes are assigned target
+values. To evaluate f(x), the tree is traversed from the root, moving to the right if the coordinate value is positive and to
+the left otherwise. Inputs and leaf node values are sampled from N(0,I), and the coordinates for non-leaf nodes are drawn
+uniformly at random. Our training setup follows the approach of Yang et al. (2024). Following the curriculum training
+approach of Garg et al. (2022); Yang et al. (2024), we progressively increase the task dimensionality from 5 to 20 in steps of
+1 every 5000 steps, while the sequence length increases from 26 to 101 in increments of 5 over the same interval.
+
+C.3. Language Modeling
+Tokenization is performed using byte-pair encoding, following GPT-2 (Radford et al., 2019). The Transformer model is
+based on the GPT-2 decoder architecture (Radford et al., 2019). The baseline standard Transformer model consists of 6
+layers, 8 attention heads, and an embedding size of 512. The Looped Transformer has a 1 layer, 12 attention heads, and
+a hidden dimension of 768, which were chosen to match the parameter size of the baseline. We initialize γ(t) as zero
+vectors and α(t) as one vector for time-dependent models. The AdamW optimizer (Loshchilov & Hutter, 2018) is used with
+β1 = 0.9, β2 = 0.95, a weight decay of 1 × 10−4 , and a learning rate schedule with 2000 warmup steps. The maximum
+learning rate is set to 2 × 10−4 and decays to 6 × 10−5 using a cosine schedule. Training is conducted for 100k iterations
+with a batch size of 48 and a block size of 1024.
+
+D. Disccusion
+Multiple Layers A natural question is whether our analysis, which focuses on single-layer Looped Transformers, can
+be extended to multi-layer architectures. We restricted our analysis to a single layer in order to highlight a key strength
+of Looped Transformers—namely, their universality as function approximators even with just one layer. A more specific
+question is whether multi-layer Looped Transformers can overcome potential limitations inherent to the single-layer design.
+While it is conceivable that deeper architectures but with fixed-depth feedforward layers may achieve better approximation
+accuracy, this remains an open question. The difficulty lies in the fact that such improvements are not captured in terms of
+asymptotic order but rather in constants, which are harder to analyze theoretically. For instance, if we allow a logarithmic
+number of layers depending on the desired approximation precision, then even our current construction may overcome
+the limitations of the looped architecture. However, this deviates from our main objective, which is to characterize the
+approximation rate solely in terms of the number of loops.
+
+Additional Experiments To assess the model’s sensitivity to input continuity, we designed a perturbed version of the
+WikiText-103 dataset, where 10% of the tokens were randomly replaced. We trained models with and without timestep
+encoding and evaluated both their memorization performance and continuity behavior. Continuity was measured by applying
+small perturbations to the input and quantifying the change in output embeddings. The model with timestep encoding showed
+improved memorization (cross-entropy loss reduced from 4.32 to 4.18) and a significant reduction in continuity coefficients
+(from 130.6 to 21.5). These results suggest that timestep encoding not only enhances stability under perturbations but also
+enables more faithful input-output mappings, thereby improving both robustness and learning efficiency.
+
+
+                                                                   34
+

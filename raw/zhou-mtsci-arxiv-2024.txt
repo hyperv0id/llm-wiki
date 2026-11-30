@@ -1,0 +1,736 @@
+                                              MTSCI: A Conditional Diffusion Model for Multivariate Time
+                                                            Series Consistent Imputation
+                                                             Jianping Zhou                                                       Junhao Li                                  Guanjie Zheng∗
+                                                   Shanghai Jiao Tong University                                  Shanghai Jiao Tong University                     Shanghai Jiao Tong University
+                                                          Shanghai, China                                               Shanghai, China                                   Shanghai, China
+                                                     jianpingzhou@sjtu.edu.cn                                       Lijunhao_hz@sjtu.edu.cn                             gjzheng@sjtu.edu.cn
+
+                                                                                             Xinbing Wang                                          Chenghu Zhou
+                                                                                  Shanghai Jiao Tong University                              Chinese Academy of Sciences
+
+
+
+
+arXiv:2408.05740v1 [cs.LG] 11 Aug 2024
+                                                                                        Shanghai, China                                             Beijing, China
+                                                                                      xwang8@sjtu.edu.cn                                         zhouch@Ireis.ac.cn
+
+                                         ABSTRACT                                                                                        KEYWORDS
+                                         Missing values are prevalent in multivariate time series, compro-                               Multivariate Time Series Imputation, Intra consistency, Inter con-
+                                         mising the integrity of analyses and degrading the performance of                               sistency
+                                         downstream tasks. Consequently, research has focused on multivari-                              ACM Reference Format:
+                                         ate time series imputation, aiming to accurately impute the missing                             Jianping Zhou, Junhao Li, Guanjie Zheng, Xinbing Wang, and Chenghu
+                                         values based on available observations. A key research question                                 Zhou. 2024. MTSCI: A Conditional Diffusion Model for Multivariate Time
+                                         is how to ensure imputation consistency, i.e., intra-consistency be-                            Series Consistent Imputation. In Proceedings of the 33rd ACM International
+                                         tween observed and imputed values, and inter-consistency between                                Conference on Information and Knowledge Management (CIKM ’24), October
+                                         adjacent windows after imputation. However, previous methods                                    21–25, 2024, Boise, ID, USA. ACM, New York, NY, USA, 10 pages. https:
+                                         rely solely on the inductive bias of the imputation targets to guide                            //doi.org/10.1145/3627673.3679532
+                                         the learning process, ignoring imputation consistency and ulti-
+                                         mately resulting in poor performance. Diffusion models, known for                               1    INTRODUCTION
+                                         their powerful generative abilities, prefer to generate consistent re-                          Multivariate time series data widely exists in various real-world ap-
+                                         sults based on available observations. Therefore, we propose a con-                             plications, e.g., transportation [29, 36], meteorology [1, 17], health-
+                                         ditional diffusion model for Multivariate Time Series Consistent                                care [37], energy [2], etc. The integrity of time series plays a crucial
+                                         Imputation (MTSCI). Specifically, MTSCI employs a contrastive                                   role on tasks such as forecasting [26, 48] and classification [22].
+                                         complementary mask to generate dual views during the forward                                    However, missing data is a common issue in real-world datasets
+                                         noising process. Then, the intra contrastive loss is calculated to                              due to device failures, communication interruptions, and human
+                                         ensure intra-consistency between the imputed and observed values.                               errors [16, 34], which impairs the downstream task performance
+                                         Meanwhile, MTSCI utilizes a mixup mechanism to incorporate con-                                 and renders the integrity analysis approaches inapplicable. Conse-
+                                         ditional information from adjacent windows during the denoising                                 quently, multivariate time series imputation, which aims to accu-
+                                         process, facilitating the inter-consistency between imputed samples.                            rately impute missing values using available observations, arises
+                                         Extensive experiments on multiple real-world datasets demonstrate                               as an important research question.
+                                         that our method achieves the state-of-the-art performance on mul-                                   Early studies are based on statistical learning [4, 13] and ma-
+                                         tivariate time series imputation task under different missing scenar-                           chine learning methods [20, 40, 46]. Subsequently, numerous deep
+                                         ios. Code is available at https://github.com/JeremyChou28/MTSCI.                                learning-based methods have been proposed. Some approaches [5,
+                                                                                                                                         6, 9, 33] treat the imputation task as a deterministic point estima-
+                                         CCS CONCEPTS                                                                                    tion problem, while others [3, 8, 12, 35, 45] view it as a probabilistic
+                                         • Information systems → Data mining; • Computing method-                                        generative problem. However, these methods rely solely on the
+                                         ologies → Artificial intelligence.                                                              inductive bias of artificially simulated imputation targets to guide
+                                                                                                                                         the learning process, as illustrated in Figure 1 (a), neglecting the
+                                         ∗ Corresponding author                                                                          crucial aspect of imputation consistency.
+                                                                                                                                             The imputation consistency can be divided into two categories:
+                                                                                                                                         (i)intra-consistency and (ii)inter-consistency. As shown in Fig-
+                                         Permission to make digital or hard copies of all or part of this work for personal or
+                                         classroom use is granted without fee provided that copies are not made or distributed           ure 1 (b), consider two samples of adjacent windows in incom-
+                                         for profit or commercial advantage and that copies bear this notice and the full citation       plete time series. Intra-consistency implies that the imputed values,
+                                         on the first page. Copyrights for components of this work owned by others than the              guided by observed values, should facilitate the reconstruction of
+                                         author(s) must be honored. Abstracting with credit is permitted. To copy otherwise, or
+                                         republish, to post on servers or to redistribute to lists, requires prior specific permission   observed values, ensuring consistency between imputed and ob-
+                                         and/or a fee. Request permissions from permissions@acm.org.                                     served values, thereby reducing imputation bias. Inter-consistency
+                                         CIKM ’24, October 21–25, 2024, Boise, ID, USA.                                                  means that when imputing a single sample, the sample from the
+                                         © 2024 Copyright held by the owner/author(s). Publication rights licensed to ACM.
+                                         ACM ISBN 979-8-4007-0436-9/24/10                                                                adjacent window should be considered to ensure that the complete
+                                         https://doi.org/10.1145/3627673.3679532                                                         sample maintains temporal consistency with the adjacent window.
+CIKM ’24, October 21–25, 2024, Boise, ID, USA.                                            Jianping Zhou, Junhao Li, Guanjie Zheng, Xinbing Wang, and Chenghu Zhou
+
+
+
+   Blue Line: Observed       Orange Line: Imputed       Green Line: Reconstructed      the concept of imputation consistency in multivariate time series
+                                                                                       imputation task as intra-consistency and inter-consistency.
+ 𝑡−𝐿                     𝑡        𝑡−𝐿                      𝑡                   𝑡+𝐿
+                                                                                     • We propose MTSCI, a conditional diffusion model for multivari-
+                                                                                       ate time series consistent imputation, incorporating a comple-
+                                                                                       mentary mask strategy and a mixup mechanism to realize intra-
+                                                                                       consistency and inter-consistency.
+                                                                                     • We conduct extensive experiments on multiple real-world
+                                                                                       datasets to demonstrate the effectiveness of MTSCI. The results
+                                                                                       indicate that our method achieves the state-of-the-art perfor-
+                                                                                       mance on multivariate time series imputation task under different
+                                                                                       missing data scenarios.
+
+
+                                                                                     2   RELATED WORK
+                                     Intra Consistency
+                                                                                     Existing multivariate time series imputation methods can be divided
+                                                    Inter Consistency                into four categories: statistical-based methods, machine learning-
+  (a) Previous methods                                (b) Ours                       based methods, deterministic deep models and probabilistic genera-
+                                                                                     tive models. (i) Statistical methods, such as Mean, Median [13] and
+                                                                                     KNN [4], utilize the statistical indicators to impute missing values.
+Figure 1: (a) Previous methods only use the observed values
+                                                                                     (ii) Machine learning methods like linear imputation, state-space
+in a single window to impute missing values. (b) Our method
+                                                                                     models [10] and MICE [40] impute missing values based on linear
+uses the adjacent window to assist in imputation to maintain
+                                                                                     dynamics assumptions. Other machine learning methods like low-
+inter-consistency, and constraints the imputed targets recip-
+                                                                                     rank matrix factorization, e.g., NMF [20], TRMF [46], TIDER [25],
+rocally reconstruct the observed values for intra-consistency.
+                                                                                     factorize incomplete data into low-rank matrices and impute miss-
+                                                                                     ing values using the product of these matrices. However, these
+                                                                                     methods struggle with capturing the nonlinear dynamics and han-
+This concept coincides with the idea of good continuity in the
+                                                                                     dling large datasets. (iii) Deterministic deep models treat imputation
+temporal samples of adjacent windows [37]. However, no existing
+                                                                                     as a deterministic point estimation problem. For instance, GRUD [6]
+imputation method addresses the issue of imputation consistency
+                                                                                     uses the last observation and mean of observations to represent
+in multivariate time series imputation task.
+                                                                                     missing patterns. BRITS [5] employs bidirectional recurrent neural
+    Nowadays, diffusion models exhibit powerful generative abil-
+                                                                                     networks to capture temporal features. mTAN [33] and SAITS [9]
+ities in synthesizing images [31], audio [7], text [14], and time
+                                                                                     design attention mechanisms to capture temporal dependencies.
+series [35]. Compared to other models, diffusion models are more
+                                                                                     TimesNet [42] transforms 1D time series to 2D space to capture com-
+inclined to generate data consistent with the distribution of ob-
+                                                                                     plex temporal variations, achieving state-of-the-art performance in
+served data, which aligns well with the concept of imputation
+                                                                                     multiple time series tasks, including imputation. However, deter-
+consistency [18]. Therefore, to address the aforementioned issues,
+                                                                                     ministic methods fall short of modeling imputation uncertainties.
+we propose MTSCI, a conditional diffusion model for Multivariate
+                                                                                     (iv) Probabilistic generative models view imputation as a missing
+Time Series Consistent Imputation. MTSCI employs a contrastive
+                                                                                     values generation problem. For example, GP-VAE [19] combines
+complementary mask strategy during the noising process and a
+                                                                                     the VAE [19] and Gaussian process to model incomplete time se-
+mixup mechanism that incorporates conditional information from
+                                                                                     ries. GAIN [45] uses a GAN [15] with a hint mechanism to aid
+adjacent windows, effectively guiding the model to maintain con-
+                                                                                     imputation. McFlow [30] leverages normalizing flow generative
+sistency and improving imputation performance. Specifically, (i)
+                                                                                     models and Monte Carlo sampling for imputation. CSDI [35] and
+the complementary mask strategy, which self-supervises the gen-
+                                                                                     MIDM [39] utilize conditional diffusion models to generate missing
+eration of complementary pairs of samples when simulating the
+                                                                                     values by treating the observed values as conditional information.
+imputation targets, imposes contrastive loss to teach the model
+                                                                                     CSBI [8] employs the Schrödinger bridge algorithm for imputation.
+to maintain intra-consistency between the observed and imputed
+                                                                                     PriSTI [24] extracts conditional information for spatio-temporal
+values. (ii) The mixup mechanism incorporates the temporal char-
+                                                                                     imputation using geographic data. However, these methods only
+acteristics of the adjacent window as conditional information to
+                                                                                     use the inductive bias on imputation targets to guide the learning
+assist in the imputation of current window during the training
+                                                                                     process, which is insufficient to maintain intra-consistency between
+stage, thus preserving inter-consistency between adjacent windows.
+                                                                                     observed and imputed values within a sequence, as well as inter-
+Experimental results on three real-world datasets demonstrate that
+                                                                                     consistency between imputed sequences.
+our method achieves state-of-the-art performance with average
+                                                                                         Although there are no imputation methods considering the
+improvements of 17.88% in MAE, 15.09% in RMSE, and 13.64% in
+                                                                                     imputation consistency, other studies have explored consistency
+MAPE compared to baseline methods.
+                                                                                     strategies in time series analysis. Time series representation meth-
+    In summary, the main contributions of our work are as follows:
+                                                                                     ods [37, 44] propose a consistency strategy in the sampling process,
+• Motivated by the neglect of imputation consistency in existing                     where time segments within adjacent windows exhibit high pat-
+  time series imputation methods, we systematically summarize                        tern consistency, such as consistent trends, periods and amplitudes.
+MTSCI: A Conditional Diffusion Model for Multivariate Time Series Consistent Imputation                                      CIKM ’24, October 21–25, 2024, Boise, ID, USA.
+
+
+TS2Vec [47] and TS-TCC [11] utilize data augmentation to generate                         estimation, the denoising network 𝜖𝜃 predicts the noise, and then
+multiple views for contrastive learning, thereby learning consistent                      obtains the mean 𝜇𝜃 (x𝑘 , 𝑘):
+representations. TF-C [50], CoST [41] consider that sequence depen-
+                                                                                                                     1        1 − 𝛼𝑘
+dencies of a time series remain consistent during transformations                                     𝜇𝜃 (x𝑘 , 𝑘) = √ x𝑘 − √        √ 𝜖𝜃 (x𝑘 , 𝑘).                     (5)
+between the time and frequency domains. However, these methods                                                       𝛼𝑘      1 − 𝛼¯𝑘 𝛼 𝑘
+concentrate on complete time series, falling short in addressing
+                                                                                          The denoising network 𝜖𝜃 is trained by minimizing the loss L𝜖 :
+multivariate time series imputation task.
+                                                                                                                L𝜖 = E𝑘,x0 ,𝜖 ∥𝜖 − 𝜖𝜃 (x𝑘 , 𝑘)∥ 22 .                   (6)
+3     PRELIMINARIES
+In this section, we define the problem of multivariate time series                        For x0 estimation, the denoising network x𝜃 predicts the value x0 ,
+imputation, and then introduce the background of diffusion models                         and then obtains the mean 𝜇𝜃 (x𝑘 , 𝑘):
+and conditional diffusion models.                                                                              √                       √
+                                                                                                                𝛼 𝑘 (1 − 𝛼¯𝑘 −1 )       𝛼¯𝑘 −1 𝛽𝑘
+                                                                                                 𝜇𝜃 (x𝑘 , 𝑘) =                    x𝑘 +            x (x , 𝑘). (7)
+3.1     Problem Definition                                                                                          1 − 𝛼¯𝑘             1 − 𝛼¯𝑘 𝜃 𝑘
+    Definition 1 (Multivariate Time Series.). The multivari-                              The denoising network x𝜃 is trained by minimizing the loss Lx :
+ate time series denoted as X ∈ R𝑇 ×𝐶 contains 𝐶 features with length
+𝑇 . The mask matrix denoted as M ∈ {0, 1}𝑇 ×𝐶 indicates whether                                                Lx = E𝑘,x0 ,𝜖 ∥x0 − x𝜃 (x𝑘 , 𝑘)∥ 22 .                   (8)
+the values is observed or missing, where M𝑖,𝑗 = 1 indicates X𝑖,𝑗 is
+observed, and M𝑖,𝑗 = 0 indicates X𝑖,𝑗 is missing. Then, the observed                      3.3     Conditional Diffusion Models
+values in X is denoted as X𝑜 = X ⊙ M, the missing values in X is                          The multivariate time series imputation task aims to impute miss-
+denoted as X𝑚 = X ⊙ (1 − M).                                                              ing values X𝑚 ∈ R𝑇 ×𝐶 based on the conditional information of
+   Problem 1 (Multivariate Time Series Imputation.).                                      observed values X𝑜 ∈ R𝑇 ×𝐶 . The forward noising process and back-
+Given the multivariate time series X and the mask matrix M ∈                              ward denoising process of conditional diffusion model to impute
+{0, 1}𝑇 ×𝐶 over 𝑇 time slices, our task of multivariate time series                       missing values are defined as follows:
+imputation is to estimate the missing values or corresponding distribu-                                                   𝑇
+                                                                                                                          Ö
+tions in X. The problem can be formulated as learning a probabilistic                           𝑝𝜃 (x𝑚   𝑜          𝑚
+                                                                                                                                𝑝𝜃 (x𝑚      𝑚        𝑚
+                                                                                                     0 |x0 ) := 𝑝 (x𝑇 )              𝑘 −1 |x𝑘 , c), x𝑇 ∈ N (0, I),     (9)
+imputation function 𝑝𝜃 :                                                                                                  𝑘=1
+                              𝑚𝑎𝑥 𝑝𝜃 (X𝑚 |X𝑜 ),                              (1)
+                                𝜃                                                             𝑝𝜃 (x𝑚      𝑚 𝑜             𝑚           𝑚               𝑚
+                                                                                                   𝑘 −1 |x𝑘 , x0 ) := N (x𝑘 −1 ; 𝜇𝜃 (x𝑘 , 𝑘 |c), 𝜎𝜃 (x𝑘 , 𝑘 |c)I),    (10)
+where the goal is to approximate the real the conditional distribution
+                                                                                          where c = F (x𝑜0 ) is the conditional information output of the
+𝑝𝜃 (X𝑚 |X𝑜 ) or minimize the estimation error on missing positions.
+                                                                                          conditioning network F . By repeatedly running the denoising step
+                                                                                          in (10) till 𝑘 = 1, the imputed value x̂𝑚
+                                                                                                                                  0 is obtained.
+3.2     Diffusion Models
+A well-known diffusion model is the denoising diffusion proba-                            4     METHODOLOGY
+bilistic model (DDPM) [18], which contains the forward noising
+                                                                                          In this section, we elaborate on our model, MTSCI, which is de-
+process and the backward denoising process. During the forward
+                                                                                          signed to tackle the multivariate time series imputation task. We
+noising process, an input x0 is gradually corrupted to a Gaussian
+                                                                                          start with an overview of MTSCI in Section 4.1. Then, we intro-
+noise vector, which can be defined by the following Markov chain:
+                                                                                          duce the contrastive consistency on forward noising process in
+                𝑇
+                Ö                                        √︁                               Section 4.2. Following that, we explain the consistency-assured
+𝑞(x𝑇 |x0 ) :=         𝑞(x𝑘 |x𝑘 −1 ), 𝑞(x𝑘 |x𝑘 −1 ) := N ( 1 − 𝛽𝑘 x𝑘 −1, 𝛽𝑘 I),            denoising process in Section 4.3. Finally, we outline the algorithm
+                𝑘=1                                                                       procedures for both the training and inference stages.
+                                                               (2)
+where 𝛽𝑘 ∈ [0, 1] represents the noise level. Then, sampling of
+                                          √                                               4.1     Overview
+x𝑘 can be written as 𝑞(x𝑘 |x0 ) = N (x𝑘 ; 𝛼¯𝑘 x0, (1 − ¯
+                                                       𝛼I), where
+     Î𝑘
+𝛼¯𝑘 = 𝑠=1 𝛼𝑠 , and 𝛼𝑘 = 1 − 𝛽𝑘 . Thus, x𝑘 can be simply obtained                          MTSCI is a conditional diffusion model for multivariate time series
+as:                                                                                       consistent imputation. As shown in Figure 2, the "sampled" window
+                         √︁        √︁                                                     𝑥𝑡 −𝐿:𝑡 is sampled for imputation. First, we use contrastive comple-
+                    x𝑘 = 𝛼¯𝑘 x0 + 1 − 𝛼¯𝑘 𝜖,                   (3)
+                                                                                          mentary mask to generate two views for contrastive consistency on
+where 𝜖 is a Gaussian noise. During the backward denoising pro-                           noising process. Then, we utilize the intra contrastive module and
+cess, DDPM considers the following specific parameterization of                           inter-consistency condition network for consistency-assured de-
+𝑝𝜃 (x𝑘 −1 |x𝑘 ):                                                                          noising process, where the intra contrastive module is to calculate
+                                                                                          contrastive loss between two views, ensuring the intra-consistency
+            𝑝𝜃 (x𝑘 −1 |x𝑘 ) = N (x𝑘 −1 ; 𝜇𝜃 (x𝑘 , 𝑘), 𝜎𝜃 (x𝑘 , 𝑘)),          (4)
+                                                                                          between imputed and observed values. The inter-consistency con-
+where the variance 𝜎𝜃 (x𝑘 , 𝑘) is usually fixed as 𝜎 2 I and the mean                     dition network is to incorporate the conditional information from
+𝜇𝜃 (x𝑘 , 𝑘) is defined by a denoising network (x𝜃 or 𝜖𝜃 ). For noising                    "context" window for consistency between adjacent windows.
+CIKM ’24, October 21–25, 2024, Boise, ID, USA.                                                     Jianping Zhou, Junhao Li, Guanjie Zheng, Xinbing Wang, and Chenghu Zhou
+
+
+                                                                                                                                             𝒙𝒕−𝑳:𝒕 ：Sampled Window
+                  𝑥1,𝑡−𝐿:𝑡
+                                Noising                              Linear              Encoder          𝒛𝟏        Decoder           ො𝝐𝜽
+                                                                                                                                             𝒙𝒕:𝒕+𝑳：Context Window
+                                                                               p
+                                                                                                                                                  ො𝝐𝜽 ：Predicted noise
+                   ×m
+
+
+                                          𝒙𝒕−𝑳:𝒕       Conv 1×1
+                𝒙𝒕−𝑳:𝒕       𝒙𝒕:𝒕+𝑳                                                                                                           𝓛: Total loss
+
+                                                                   Mixup       Linear        c        𝝀 𝓛𝑪𝑳     +    𝓛𝝐       =   𝓛          𝓛𝝐: Denoising loss
+
+              Sampled        Context      𝒙𝒕:𝒕+𝑳       Conv 1×1                                                                             𝓛𝑪𝑳: Intra contrastive loss
+
+                                                                                                                                              𝝀: Weight coefficient
+                                                   Inter-consistency Condition Network
+                   ×(1-m)
+                                                                                p
+                  𝑥2,𝑡−𝐿:𝑡      Noising                              Linear              Encoder          𝒛𝟐        Decoder           ො𝝐𝜽     p     Diffusion step embedding
+
+            Contrastive Consistency         Consistency-Assured                                                                               c      Conditional embedding
+              on Noising Process             Denoising Process                               Intra Contrastive Module
+
+
+
+Figure 2: Overview of MTSCI. The intra contrastive module is used to maintain intra-consistency between imputed and observed
+values. The inter-consistency condition network is utilized to facilitate the inter-consistency between adjacent windows. The
+model is optimized using a combination of denoising loss L𝜃 and intra contrastive loss L𝐶𝐿 .
+
+
+4.2     Contrastive Consistency on Noising Process                                         constrain the two views generated in Section 4.2, enabling the
+Goal: Previous works directly use a random mask strategy to gen-                           imputed and observed values to reconstruct each other(intra con-
+erate imputation targets and utilize the remaining observations                            sistency). Subsequently, we utilize the "context" window to provide
+to impute them. However, this approach does not guarantee con-                             supplemental conditional information, combined with the observed
+sistency between the imputed and the observed values, meaning                              conditional information in the "sampled" window via a mixup mech-
+the imputed values cannot guide the network to reconstruct the                             anism, to teach the model to impute the "sampled" window while
+observed values. This results in overfitting some outliers and then                        considering the "context" window(inter-consistency).
+leads to deviations between the imputed values and their ground-                           4.3.1 Intra Contrastive Module( Intra-consistency). The noised
+truth. To address this, we utilize a contrastive complementary mask                        contrastive pairs obtained from Section 4.2.2 are input into the
+strategy for the "sampled" window of the incomplete time series,                           denoising network, producing the embedding 𝑧 1 and 𝑧 2 after the
+generating a pair of samples where the imputation targets and ob-                          encoder. Then, we calculate the representation similarity between
+servations are complementary. This approach ensures that MTSCI                             𝑧 1 and 𝑧 2 . To be specific, suppose that the number of samples in one
+learns to impute missing values consistent with the observed values                        batch is 𝑁 , then after applying the complementary mask, we have
+during training.                                                                           2𝑁 views of samples. Inspired by the cross-entropy formulation of
+4.2.1 Contrastive Complementary Mask. We refer to the input into                           contrastive loss in previous works [11, 21], we calculate the intra
+the MTSCI as the "sampled" window, denoted as 𝑥𝑡 −𝐿:𝑡 , and the "con-                      contrastive loss as follows:
+text" window is denoted as 𝑥𝑡 :𝑡 +𝐿 . Using the complementary mask                                               1          𝑒𝑥𝑝 (𝑠𝑖𝑚(𝑧𝑖1, 𝑧𝑖2 )/𝜏)
+                                                                                                        L𝐶𝐿 =      log Í2𝑁                                  ,                  (12)
+                                                                                                                        𝑚=1 1 [𝑚≠𝑖 ] 𝑒𝑥𝑝 (𝑠𝑖𝑚(𝑧 1 , 𝑧 2 )/𝜏
+strategy, we generate two views of the "sampled" window. Based on                                                𝑁                               𝑖 𝑚
+a random mask matrix 𝑚 from self-supervised mask modeling pro-
+cess, we consider 𝑥 1,𝑡 −𝐿:𝑡 = 𝑚⊙𝑥𝑡 −𝐿:𝑡 and 𝑥 2,𝑡 −𝐿:𝑡 = (1−𝑚)⊙𝑥𝑡 −𝐿:𝑡                    where 𝑠𝑖𝑚(𝑢, 𝑣) = 𝑢𝑇 𝑣/∥𝑢 ∥∥𝑣 ∥ is the cosine similarity, 1𝑚≠𝑖 ∈
+as the two views, where ⊙ denotes element-wise production. The                             {0, 1} is an indicator function, 𝜏 is a temperature parameter. By
+selection of mask patterns and mask ratios in the self-supervised                          constraining the representation similarity between two views gen-
+mask modeling process is discussed in Section 5.1.                                         erated by complementary mask strategy, the model learns to ensure
+                                                                                           that the imputed values can also reconstruct the observed values
+4.2.2 Noising. Take the 𝑥 1,𝑡 −𝐿:𝑡 as an example, the imputation                           during the imputation process.
+target and conditional observation are denoted as x𝑡𝑎           𝑡𝑎
+                                                          0 = 𝑥 1,𝑡 −𝐿:𝑡 ,
+x0 = 𝑥 1,𝑡 −𝐿:𝑡 , respectively. Based on (3), we obtain the noised x𝑘𝑡𝑎 :
+ 𝑐𝑜     𝑐𝑜                                                                                 4.3.2 Inter-consistency Condition Network( Inter-consistency).
+                                                                                           Existing methods only use the observed values to impute imputa-
+                              √︁        √︁
+                       x𝑘𝑡𝑎 = 𝛼¯𝑘 x𝑡𝑎
+                                   0 + 1 − 𝛼¯𝑘 𝜖,                   (11)                   tion targets in "sampled" window, ignoring the conditional informa-
+                                                                                           tion of the "context" window actually. To address this problem, we
+where 𝜖 is sampled from N (0, I) with the same size as x𝑘𝑡𝑎 .                              utilize the "context" window to provide supplemental conditional
+                                                                                           information, teaching the model to impute the "sampled" window
+4.3     Consistency-Assured Denoising Process                                              while maintaining the contextual consistency on adjacent windows.
+Goal: The goal is to introduce how consistency strategies can be                           Although the "context" window is accessible during training, it is
+ensured in the backward denoising process to enhance imputa-                               not available during inference. Therefore, we incorporate a mixup
+tion performance. We first introduce the intra contrastive loss to                         mechanism [32, 49] to combine the conditional information in the
+MTSCI: A Conditional Diffusion Model for Multivariate Time Series Consistent Imputation                                 CIKM ’24, October 21–25, 2024, Boise, ID, USA.
+
+
+"sampled" window with that in the "context" window as follows:                            where H𝑙𝑖𝑛𝑣 represents the output of 𝑙-th layer, 𝐿 is the number of
+            𝑐𝑜                                                                            encoder layers.
+           x𝑚𝑖𝑥 = m𝑘 ⊙ 𝑥 1,𝑡
+                         𝑐𝑜               𝑘         𝑐𝑜
+                             −𝐿:𝑡 + (1 − m ) ⊙ F (𝑥 2,𝑡 :𝑡 +𝐿 ),                  (13)
+         𝑐𝑜 represents the mixed conditional information, m𝑘 is a
+where x𝑚𝑖𝑥                                                                                4.4    Training
+mixing coefficient matrix sampled from the uniform distribution                           During the training process, for each predicted noise ˆ𝜖, we calculate
+U (0, 1), and F is a convolution function with 1 × 1 kernel size.                         the denoising loss L𝜖 as follows:
+Notably, we only utilize "context" windows during the training                                            L𝜖 = Ex𝑡𝑎 ,𝜖∼N (0,I),𝑘 L𝜖 (𝑘),
+                                                                                                                  0
+stage, while during the inference stage, we set all elements in m𝑘 to                                                                                       (21)
+           𝑐𝑜 is passed through a linear layer to obtain the hidden
+1. Then, x𝑚𝑖𝑥                                                                                         L𝜖 (𝑘) = ∥(1 − M) ⊙ (𝜖 − 𝜖𝜃 (x𝑘𝑡𝑎 , 𝑘 |c))∥ 22 .
+representations c:                                                                        Then, the total loss L is obtained by adding the denoising loss L𝜖
+                                      𝑐𝑜
+                         c = Linear(x𝑚𝑖𝑥  ).                     (14)                     and the intra contrastive loss L𝐶𝐿 with weighted coefficient 𝜆:
+Subsequently, the conditional information representation c, which                                                   L = L𝜖 + 𝜆L𝐶𝐿 .                              (22)
+incorporates information from adjacent windows, is used in the
+                                                                                          The complete training procedure is shown in Algorithm 1.
+encoder of the denoising network to capture dependencies between
+observed and missing values.
+                                                                                            Algorithm 1: Training process of MTSCI.
+4.3.3 Denoising Network. The denoising network accepts the                                   Input: Incomplete time series X, mask matrix M, the
+noised "sampled" window and the conditional information rep-                                        number of diffusion steps 𝐾, the noise levels 𝛼¯𝑘 .
+resentation c to predict the noise at missing positions, and then                            Output: The optimized denoising network 𝜖𝜃
+generate the imputed values.                                                               1 repeat
+Embedding: First, the noised "sampled" window x𝑘𝑡𝑎 is embed on                             2    sample the "sampled" window 𝑥𝑡 −𝐿:𝑡 and its "context"
+a linear layer, plus with the diffusion step representation p𝑘 to                                window 𝑥𝑡 :𝑡 +𝐿 ;
+acquire the hidden representation ℎ:                                                       3    generate two views by complementary mask based on
+                          ℎ = Linear(x𝑘𝑡𝑎 ) + p𝑘 ,                                (15)           random mask matrix 𝑚: 𝑚 ⊙ 𝑥𝑡 −𝐿:𝑡 and
+                                                                                                  (1 − 𝑚) ⊙ 𝑥𝑡 −𝐿:𝑡 ;
+                  p𝑘 = FeedForward(𝑘𝑒𝑚𝑏𝑒𝑑𝑑𝑖𝑛𝑔 (𝑘)),                               (16)     4    sample 𝑘 ∼ Uniform(1,· · · ,𝐾), 𝜖 ∼ N (0, I) ;
+                                         0×4
+         𝑘𝑒𝑚𝑏𝑒𝑑𝑑𝑖𝑛𝑔 (𝑘) = [𝑠𝑖𝑛(10        𝑤−1   𝑘), · · · , 𝑠𝑖𝑛(10
+                                                                    𝑤×4
+                                                                    𝑤−1    𝑘),             5    obtain the noised x𝑘𝑡𝑎 using (11);
+                                         0×4                         𝑤×4
+                                                                                  (17)     6    obtain the diffusion step embedding using (16) and (17);
+                               𝑐𝑜𝑠 (10   𝑤−1   𝑘), · · · , 𝑐𝑜𝑠 (10   𝑤−1   𝑘)],            7    obtain the mixed conditional information x𝑚𝑖𝑥  𝑐𝑜 by (13);
+where FeedForward(·) is a two fully-conncted layers with the 𝑆𝑖𝐿𝑈                          8
+                                                                                                         𝑐𝑜 to acquire conditional embedding c;
+                                                                                                use the x𝑚𝑖𝑥
+activation function, 𝑘𝑒𝑚𝑏𝑒𝑑𝑑𝑖𝑛𝑔 is 𝑑-dimension vectors, 𝑤 = 𝑑2 .                           9    use the denoising network to predict the noise 𝜖ˆ by (19)
+Then, the ℎ is sent to the encoder to learn the temporal and variable                            and (20);
+dependencies.
+                                                                                          10    obtain the embedding 𝑧 1, 𝑧 2 of the contrastive pairs after
+Encoder: First, a linear layer is utilized to fuse the input, and then,
+                                                                                                 the encoder of denoising network;
+we utilize the single-layer vanilla transformer block [38] to cap-
+ture the temporal dependency. Inspired by the recent work iTrans-                         11    calculate the intra contrastive loss L𝐶𝐿 using (12);
+former [26], we introduce another single-layer invert transformer                         12    calculate the denoising loss L𝜖 using (21);
+block to capture the variable dependency. The encoder is stacked by                       13    calculate the total loss L using (22);
+multiple encoder-layers. For a single encoder-layer, the dependency                       14    Update the gradient ∇𝜃 L;
+extraction process is defined as follows:                                                 15 until converged;
+
+                    H = Trm(Linear(ℎ) + TE(ℎ)),
+                                                                                  (18)
+                H𝑖𝑛𝑣 = iTrm(Transpose(H) + FE(H))),
+where H is the output of transformer, H𝑖𝑛𝑣 is the output of inverted
+                                                                                          4.5    Inference
+transformer, Trm represents the transformer block, iTrm represents                        During the inference process, all elements in the mixing coefficient
+the itransformer block, TE(·) represents the temporal position em-                        matrix is set to 1. By repeatedly running the denoising step till k
+bedding, FE(·) represents the feature position embedding.                                 equals 1, we obtain the 𝜖ˆ as the final predicted noise. The inference
+Decoder: The decoder is to merge multiple output from the encoder                         procedure is shown in Algorithm 2.
+to acquire H𝑜𝑢𝑡 , and then generate the predicted noise 𝜖ˆ through a
+feed-forward network implemented by two fully-connected layers                            5     EXPERIMENTS
+with 𝑅𝑒𝐿𝑈 activation function:                                                            In this section, we first introduce the experimental setups, includ-
+                                       1
+                     H𝑜𝑢𝑡 = LN(Concat(H𝑖𝑛𝑣            𝐿
+                                           , · · · , H𝑖𝑛𝑣 )),                             ing the datasets, baselines, evaluation metrics and implementation
+                                                                                  (19)    details. Then, we evaluate our model, MTSCI, with extensive exper-
+             𝜖𝜃 (x𝑡𝑎
+                  0 , 𝑘 |c) = FeedForward(H𝑜𝑢𝑡 ),                                         iments to answer the following research questions:
+                    1         1 − 𝛼𝑘                                                      • RQ1: How does MTSCI perform against other baselines in the
+         𝜖ˆ𝑘𝑡𝑎−1 = √ x𝑘𝑡𝑎 − √       √ 𝜖𝜃 (x𝑘𝑡𝑎 , 𝑘 |c) + 𝜎𝑘 𝜖,                    (20)
+                    𝛼𝑘       1 − 𝛼¯𝑘 𝛼 𝑘                                                    multivariate time series imputation task?
+CIKM ’24, October 21–25, 2024, Boise, ID, USA.                                  Jianping Zhou, Junhao Li, Guanjie Zheng, Xinbing Wang, and Chenghu Zhou
+
+
+  Algorithm 2: Inference process of MTSCI.                                bidirectional recurrent encoder-decoder. (7)BRITS [5]: use bidirec-
+   Input: A sample of incomplete time series X, mask matrix               tional RNN for multivariate time series imputation. (8)mTAN [33]:
+            M, the number of diffusion step 𝐾, the optimized              use multi-time attention network to impute missing values, which
+            denoising network 𝜖𝜃 .                                        is a transformer-based method. (9)SAITS [9]: use joint-optimization
+   Output: The imputed values x̂𝑡𝑎                                        training strategy (masked imputation task and observed reconstruc-
+                                        0 of the X
+ 1 sample the noised x
+                            𝑡𝑎 ∼ N (0, I);                                tion task) to impute missing values, which is also a tranformer-based
+                            𝑘                                             method. (10)Non-stationary Transformer [27]: a tranformer-
+ 2 for 𝑘 = 𝐾, · · · , 1 do
+                                                                          based method to attenuate time series non-staionary. (11)Times-
+ 3     𝜖 ∼ N (0, I), if 𝑘 > 1, else 𝜖 = 0;
+                                                                          Net [42]: transform the 1D time series into 2D space and capture the
+ 4     obtain the diffusion step embedding using (16) and (17);           temporal 2D-variations dependencies. Both Non-stationary Trans-
+ 5     Set all the element of mixing coefficient matrix as 1 and          former and TimesNet are the state-of-the-art multivariate time
+         then obtain x𝑚𝑖𝑥 𝑐𝑜 by (13);
+                                                                          series imputation methods implemented in TSlib. (12)CSBI [8]: use
+                   𝑐𝑜
+       use the x𝑚𝑖𝑥 to acquire conditional embedding c;
+ 6                                                                        the Schrödinger bridge algorithm to probabilistic time series im-
+ 7     predict the x̂𝑘 −1 by (19) and (20);                               putation. (13)CSDI [35]: a score-based conditional diffusion model
+ 8     x𝑘𝑡𝑎−1 = x̂𝑘𝑡𝑎−1 ;                                                 for probabilistic time series imputation method.
+ 9 end                                                                    Evaluation metrics. Three commonly used metrics in multivariate
+10 return x̂ ;
+              𝑡𝑎                                                          time series imputation task are used to evaluate the performance of
+              0
+                                                                          all methods, including the Mean Absolute Error(MAE), Root Mean
+                                                                          Squared Error(RMSE), Mean Absolute Percentage Error(MAPE).
+• RQ2: How does the imputation consistency of MTSCI contribute            Implementation. We divide the training/validation/testing set fol-
+  to its imputation performance?                                          lowing the settings of previous works [9, 24, 43]. For ETT, we select
+• RQ3: How does the imputation performance for MTSCI perform              the first four-month data(2016/07-2016/10) as the testing set, the
+  about different missing scenarios, including different missing          following four-month data(2016/11-2017/02) as the validation set,
+  ratios and diverse mask patterns?                                       and the left sixteen months(2017/03-2018/06) as the training set. For
+• RQ4: What is the impact of weighted coefficient 𝜆 and major             Weather and METR-LA, we split the training/validation/testing
+  hyperparameters of MTSCI on the imputation performance?                 set by 70%/10%/20%. We divide the samples by a window size
+                                                                          of 24 steps without overlapping. We consider two different miss-
+5.1     Experimental Setup                                                ing patterns to artificially simulate the missing values for evalu-
+ Datasets. We evaluate our proprosed model on three commonly              ation: (1)Point missing: we randomly mask 20% data points in
+used public datasets: an electricity dataset ETT [9], a climate dataset   the datasets. (2)Block missing: based on randomly masking 5% of
+Weather [43], and a traffic speed dataset METR-LA [23]. The statis-       the observed data, mask observations ranging from [L/2, 2L] (L is
+tical details of these datasets are listed in Table 1.                    the window size) with 0.15% probability. For training strategies, we
+                                                                          utilize point and block strategies for self-supervised learning. Specif-
+               Table 1: Statistical details of datasets.                  ically, for point strategy, we randomly choose 𝑟 (𝑟 ∈ [0%, 100%])
+                                                                          of observed values as imputation targets. For block strategy, we
+               Datasets               ETT        Weather   METR-LA        randomly choose a sequence with a length in the range [L/2,L] with
+                                                                          a probability 𝑟 (𝑟 ∈ [0%, 15%]) as imputation targets.
+             Time span              69,680       52,696     34,272
+              Interval              15 min       10 min     5 min         5.2    Overall Performance(RQ1)
+              Features                 7           21        207          The overall performance is shown in Table 2 and Table 3. We make
+          Sequence length             24           24         24
+                                                                          the following observations: (1) MTSCI achieves the state-of-the-art
+        Original missing rate         0%         0.017%      8.6%
+                                                                          performance across multiple datasets, both in point missing and
+                                                                          block missing patterns, with an average improvement of 17.88% in
+Baselines. We select 13 baselines to evaluate the performance of          MAE, 15.09% in RMSE and 13.64% in MAPE, respectively. Notably, in
+our proposed method on multivariate time series imputation task.          the case of block missing pattern with continuous missing scenarios,
+These baselines include statistical methods (Mean, KNN), typical          our method demonstrates greater superiority, highlighting the effec-
+machine learning methods (MICE, TRMF), deterministic imputa-              tiveness of the imputation consistency strategy adopted in MTSCI.
+tion methods (BRITS, mTAN, SAITS, TimesNet, Non-stationary                (2) The statistical methods and classical machine learning methods
+Transformer) and deep generative imputation models (GP-VAE,               perform poor on all datasets due to the strong non-linearity of
+rGAIN, CSBI, CSDI). We briefly introduce the baseline methods             incomplete multivariate time series. These methods impute missing
+as follows: (1)Mean: directly use the average value of observed           values based on assumptions such as stability or linear dynamics,
+values to impute. (2)KNN: use the average value of similar samples        which fail to capture the complex temporal correlations in real-
+to missing sample, as implemented by fancyimpute. (3)MICE [40]:           world datasets. (3) Compared to deterministic imputation models,
+multiple imputation method by chained equations. (4)TRMF [46]: a          MTSCI achieves performance improvements of 42.07% in MAE,
+temporal regularized matrix factorization method. (5)GP-VAE [12]:         24.15% in RMSE and 39.76% in MAPE respectively on average. The
+combine VAE [19] with Guassion process for time series proba-             difference between these methods and our model is that we em-
+bilistic imputation. (6)rGAIN [45]: a GAN-based method with a             ploy the conditional diffusion process to model the incomplete time
+MTSCI: A Conditional Diffusion Model for Multivariate Time Series Consistent Imputation                                   CIKM ’24, October 21–25, 2024, Boise, ID, USA.
+
+
+         Table 2: Overall performance on three datasets with point missing pattern. Performance averaged over 5 runs.
+
+                                      ETT                                                 Weather                                        METR-LA
+  Methods
+                     MAE             RMSE             MAPE              MAE                RMSE          MAPE              MAE             RMSE              MAPE
+    Mean         3.676 ± 0.000    6.557 ± 0.000   46.451 ± 0.000   38.331 ± 0.000    89.201 ± 0.000   22.726 ± 0.000   7.136 ± 0.000   11.272 ± 0.000    12.458 ± 0.000
+    KNN          3.561 ± 0.000    6.708 ± 0.000   44.994 ± 0.000    5.002 ± 0.000    25.454 ± 0.000   2.965 ± 0.000    8.365 ± 0.000   14.473 ± 0.000    14.592 ± 0.000
+    MICE         2.324 ± 0.000    5.586 ± 0.000   29.371 ± 0.000   12.834 ± 0.000    46.177 ± 0.000   7.609 ± 0.000    3.301 ± 0.000    5.125 ± 0.000     5.763 ± 0.000
+   TRMF          2.023 ± 0.000    3.213 ± 0.000   25.646 ± 0.004   30.106 ± 0.176    75.557 ± 0.412   17.871 ± 0.105   5.908 ± 0.002    8.416 ± 0.003    10.228 ± 0.003
+  GP-VAE         1.446 ± 0.084    2.474 ± 0.113   17.376 ± 0.982    9.216 ± 0.602    27.112 ± 1.032   5.470 ± 0.357    3.305 ± 0.040    5.312 ± 0.020     5.788 ± 0.071
+   rGAIN         0.804 ± 0.032    1.743 ± 0.071   10.167 ± 0.399    7.597 ± 0.129    25.139 ± 0.230   4.505 ± 0.077    3.115 ± 0.010    4.810 ± 0.014     5.439 ± 0.017
+   BRITS         0.634 ± 0.041    1.491 ± 0.115    8.006 ± 0.516    8.487 ± 0.317    25.844 ± 0.842   5.032 ± 0.188    2.981 ± 0.009    4.672 ± 0.011     5.205 ± 0.015
+   mTAN          0.525 ± 0.114    0.984 ± 0.185    6.654 ± 1.444    5.872 ± 0.215    21.498 ± 0.271   3.483 ± 0.128    3.611 ± 0.091    5.681 ± 0.203     6.306 ± 0.160
+   SAITS         0.460 ± 0.049    0.832 ± 0.121    5.812 ± 0.615    4.113 ± 0.108    19.207 ± 0.171   2.438 ± 0.064    2.543 ± 0.012    4.381 ± 0.008     4.441 ± 0.021
+ TimesNet        0.317 ± 0.002    0.511 ± 0.005    4.007 ± 0.027    4.114 ± 0.121    20.916 ± 0.242   2.439 ± 0.071    2.474 ± 0.004    4.346 ± 0.006     4.321 ± 0.006
+ Stationary      0.297 ± 0.003    0.481 ± 0.006    3.754 ± 0.035    4.415 ± 0.748    21.733 ± 2.763   2.618 ± 0.443    2.502 ± 0.006    4.402 ± 0.009     4.369 ± 0.010
+    CSBI         0.270 ± 0.014    0.467 ± 0.035    3.262 ± 0.164    3.506 ± 0.277    23.108 ± 2.354   1.950 ± 0.154    2.683 ± 0.010    4.702 ± 0.052     4.751 ± 0.017
+    CSDI         0.225 ± 0.000    0.383 ± 0.001    2.838 ± 0.004    2.084 ± 0.007    17.003 ± 0.135   1.236 ± 0.004    1.733 ± 0.000    3.248 ± 0.001     3.026 ± 0.000
+MTSCI(ours)      0.214 ± 0.001   0.358 ± 0.003    2.711 ± 0.020    1.955 ± 0.011    16.162 ± 0.186    1.160 ± 0.006    1.655 ± 0.011   3.076 ± 0.026     2.889 ± 0.019
+
+
+         Table 3: Overall performance on three datasets with block missing pattern. Performance averaged over 5 runs.
+
+                                      ETT                                                 Weather                                        METR-LA
+  Methods
+                     MAE             RMSE             MAPE              MAE                RMSE          MAPE              MAE             RMSE              MAPE
+    Mean         3.407 ± 0.000    6.248 ± 0.000   46.235 ± 0.000   41.383 ± 0.000    94.105 ± 0.000   23.057 ± 0.000   7.120 ± 0.000   11.229 ± 0.000    12.437 ± 0.000
+    KNN          2.701 ± 0.000    6.130 ± 0.000   36.652 ± 0.000   21.245 ± 0.000    71.288 ± 0.000   11.837 ± 0.000   9.012 ± 0.000   14.912 ± 0.000    15.721 ± 0.000
+    MICE         1.973 ± 0.000    5.212 ± 0.000   26.783 ± 0.000   10.023 ± 0.000    34.550 ± 0.000   5.584 ± 0.000    8.668 ± 0.000   11.697 ± 0.000    15.143 ± 0.000
+   TRMF          1.863 ± 0.012    3.156 ± 0.018   25.329 ± 0.157   31.619 ± 0.136    77.851 ± 0.350   17.620 ± 0.076   5.781 ± 0.001    8.299 ± 0.000    10.009 ± 0.001
+  GP-VAE         2.365 ± 0.100    4.344 ± 0.100   29.726 ± 1.124   14.579 ± 0.034    38.357 ± 0.344   8.493 ± 0.084    3.393 ± 0.008    5.478 ± 0.013     5.942 ± 0.013
+   rGAIN         1.964 ± 0.099    4.837 ± 0.159   26.652 ± 1.347   11.359 ± 0.118    33.929 ± 0.301   6.329 ± 0.065    3.604 ± 0.014    5.592 ± 0.020     6.297 ± 0.024
+   BRITS         1.676 ± 0.055    4.790 ± 0.124   22.744 ± 0.745   13.239 ± 0.949    37.372 ± 2.234   7.376 ± 0.529    3.352 ± 0.014    5.372 ± 0.025     5.856 ± 0.025
+   mTAN          1.284 ± 0.070    3.558 ± 0.035   17.478 ± 0.949   11.411 ± 0.528    38.816 ± 1.621   6.351 ± 0.294    3.809 ± 0.060    6.605 ± 0.141     6.656 ± 0.106
+   SAITS         1.475 ± 0.060    4.232 ± 0.117   20.011 ± 0.807    7.286 ± 0.169    28.784 ± 0.157   4.059 ± 0.094    2.928 ± 0.012    5.163 ± 0.018     5.115 ± 0.021
+ TimesNet        1.553 ± 0.005    3.940 ± 0.004   21.072 ± 0.065   21.915 ± 0.311    71.433 ± 0.619   12.210 ± 0.173   5.140 ± 0.007    8.629 ± 0.011     8.980 ± 0.012
+ Stationary      1.525 ± 0.005    3.926 ± 0.004   20.692 ± 0.064   21.808 ± 0.083    71.322 ± 0.207   12.151 ± 0.046   5.139 ± 0.004    8.626 ± 0.010     8.978 ± 0.007
+    CSBI         1.261 ± 0.064    4.365 ± 0.230   14.604 ± 0.703   18.653 ± 1.082    63.743 ± 4.381   13.440 ± 0.780   5.574 ± 0.248    9.665 ± 0.240     9.904 ± 0.440
+    CSDI         0.967 ± 0.004    3.580 ± 0.028   13.120 ± 0.058    4.648 ± 0.021    26.598 ± 0.053   2.590 ± 0.011    2.582 ± 0.002    5.534 ± 0.006     4.511 ± 0.003
+MTSCI(ours)      0.642 ± 0.032   2.706 ± 0.101    8.350 ± 0.418    3.092 ± 0.035    21.267 ± 0.159    2.407 ± 0.063    1.982 ± 0.016   3.914 ± 0.027     3.462 ± 0.028
+
+
+series imputation task, which refines the imputed values through                          compare three variants of MTSCI with and without these compo-
+multiple steps instead of non-autoregressive single step imputation                       nents: (1) We remove the complementary mask strategy on the
+as deterministic methods do. (4) Compared with deep generative                            forward noising process along with the intra-consistency loss. This
+imputation methods, MTSCI consistently outperforms on several                             variant is denoted as w/o intra. (2) We remove the mixup mecha-
+datasets. This indicates that our imputation consistency strategy                         nism in inter-consistency condition network, which is denoted as
+effectively enhances imputation performance. Previous generative                          w/o inter. (3) We use only the conditional information of observed
+models, including the conditional diffusion models like CSBI and                          values from single window and the denoising network of MTSCI,
+CSDI, still exhibit significant errors because they rely solely on                        without the complementary mask strategy and mixup mechanism.
+self-supervised masking strategy to generate imputation targets                           This variant is denoted as w/o cons.
+and directly guide the denoising network through the inductive                               Figure 3 shows the performance comparison of these three vari-
+bias at the imputation targets. In contrast, MTSCI utilizes a comple-                     ants and MTSCI. First, we observe that without the complementary
+mentary mask strategy to generate dual views for intra contrastive                        mask strategy, the performance of this variant deteriorates. This
+loss and a mixup mechanism to combine conditional information                             indicates that generating contrastive views to facilitate the mutual
+from adjacent windows, facilitating more accurate and consistent                          reconstruction of observed and imputed values, improves the im-
+imputation performance.                                                                   putation performance. Second, using adjacent windows to provide
+                                                                                          supplemental conditional information also enhances the imputa-
+5.3     Ablation Study(RQ2)                                                               tion performance. This suggests that the adjacent windows can
+We conduct an ablation study to evaluate the effectiveness of the                         bring contextual consistency constraints to the missing values of
+complementary mask strategy to generate intra contrastive loss and                        the current window, alleviating the estimation error between the
+the inter-consistency condition network with mixup mechanism                              imputation results and the ground-truth. Finally, the collaboration
+for utilizing conditional information from adjacent windows. We
+CIKM ’24, October 21–25, 2024, Boise, ID, USA.                                          Jianping Zhou, Junhao Li, Guanjie Zheng, Xinbing Wang, and Chenghu Zhou
+
+
+                                                                               Table 5: The imputation consistency, evaluated by CRPS [28],
+                                                                               are presented for both MTSCI and CSDI. Lower values indi-
+                                                                               cate better consistency performance.
+
+                                  (a) ETT dataset                                                        ETT                       Weather                      METR-LA
+                                                                               Methods
+                                                                                                Point            Block         Point            Block         Point            Block
+                                                                                MTSCI          0.0206         0.0626           0.0085         0.0137         0.0220          0.0265
+                                                                                CSDI           0.0220         0.0652           0.0095         0.0164         0.0233          0.0383
+                                (b) Weather dataset
+
+                                                                               Table 6: Imputation performance comparison w.r.t different
+                                                                               missing ratios on Weather dataset.
+
+                               (c) METR-LA dataset
+                                                                                  Methods               MTSCI                            CSDI                         CSBI
+                                                                                Miss Ratio    MAE       RMSE      MAPE     MAE       RMSE        MAPE       MAE       RMSE      MAPE
+                Figure 3: Ablation study of MTSCI.
+                                                                                        10%   1.995     16.831    1.186    2.123    15.524        1.265     4.253     30.421    2.423
+                                                                                Point
+                                                                                        30%   1.962     15.711    1.157    2.077    14.952        1.225     3.875     26.488    2.185
+Table 4: RMSEs of two different denoising objectives: Predict-                          50%   2.474     18.417    1.464    2.569    16.923        1.520     4.714     31.090    2.710
+ing noise 𝜖𝜃 vs Predicting target 𝑥𝜃 .                                                  70%   3.546     21.286    2.109    4.460    24.214        2.647     5.873     35.816    3.375
+                                                                                        10%   3.580     23.496    2.041    4.314     24.513       2.459     17.875    63.623    11.649
+                                                                                Block
+                                                                                        30%   2.714     19.280    1.579    3.021     20.064       1.757     10.783    47.616    6.394
+                         ETT                  Weather           METR-LA                 50%   2.877     20.304    1.694    2.951     20.458       1.738      9.377    43.415     5.518
+  Methods                                                                               70%   3.495     22.287    2.073    3.579     23.260       2.232      9.598    43.918     5.574
+                    Point     Block       Point       Block    Point   Block
+                                                                               Table 7: Performance comparison of different missing pat-
+Predicting 𝜖𝜃      0.358      2.706      16.162       21.267   3.076   3.914
+                                                                               terns during training and testing.
+Predicting 𝑥𝜃      0.775      2.836      22.739       30.847   4.111   5.523
+                                                                                                              ETT                         Weather                     METR-LA
+                                                                               Settings   Methods
+of these modules jointly improves the imputation performance,                                         MAE     RMSE    MAPE      MAE        RMSE     MAPE      MAE      RMSE     MAPE
+                                                                               Point      MTSCI       0.707   2.857   9.191     6.422     26.739    3.716     3.478    6.485     6.075
+further confirming the necessity of utilizing both simultaneously.               ↓        CSDI        0.936   3.573   12.700    14.340    67.415    8.297     3.485    6.457     6.087
+   We also conduct experiments to compare the performance us-                  Block       CSBI       0.705   2.881   8.385     11.566    53.313    6.968     3.928    7.962     6.967
+ing the same denoising network architecture but with different                 Block      MTSCI       0.345   0.679   4.360     1.899     15.885    1.126     1.783    3.363     3.113
+                                                                                 ↓        CSDI        0.229   0.385   2.893     2.209     17.916    1.310     1.988    3.736     3.472
+objectives: predict noise 𝜖 or predict missing values x𝑡𝑎
+                                                        0 . As shown           Point       CSBI       0.401   0.735   4.850     4.616     26.578    2.567     2.790    4.766     4.941
+in Table 4, performance is better when the denoising network’s
+objective is to predict noise. This is likely because noise follows a
+                                                                               5.5        Sensitivity Analysis(RQ3)
+Gaussian distribution, which aids the complementary mask views
+in predicting noise and reconstructing each other, thereby maintain-           To evaluate the generalization ability of MTSCI, we carry out an as-
+ing the intra-consistency. However, the distributions of observed              sessment of performance w.r.t. different missing ratios on Weather
+values and missing values may not be the same.                                 dataset (due to space limitations). To comprehensively account for
+                                                                               the sufficiency and sparsity of missing data, we use missing ratios
+5.4     Case Study(RQ2)                                                        of 10%,30%,50%,70% in testing set. We compare MTSCI with two
+In order to intuitively understand how MTSCI imputes the incom-                other conditional diffusion models: CSBI and CSDI. The results are
+plete time series, we visualize the imputation results of MTSCI                shown in Table 6. MTSCI outperforms the baselines across differ-
+and the sub-optimal method CSDI. Specifically, we randomly select              ent missing ratios both on two different mask patterns. However,
+three snapshots of incomplete time series with block missing pat-              we observe that the imputation performance does not consistently
+tern from three datasets. As shown in Figure 4, MTSCI demonstrates             decrease with increasing missing ratios, indicating the presence
+better imputation performance compared to the CSDI, which is at-               of distribution shift in incomplete time series. Notably, our consis-
+tributed to intra contrastive consistency and inter-consistency con-           tency strategy helps alleviate this issue to some extent, maintaining
+dition network. In addition, compared to three variants of MTSCI,              good generalization ability. To further verify the generalization
+our model exhibits consistent trend between imputed and observed               of our model, we also evaluate it under different missing patterns
+values, alleviating the imputation error. This improvement is due              for the training and testing sets. Specifically, we use two settings:
+to MTSCI’s consideration of intra-consistency within a single win-             Point->Block (Point missing pattern in training set, Block missing
+dow that observed and imputed values can reconstruct each other,               pattern in testing set.) and Block->Point (Block missing pattern
+as well as the inter-consistency between adjacent windows that                 in training set, Point missing pattern in testing set.) As shown in
+can provide supplemental condition information to guide impu-                  Table 7, our method achieves relatively better performance even
+tation. Additionally, we use the CRPS metric [28, 35] to measure               when the missing patterns in the training and testing sets differ.
+the imputation consistency between the imputed results and the                 This indicates that our trained model can handle imputation tasks
+observed values at the whole dataset. As shown in Table 5, our                 in testing environments with missing patterns that are different
+method outperforms the sub-optimal method CSDI.                                from those in the training environment.
+MTSCI: A Conditional Diffusion Model for Multivariate Time Series Consistent Imputation                                CIKM ’24, October 21–25, 2024, Boise, ID, USA.
+
+
+
+
+                                                                            (a) ETT dataset
+
+
+
+
+                                                                           (b) Weather dataset
+
+
+
+
+                                                                          (c) METR-LA dataset
+
+Figure 4: The visualization of the imputation results of snapshots on three datasets: MTSCI vs CSDI and MTSCI vs three variants.
+
+                                                                                          improving imputation performance, it also increases the amount
+                                                                                          of model parameters and computation complexity. For the level of
+                                                                                          sampled noise, a moderate value is more conducive to the noise pre-
+                                 (a) ETT dataset
+                                                                                          diction in the denoising network. To balance the learning objectives
+                                                                                          of MTSCI during training, we need to adjust the weight coefficient
+                                                                                          of the contrastive loss on a small scale for better performance.
+
+                                                                                          6   CONCLUSION
+                                (b) Weather dataset                                       In this paper, we systematically summarize the imputation consis-
+                                                                                          tency for improving imputation performance, including the intra-
+                                                                                          consistency and inter-consistency. We propose a conditional dif-
+                                                                                          fusion model for multivariate time series consistent imputation,
+                                                                                          MTSCI. Specifically, we adopt a complementary mask strategy to
+                               (c) METR-LA dataset
+                                                                                          introduce intra contrastive loss, ensuring the mutual consistency
+Figure 5: Hyperparameter study on four key parameters                                     between the imputed and observed values. Moreover, we utilize an
+of MTSCI: the size of hidden dimension 𝑑ℎ , the number of                                 inter-consistency condition network with a mixup mechanism to
+encoder-layer 𝑙 in denoising network, the maximum noise                                   incorporate the conditional information from adjacent windows to
+level 𝛽𝐾 and the weighted coefficient 𝜆 of intra-consistency                              facilitate imputation. Extensive experiments demonstrate the effec-
+loss. Both RMSE and MAPE are reported.                                                    tiveness of our method, achieving state-of-the-art performance on
+                                                                                          multiple real-world datasets under various experimental settings.
+                                                                                          In the future, we will extend our method to apply to more complex
+5.6     Hyperparameter Study(RQ4)                                                         missing data scenarios.
+We conduct a hyperparameter study on key parameters in MTSCI
+to select the optimal settings across three datasets: the size of hid-                    ACKNOWLEDGMENTS
+den dimension 𝑑, the number of encoder layers 𝑙 in the denoising                          We thank the kind help from Pan Liu (SJTU). This work was spon-
+network, the maximum noise level 𝛽𝑇 and the weighted coefficient                          sored by National Key Research and Development Program of China
+𝜆 of the intra contrastive loss. The results are shown in Figure 5.                       under Grant No.2022YFB3904204, National Natural Science Founda-
+𝑑 affects the representation ability of the model, leading to poor                        tion of China under Grant No. 62102246, 62272301, and Provincial
+performance if it is too large or too small. While a large 𝑙 enhances                     Key Research and Development Program of Zhejiang under Grant
+the ability to capture temporal and variable dependencies, thereby                        No. 2021C01034.
+CIKM ’24, October 21–25, 2024, Boise, ID, USA.                                                     Jianping Zhou, Junhao Li, Guanjie Zheng, Xinbing Wang, and Chenghu Zhou
+
+
+REFERENCES                                                                                  [27] Yong Liu, Haixu Wu, Jianmin Wang, and Mingsheng Long. 2022. Non-stationary
+ [1] Kumar Abhishek, Maheshwari Prasad Singh, Saswata Ghosh, and Abhishek                        transformers: Exploring the stationarity in time series forecasting. Advances in
+     Anand. 2012. Weather forecasting model using artificial neural network. Procedia            Neural Information Processing Systems 35 (2022), 9881–9893.
+     Technology 4 (2012), 311–318.                                                          [28] James E Matheson and Robert L Winkler. 1976. Scoring rules for continuous
+ [2] Diyar Akay and Mehmet Atak. 2007. Grey prediction with rolling mechanism                    probability distributions. Management science 22, 10 (1976), 1087–1096.
+     for electricity demand forecasting of Turkey. energy 32, 9 (2007), 1670–1675.          [29] Jingci Ming, Le Zhang, Wei Fan, Weijia Zhang, Yu Mei, Weicen Ling, and Hui
+ [3] Juan Lopez Alcaraz and Nils Strodthoff. 2022. Diffusion-based Time Series                   Xiong. 2022. Multi-graph convolutional recurrent network for fine-grained lane-
+     Imputation and Forecasting with Structured State Space Models. Transactions on              level traffic flow imputation. In 2022 IEEE International Conference on Data Mining
+     Machine Learning Research (2022).                                                           (ICDM). IEEE, 348–357.
+ [4] Gustavo EAPA Batista, Maria Carolina Monard, et al. 2002. A study of K-nearest         [30] Trevor W Richardson, Wencheng Wu, Lei Lin, Beilei Xu, and Edgar A Bernal.
+     neighbour as an imputation method. His 87, 251-260 (2002), 48.                              2020. Mcflow: Monte carlo flow models for data imputation. In Proceedings of the
+ [5] Wei Cao, Dong Wang, Jian Li, Hao Zhou, Lei Li, and Yitan Li. 2018. Brits:                   IEEE/CVF Conference on Computer Vision and Pattern Recognition. 14205–14214.
+     Bidirectional recurrent imputation for time series. Advances in neural information     [31] Robin Rombach, Andreas Blattmann, Dominik Lorenz, Patrick Esser, and Björn
+     processing systems 31 (2018).                                                               Ommer. 2022. High-resolution image synthesis with latent diffusion models. In
+ [6] Zhengping Che, Sanjay Purushotham, Kyunghyun Cho, David Sontag, and Yan                     Proceedings of the IEEE/CVF conference on computer vision and pattern recognition.
+     Liu. 2018. Recurrent neural networks for multivariate time series with missing              10684–10695.
+     values. Scientific reports 8, 1 (2018), 6085.                                          [32] Lifeng Shen and James Kwok. 2023. Non-autoregressive conditional diffusion
+ [7] Nanxin Chen, Yu Zhang, Heiga Zen, Ron J Weiss, Mohammad Norouzi, and                        models for time series prediction. In International Conference on Machine Learning.
+     William Chan. 2020. Wavegrad: Estimating gradients for waveform generation.                 PMLR, 31016–31029.
+     arXiv preprint arXiv:2009.00713 (2020).                                                [33] Satya Narayan Shukla and Benjamin Marlin. 2020. Multi-Time Attention Net-
+ [8] Yu Chen, Wei Deng, Shikai Fang, Fengpei Li, Nicole Tianjiao Yang, Yikai Zhang,              works for Irregularly Sampled Time Series. In International Conference on Learning
+     Kashif Rasul, Shandian Zhe, Anderson Schneider, and Yuriy Nevmyvaka. 2023.                  Representations.
+     Provably convergent Schrödinger bridge with applications to probabilistic time         [34] Qiaoyu Tan, Guoxian Yu, Carlotta Domeniconi, Jun Wang, and Zili Zhang. 2018.
+     series imputation. In International Conference on Machine Learning. PMLR, 4485–             Incomplete multi-view weak-label learning. In Proceedings of the 27th Interna-
+     4513.                                                                                       tional Joint Conference on Artificial Intelligence. 2703–2709.
+ [9] Wenjie Du, David Côté, and Yan Liu. 2023. Saits: Self-attention-based imputation       [35] Yusuke Tashiro, Jiaming Song, Yang Song, and Stefano Ermon. 2021. Csdi: Con-
+     for time series. Expert Systems with Applications 219 (2023), 119619.                       ditional score-based diffusion models for probabilistic time series imputation.
+[10] James Durbin and Siem Jan Koopman. 2012. Time series analysis by state space                Advances in Neural Information Processing Systems 34 (2021), 24804–24816.
+     methods. Vol. 38. OUP Oxford.                                                          [36] David Alexander Tedjopurnomo, Zhifeng Bao, Baihua Zheng, and Farhana Mur-
+[11] Emadeldeen Eldele, Mohamed Ragab, Zhenghua Chen, Min Wu, Chee Keong                         taza Choudhury. 2020. A survey on modern deep neural network for traffic
+     Kwoh, Xiaoli Li, and Cuntai Guan. 2022. Self-supervised Contrastive Represen-               prediction: Trends, methods and challenges. IEEE Transactions on Knowledge and
+     tation Learning for Semi-supervised Time-Series Classification. arXiv preprint              Data Engineering 34, 4 (2020), 1544–1561.
+     arXiv:2208.06616 (2022).                                                               [37] Sana Tonekaboni, Danny Eytan, and Anna Goldenberg. 2020. Unsupervised
+[12] Vincent Fortuin, Dmitry Baranchuk, Gunnar Rätsch, and Stephan Mandt. 2020.                  Representation Learning for Time Series with Temporal Neighborhood Coding.
+     Gp-vae: Deep probabilistic time series imputation. In International conference on           In International Conference on Learning Representations.
+     artificial intelligence and statistics. PMLR, 1651–1661.                               [38] Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones,
+[13] David S Fung. 2006. Methods for the estimation of missing values in time series.            Aidan N Gomez, Łukasz Kaiser, and Illia Polosukhin. 2017. Attention is all
+     (2006).                                                                                     you need. Advances in neural information processing systems 30 (2017).
+[14] Shansan Gong, Mukai Li, Jiangtao Feng, Zhiyong Wu, and LingPeng Kong. 2022.            [39] Xu Wang, Hongbo Zhang, Pengkun Wang, Yudong Zhang, Binwu Wang,
+     Diffuseq: Sequence to sequence text generation with diffusion models. arXiv                 Zhengyang Zhou, and Yang Wang. 2023. An observed value consistent diffusion
+     preprint arXiv:2210.08933 (2022).                                                           model for imputing missing values in multivariate time series. In Proceedings
+[15] Ian Goodfellow, Jean Pouget-Abadie, Mehdi Mirza, Bing Xu, David Warde-Farley,               of the 29th ACM SIGKDD Conference on Knowledge Discovery and Data Mining.
+     Sherjil Ozair, Aaron Courville, and Yoshua Bengio. 2020. Generative adversarial             2409–2418.
+     networks. Commun. ACM 63, 11 (2020), 139–144.                                          [40] Ian R White, Patrick Royston, and Angela M Wood. 2011. Multiple imputation
+[16] Sergio Greco, Cristian Molinaro, and Francesca Spezzano. 2012. Incomplete                   using chained equations: issues and guidance for practice. Statistics in medicine
+     data and data dependencies in relational databases. Vol. 29. Morgan & Claypool              30, 4 (2011), 377–399.
+     Publishers.                                                                            [41] Gerald Woo, Chenghao Liu, Doyen Sahoo, Akshat Kumar, and Steven Hoi. 2021.
+[17] Jindong Han, Hao Liu, Hengshu Zhu, Hui Xiong, and Dejing Dou. 2021. Joint                   CoST: Contrastive Learning of Disentangled Seasonal-Trend Representations for
+     air quality and weather prediction based on multi-adversarial spatiotemporal                Time Series Forecasting. In International Conference on Learning Representations.
+     networks. In Proceedings of the AAAI Conference on Artificial Intelligence, Vol. 35.   [42] Haixu Wu, Tengge Hu, Yong Liu, Hang Zhou, Jianmin Wang, and Mingsheng
+     4081–4089.                                                                                  Long. 2023. TimesNet: Temporal 2D-Variation Modeling for General Time Series
+[18] Jonathan Ho, Ajay Jain, and Pieter Abbeel. 2020. Denoising diffusion probabilistic          Analysis. In International Conference on Learning Representations.
+     models. Advances in neural information processing systems 33 (2020), 6840–6851.        [43] Haixu Wu, Jiehui Xu, Jianmin Wang, and Mingsheng Long. 2021. Autoformer: De-
+[19] Diederik P Kingma and Max Welling. 2013. Auto-encoding variational bayes.                   composition transformers with auto-correlation for long-term series forecasting.
+     arXiv preprint arXiv:1312.6114 (2013).                                                      Advances in neural information processing systems 34 (2021), 22419–22430.
+[20] Daniel Lee and H Sebastian Seung. 2000. Algorithms for non-negative matrix             [44] Hugo Yèche, Gideon Dresdner, Francesco Locatello, Matthias Hüser, and Gunnar
+     factorization. Advances in neural information processing systems 13 (2000).                 Rätsch. 2021. Neighborhood contrastive learning applied to online patient moni-
+[21] Seunghan Lee, Taeyoung Park, and Kibok Lee. 2023. Learning to Embed Time                    toring. In International Conference on Machine Learning. PMLR, 11964–11974.
+     Series Patches Independently. In The Twelfth International Conference on Learning      [45] Jinsung Yoon, James Jordon, and Mihaela Schaar. 2018. Gain: Missing data impu-
+     Representations.                                                                            tation using generative adversarial nets. In International conference on machine
+[22] Guozhong Li, Byron Choi, Jianliang Xu, Sourav S Bhowmick, Daphne Ngar-yin                   learning. PMLR, 5689–5698.
+     Mah, and Grace LH Wong. 2022. IPS: instance profile for shapelet discovery             [46] Hsiang-Fu Yu, Nikhil Rao, and Inderjit S Dhillon. 2016. Temporal regularized
+     for time series classification. In 2022 IEEE 38th International Conference on Data          matrix factorization for high-dimensional time series prediction. Advances in
+     Engineering (ICDE). IEEE, 1781–1793.                                                        neural information processing systems 29 (2016).
+[23] Yaguang Li, Rose Yu, Cyrus Shahabi, and Yan Liu. 2018. Diffusion Convolutional         [47] Zhihan Yue, Yujing Wang, Juanyong Duan, Tianmeng Yang, Congrui Huang,
+     Recurrent Neural Network: Data-Driven Traffic Forecasting. In International                 Yunhai Tong, and Bixiong Xu. 2022. Ts2vec: Towards universal representation of
+     Conference on Learning Representations.                                                     time series. In Proceedings of the AAAI Conference on Artificial Intelligence, Vol. 36.
+[24] Mingzhe Liu, Han Huang, Hao Feng, Leilei Sun, Bowen Du, and Yanjie Fu. 2023.                8980–8987.
+     Pristi: A conditional diffusion framework for spatiotemporal imputation. In 2023       [48] Ailing Zeng, Muxi Chen, Lei Zhang, and Qiang Xu. 2023. Are transformers
+     IEEE 39th International Conference on Data Engineering (ICDE). IEEE, 1927–1939.             effective for time series forecasting?. In Proceedings of the AAAI conference on
+[25] Shuai Liu, Xiucheng Li, Gao Cong, Yile Chen, and Yue Jiang. 2022. Multivari-                artificial intelligence, Vol. 37. 11121–11128.
+     ate time-series imputation with disentangled temporal representations. In The          [49] Hongyi Zhang, Moustapha Cisse, Yann N Dauphin, and David Lopez-Paz. 2018.
+     Eleventh International Conference on Learning Representations.                              mixup: Beyond Empirical Risk Minimization. In International Conference on Learn-
+[26] Yong Liu, Tengge Hu, Haoran Zhang, Haixu Wu, Shiyu Wang, Lintao Ma, and                     ing Representations.
+     Mingsheng Long. 2023. itransformer: Inverted transformers are effective for time       [50] Xiang Zhang, Ziyuan Zhao, Theodoros Tsiligkaridis, and Marinka Zitnik. 2022.
+     series forecasting. arXiv preprint arXiv:2310.06625 (2023).                                 Self-supervised contrastive pre-training for time series via time-frequency consis-
+                                                                                                 tency. Advances in Neural Information Processing Systems 35 (2022), 3988–4003.
+

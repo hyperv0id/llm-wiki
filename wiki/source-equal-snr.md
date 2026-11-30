@@ -15,6 +15,8 @@ status: active
 
 # A Fourier Space Perspective on Diffusion Models
 
+**著录**：Fabian Falck 等（Microsoft Research），arXiv:2505.11278v1（2025-05-16），41 页。raw 文件：`raw/2505.11278.pdf`，文本 `raw/2505.11278.txt`。
+
 Falck 等人（Microsoft Research, 2025）从傅里叶空间分析扩散模型的前向过程，核心问题是：标准 [[ddpm|DDPM]] 的白噪声是否真的“公平”破坏所有频率。[^src-equal-snr] 论文指出，图像、视频、音频、Cryo-EM 蛋白质密度图等模态都具有傅里叶功率律，即低频分量方差和幅值远大于高频分量。[^src-equal-snr] 因此 DDPM 虽然给所有频率加入相同方差的白噪声，但高频分量的 SNR 会更早、更快下降。[^src-equal-snr]
 
 论文首先把 DDPM 边缘前向过程：[^src-equal-snr]

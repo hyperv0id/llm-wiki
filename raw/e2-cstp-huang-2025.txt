@@ -1,0 +1,1309 @@
+                                         Causal Spatio-Temporal Prediction: An Effective and
+                                                  Efficient Multi-Modal Approach
+
+
+                                                           Yuting Huang, Ziquan Fang∗, Zhihao Zeng, Lu Chen, Yunjun Gao
+                                                                                Zhejiang University
+                                                        {huangyuting, zqfang, zengzhihao, luchen, gaoyj}@zju.edu.cn
+
+
+
+
+arXiv:2505.17637v2 [cs.LG] 28 Oct 2025
+                                                                                            Abstract
+                                                      Spatio-temporal prediction plays a crucial role in intelligent transportation, weather
+                                                      forecasting, and urban planning. While integrating multi-modal data has shown
+                                                      potential for enhancing prediction accuracy, key challenges persist: (i) inadequate
+                                                      fusion of multi-modal information, (ii) confounding factors that obscure causal
+                                                      relations, and (iii) high computational complexity of prediction models. To address
+                                                      these challenges, we propose E2 -CSTP, an Effective and Efficient Causal multi-
+                                                      modal Spatio-Temporal Prediction framework. E2 -CSTP leverages cross-modal
+                                                      attention and gating mechanisms to effectively integrate multi-modal data. Building
+                                                      on this, we design a dual-branch causal inference approach: the primary branch
+                                                      focuses on spatio-temporal prediction, while the auxiliary branch mitigates bias
+                                                      by modeling additional modalities and applying causal interventions to uncover
+                                                      true causal dependencies. To improve model efficiency, we integrate GCN with
+                                                      the Mamba architecture for accelerated spatio-temporal encoding. Extensive ex-
+                                                      periments on 4 real-world datasets show that E2 -CSTP significantly outperforms 9
+                                                      state-of-the-art methods, achieving up to 9.66% improvements in accuracy as well
+                                                      as 17.37%–56.11% reductions in computational overhead.
+
+
+                                         1       Introduction
+                                         Spatio-temporal prediction plays a critical role in numerous applications, such as intelligent
+                                         transportation systems [2, 55], weather forecasting [34], environmental monitoring [38], and urban
+                                         planning [49]. Accurate predictions in these areas help improve decision-making and optimize
+                                         resource allocation. For example, accurate traffic flow forecasting can improve road safety, while
+                                         reliable weather predictions facilitate effective disaster preparedness.
+                                         Meanwhile, recent advances in information technology have facilitated the proliferation of diverse
+                                         data types and sources. Multi-modal data, comprising information from distinct sensing channels
+                                         (e.g., satellite images, text, and sensor-based inputs), often exhibits rich cross-modal correlations.
+                                         Effective integration of such heterogeneous data can mitigate the constraints of single-modal ap-
+                                         proaches while providing more comprehensive spatio-temporal data representations for enhanced
+                                         predictive performance [44, 22, 25]. For instance, urban traffic forecasting benefits significantly from
+                                         incorporating multi-modal inputs like surveillance image and social media text alongside traditional
+                                         traffic flow data, leading to more accurate predictions [33]. Despite the efforts of previous studies,
+                                         we observe that several critical challenges still persist in multi-modal spatio-temporal prediction.
+                                         The first fundamental challenge lies in the insufficient integration of spatio-temporal patterns with
+                                         heterogeneous multi-modal data. Specifically, prior approaches [42, 12, 8] primarily concentrate
+                                         on homogeneous modalities within multi-modal datasets. For instance, MoSSL [8] models taxi and
+                                         bicycle inflow/outflow patterns as distinct modalities for traffic forecasting. However, real-world
+                                             ∗
+                                                 Ziquan Fang is the corresponding author.
+
+
+                                         39th Conference on Neural Information Processing Systems (NeurIPS 2025).
+spatio-temporal systems typically involve deeply interconnected multi-modal data characterized by
+two key relationships: semantic correlations and complementary information exchange. Fig. 1(a)
+exemplifies these relationships in traffic prediction scenarios. As observed, (i) temporal traffic flow
+patterns correlate with aerial image through semantic relationships and (ii) social media text (e.g.,
+road closure reports) provides complementary information to conventional sensor data. Although the
+state-of-the-art LLM-based studies [48, 20, 30] have explored multi-modal approaches, significant
+limitations persist. For example, LLM-based text training [48] is modality-specific and lacks general-
+izability, whereas GPT4MTS [20] and TimeMMD [30] focus solely on temporal patterns without
+considering spatial dimensions. Besides, several studies [29, 3] employ one modality to predict
+another. In contrast, the focus of our work lies in utilizing supplementary modalities to enhance
+spatio-temporal forecasting.
+The second challenge is that the causal        Semantic correlations                                                Taxi
+
+
+                                                                                    Traffic flow
+                                                                                                                                   Traffic flow
+relations in spatio-temporal prediction are
+typically confounded by latent variables               Flow           Time                                         Bicycle
+and environmental biases [70, 52, 45, 13,                                                Sunny             Rainy Time                                     Sunny
+63]. Fig. 1(b) illustrates how multi-modal                                 (b) Confounded multi-modal relationships           (b) Confounded multi-m
+data can give rise to complex causal inter-
+                                             Complementary modality            Residence    Commercial hub     Construction                 Residential
+actions. As observed, bicycle and taxi         Flow   Social media text             A                   A             High
+                                                                                                                                            Area
+
+flows exhibit a positive correlation on               Full Road closure
+                                                                                         B                  B
+                                                                                                                                                  A
+                                                      Facility: Off Ramp                                              Low
+sunny days due to increased outdoor activ-            Work Type: Bridge                                             Flow
+                                                                                                                                                      B
+
+ity, while rainy conditions invert this cor- (a) Modality associations (c) Confounded spatial causal relationships
+relation, suppressing bicycle usage while                                                                                     (c) Confounded spatial c
+amplifying taxi demand as commuters             Figure 1: Multi-modal and confounded relations.
+seek sheltered transportation. Fig. 1(c)
+further demonstrates a spatially confounded scenario. Commercial hubs like Area A typically attract
+high traffic volumes, but ongoing construction (a latent confounder) simultaneously reduces road
+capacity and diverts flow to adjacent Area B. By applying causal inference, true causal relations can
+be accurately distinguished from confounding factors, thereby improving prediction accuracy.
+Moreover, after reviewing prior spatio-temporal prediction methods, we reveal that Transformer-based
+models [21, 35] have become the popular approach, showing promising performance. However, their
+quadratic complexity O(T 2 ) with respect to input spatio-temporal sequence length T imposes severe
+scalability challenges, as evidenced by several hours of training time for city-scale spatio-temporal
+prediction in our experiments. While various efficient Transformer variants have been introduced
+to reduce computational complexity, they often suffer from architectural limitations or degraded
+modeling capacity [15]. Consequently, the model efficiency bottleneck significantly hinders the
+practical deployment on large-scale datasets, where both accuracy and computational cost matter.
+Contributions. To address the above three challenges, we propose E2 -CSTP, an Effective and
+Efficient Causal multi-modal Spatio-Temporal Prediction framework.
+  • Unified Multi-Modal Spatio-Temporal Fusion. We systematically integrate various modalities
+    (environmental images, event-related text, and spatio-temporal time-series data) through cross-
+    modal attention and adaptive gating mechanisms. To the best of our knowledge, this is the
+    first work to jointly model heterogeneous features in a unified prediction framework, enabling
+    comprehensive representation learning across complementary data sources.
+  • Dual-Branch based Causal Disentanglement. We introduce a dual-branch causal inference
+    design for spatio-temporal prediction. Specifically, the main branch focuses on learning spatio-
+    temporal patterns, while the auxiliary branch models additional modalities and leverages causal
+    interventions to reduce confounding bias from environmental and event-related factors.
+  • Efficient and Hybrid Model Design. We incorporate GCN and Mamba for efficient spatio-
+    temporal encoding. Specifically, GCN captures spatial neighborhood information to reduce the
+    computational load of global dependencies, while Mamba handles temporal dependencies to
+    further decrease computational complexity and accelerate spatio-temporal prediction. This hybrid
+    design achieves faster model inference while maintaining competitive model accuracy.
+  • Extensive Experiments. Through extensive evaluations on four real-world datasets and nine
+    baselines, E2 -CSTP achieves up to 9.66% improvement in accuracy, 17.37%–56.11% speedup in
+    model efficiency, and demonstrates consistent robustness across varying parameter settings.
+
+
+
+                                                              2
+2   Related Work
+Single-Modal Spatio-Temporal Prediction. Early approaches [11, 32, 36] primarily relied on
+statistical models, which depended on predefined assumptions and the statistical properties of
+the data. With the advancement of deep learning, models based on Recurrent Neural Networks
+(RNN) [7, 17, 6], Convolutional Neural Networks (CNN) [41, 51, 60], and Graph Neural Networks
+(GNN) [61, 66, 18, 56] have shown strong capabilities in modeling temporal, spatial, and structural
+dependencies, respectively. More detailed single-modal spatio-temporal prediction studies can refer
+to related surveys [39, 23, 47, 5]. Transformer-based models [43, 28, 21] leverage self-attention
+for global dependency modeling and excel at capturing long-range temporal correlations. However,
+their inherent quadratic complexity poses a major limitation for long-term time series forecast-
+ing [14], especially in spatio-temporal contexts where attention must model both spatial and temporal
+dependencies, leading to quadratic scaling with the number of nodes and time steps. Although
+several Transformer variants [68, 50] reduce complexity through structural simplifications, these
+modifications may hinder the model’s ability to capture complex patterns [15].
+Multi-Modal Spatio-Temporal Prediction. In time series analysis, multi-modal methods have
+been applied across domains such as healthcare and finance. For instance, combining heterogeneous
+data sources (e.g., clinical records, medical images, genomic data) enhances medical predictive
+accuracy [58], while integrating social and economic signals strengthens market forecasting in
+finance [46]. Recent work explores LLM-based multi-modal models, GPT4MTS [20] leverages both
+numerical and textual inputs via prompt-based learning. MM-TSFlib [30] integrates language and
+time series models through end-to-end training. Wang et al. [48] combine LLMs with generative
+models for joint reasoning over news events and time series data, improving complex event prediction.
+However, these approaches focus solely on temporal dynamics and neglect spatial dependencies. In
+spatio-temporal prediction, Deng et al. [8] adopt self-supervised learning to capture latent patterns in
+multi-modal spatio-temporal data. Zhang et al. [62] apply AutoML techniques to model the dynamics
+of multi-modal meteorological data, but their method processes different traffic and weather types
+separately, with limited cross-modal interaction. Wang [44] utilizes multi-modal data for smart
+mobility prediction, yet each task relies on a single modality, falling short of unified multi-modal
+modeling. Zhao et al. [64] incorporate POI and weather data as contextual factors to model multi-
+modal traffic flow. Yan et al. [53] and Zhou et al. [67] fuse diverse urban data sources, including
+social media and real estate information, to improve traffic speed prediction. Han et al. [16] employ a
+pre-trained encoder and multi-modal inputs to model event impacts on traffic. Nonetheless, these
+models often struggle to model complex cross-modal dependencies and are mostly limited to textual
+inputs, lacking support for other essential data types like images.
+Spatial-Temporal Causal Inference. Causal inference aims to uncover cause-effect relations among
+variables. Integrating causal inference into spatio-temporal forecasting enhances both interpretability
+and predictive accuracy in complex, dynamic environments. In time series causal discovery, Granger
+causality uses non-parametric estimation to identify dependencies between variables [1], but assumes
+full observability of relevant variables. When latent confounders or hidden causal factors are present,
+causal representation learning becomes necessary. Methods such as iVAE [24], LEAP [54], and
+GCIM [65] explore temporal causal representations by modeling latent distributions and eliminating
+spurious correlations. Zhao et al. [63] propose DyGNN Explainer, a dynamic variational graph
+autoencoder to uncover causal and dynamic relations. CaST [52] and CauSTG [70] address out-of-
+distribution generalization and dynamic spatial causality via implicit modeling and intervention-based
+learning. Recent approaches like NuwaDynamics [45] and CaPaint [13] apply causal inference to
+identify causally relevant regions. However, these works are restricted to single-modal data and do
+not capture the causal mechanisms underlying multi-modal spatio-temporal interactions.
+
+3   Preliminary
+The commonly used notations and descriptions are summarized in Appendix A (see Table 2).
+Definition 1 (Spatio-Temporal Data). Spatio-temporal data refers to a sequence of sensor observa-
+tions collected at discrete time intervals over a spatial graph. Specifically, the spatial graph is denoted
+as G = (V, E, A), where V is the set of N = |V| nodes, E is the edge set, and A ∈ RN ×N is the
+adjacency matrix encoding pairwise spatial relationships. The spatio-temporal data is denoted as
+X = [xt−T +1 , . . . , xt ] ∈ RT ×N ×d , where T is the number of historical time steps, N is the number
+of spatial nodes, and d is the feature dimension at each node.
+
+
+                                                    3
+              (a) Cross-Modal Feature Fusion                                (b) Dual-Branch Causal Inference                            (c) Spatio-Temporal Encoding and Decoding
+
+                                                                                                                  The Main Branch                              STED
+                          Normalize                                                              STED                   𝑌
+                                                                                                                                ℒ                                          Mamba Block
+                                                                                           Causal Matrix Construction               β
+                                                                                       𝜆
+     Spatio-Temporal                                                                        DeepSHAP                            𝑌           GCN           Mamba           Linear   Linear
+        Sequence                                                         Prior Graph                       Causal Graph
+                                            𝑸
+                         Spatial                                                                                                                                         DWConv
+                                    CNN
+
+
+
+
+                                                Cross-Modal Attention
+                                            𝑲
+                                                                                                                                        Spatial               Temporal
+                        Alignment
+                                            V                                                    STED                   𝑌
+                                                                                                                                        Feature                Feature      𝜎
+                                                                          Fused                            Confounding-
+                                                                                                                                                                                     𝜎
+                                                                         Feature                          Adjusted Feature                        LayerNorm
+         Image                                                                                                                                                             SSM
+
+                        Temporal
+                                                                                   𝐹
+                                            𝑸                                                         𝑆                     𝑆
+                                                                                                 ×
+                                    BERT
+                                            𝑲
+                        Alignment
+                                                                                       𝑆     𝐹             𝑌        𝐹           𝑌
+                                            V                                                                                                       MLP                   Linear
+          Text                                                          Confounding                Backdoor Intervention
+                                                                          Feature
+    Multi-Modal Input      Feature Extraction and Fusion                                                       The Auxiliary Branch                   𝑌
+
+
+                                            Figure 2: The overall framework of E2 -CSTP.
+
+Definition 2 (Multi-Modal Spatio-Temporal Data). Multi-modal spatio-temporal data extends
+spatio-temporal signals by incorporating heterogeneous sources of information across different
+modalities, such as spatio-temporal sequence, event-related text, or visual images. Let X =
+{X1 , X2 , . . . , Xn } represent the n modalities, where each modality consists of spatio-temporal
+observations defined as Xi = [xt−T  i
+                                       i +1
+                                            , . . . , xti ] ∈ RTi ×Ni ×di . Here, Ti denotes the number of time
+steps (i.e., the temporal resolution), Ni is the number of spatial units (i.e., the spatial resolution), and
+di represents the feature dimension of the i-th modality.
+Problem Statement (Multi-Modal Spatio-Temporal Prediction). Given the graph G and the
+historical T -step of multi-modal spatio-temporal data X , where X may include spatio-temporal
+sequence and auxiliary modalities, we aim to learn a function θ(·) that leverages X to predict the
+future S-step spatio-temporal data Yst = [ystt+1 , . . . , ystt+S ] ∈ RS×Nst ×d .
+
+4      Methodology
+Framework Overview. As illustrated in Fig. 2, the E2 -CSTP framework consists of three key
+components: (i) cross-modal feature fusion, (ii) dual-branch causal inference, and (iii) spatio-
+temporal encoding and decoding (STED). These modules work in concert to integrate multi-modal
+signals and apply causal inference techniques to reduce the impact of external confounders, thereby
+enhancing both prediction accuracy and model interpretability. Next, we detail each module below.
+
+4.1      Cross-Modal Feature Fusion
+We propose a cross-modal attention mechanism combined with a fusion gating module to integrate
+spatio-temporal, textual, and visual signals into a unified latent representation. Unlike naive con-
+catenation or static fusion approaches, our method dynamically attends to relevant modality-specific
+features. The fusion process proceeds through the following steps.
+Step 1: Multi-modal feature extraction and alignment. Multi-modal data typically exhibits
+substantial differences in temporal resolution and semantic content. To address this issue, we first
+perform feature alignment operations across different modalities, as shown in Fig. 2(a).
+For text data, which lacks spatial information, alignment is performed solely along the temporal
+dimension. Event timestamps τ are extracted using regular expression parsing, and each text
+timestamp is matched to its nearest spatio-temporal point in time. For image data, alignment
+incorporates both temporal and spatial dimensions. Each image is associated with a timestamp τ and
+spatial coordinates ρ, and is aligned to the nearest spatio-temporal point based on combined temporal
+and spatial proximity. We define the unified binary alignment matrix as follows:
+             (                               (k)            (                            (k)
+       t
+               1, if j = arg min|τ (i) − τst |        s
+                                                              1, if j = arg min∥ρ(i) − ρst ∥2
+    Mi,j =                     k                 , Mi,j =                   k                  , (1)
+               0, otherwise                                   0, otherwise
+
+where Mti,j and Msi,j ∈ {0, 1}T ×Tst denote the temporal and spatial alignment matrices, respectively.
+                                                                                                                                              (k)
+τ (i) represents the timestamp of the i-th text or image observation, and τst                                                                        denotes the timestamp of
+
+
+                                                                                                  4
+                                                                                  (k)
+the k-th element in the spatio-temporal sequence. Similarly, ρ(i) and ρst indicate the corresponding
+spatial coordinates of the i-th observation and the k-th spatio-temporal point, respectively.
+Subsequently, the aligned features are computed by performing matrix multiplication independently
+across each feature channel d. The text features are then duplicated Nst times to match the target
+dimensionality, resulting in the following expression, as shown below:
+                        etext = repeat(Mt ⊤ Xtext , Nst ),
+                        X                                           eimg = Mt ⊤ XMs ,
+                                                                    X                                    (2)
+      etext ∈ RTst ×Nst ×dtext and X
+where X                            eimg ∈ RTst ×Nst ×dimg .
+Finally, the spatio-temporal sequence Xst is normalized to Fst to ensure consistent scaling across time
+steps. To extract semantic representations from unstructured text, we employ a pre-trained BERT
+model[9] to encode textual inputs into contextualized embeddings aligned with the spatio-temporal
+context, represented as Ftext = BERT(X   etext ). Simultaneously, visual features are extracted from
+images using a convolutional neural network (CNN), formulated as Fimg = CNN(X             eimg ), which
+highlights geographic cues relevant to environmental conditions.
+Step 2: Multi-modal feature fusion. To facilitate interactions among features from different
+modalities within a shared latent space, we project the spatio-temporal features Fst , text features
+Ftext , and image features Fimg into a unified hidden dimension d using three separate fully connected
+layers. This yields modality-specific representations Fest , Fetext , and Feimg ∈ RTst ×Nst ×d .
+Next, we employ two Cross-Modal Attention (CMA) modules to capture interactions between
+spatio-temporal, text and image features. Each CMA module computes queries (Q), keys (K), and
+values (V ) from the aligned features and applies a scaled dot-product attention mechanism to model
+cross-modal similarity. The attention operation is defined as:
+
+            Attnst→text = CMA(Fest , Fetext , Fetext ),       Attnst→img = CMA(Fest , Feimg , Feimg ),   (3)
+                                           ⊤
+where CMA(Q, K, V ) = softmax( QK
+                               √
+                                 d
+                                   )V and dk represents the dimension of each attention head.
+                                           k
+
+This attention mechanism facilitates information exchange across modalities, thereby enriching the
+feature representations. To integrate the outputs, we concatenate the modality-specific features and
+apply a fusion gating mechanism to get the gating values, as shown below:
+
+         Ffused = [Fest , Attnst→text , Attnst→img ] ⊙ FusionGate([Fest , Attnst→text , Attnst→img ])    (4)
+The gating values regulate the contribution of each modality, producing the final fused representation.
+4.2   Dual-Branch Causal Inference
+Given that multi-modal data introduces complex causal interactions that can impact prediction
+accuracy, we propose an innovative dual-branch causal invariance approach to differentiate true
+causal relations from confounding factors, which is shown in Fig. 2(b).
+Step 1: Causal matrix construction. To uncover latent dependencies among spatial units and en-
+hance the interpretability of the model, we estimate the underlying causal structure using DeepSHAP-
+based feature importance. The SHAP value, ϕi,j , quantifies the influence of node i on node j,
+resulting in a matrix ASHAP ∈ RN ×N . If a prior graph A(0) is available, we construct a hybrid
+adjacency matrix, as shown below:
+
+                                       A = λA(0) + (1 − λ)ASHAP ,                                        (5)
+where λ ∈ [0, 1] balances reliance on prior knowledge versus data-driven insights.
+To enhance model stability and robustness, we adopt an exponential moving average and update the
+adjacency matrix every P = 5 epochs. This interval, determined empirically, balances stability and
+computational efficiency. Updating too frequently introduces noisy structural fluctuations, while a
+moderate update interval allows the model to refine its internal representations and capture meaningful
+spatio-temporal dependencies more effectively.
+Step 2: Dual-branch causal adjustment. Spatio-temporal prediction is often biased by unobserved
+confounders (S) as well as observed external factors, including image features (E, derived from
+
+
+                                                          5
+Attnst→img ) and text features (C, derived from Attnst→text ). To mitigate these biases, we introduce a
+dual-branch causal adjustment mechanism that explicitly accounts for confounding influences.
+The main branch relies solely on the spatio-temporal sequence Xst . However, this branch may
+overlook critical information from external factors. The auxiliary branch integrates multi-modal data
+Ffused to predict the future sequence. We use a multi-layer perceptron (MLP) layer to combine the
+output features from the two branches. The final prediction and corresponding loss functions are:
+                                Ŷfinal = MLP(f (Xst , A); f (Ffused , A))                           (6)
+      Lst = ∥Yst − f (Xst , A)∥2 , Lmm = ∥Yst − f (Ffused , A)∥2 , Lpred = ∥Yst − Ŷfinal ∥2 ,       (7)
+where f (·) denotes the prediction module STED (to be detailed in Section 4.3), Lst is the loss of the
+main branch, Lmm is the loss of the auxiliary branch, and Lpred is the loss of the final prediction.
+Overall, we aim to obtain a model by training on the two branches described above, which is handled
+by the following loss function.
+                                 Lall = Lpred + βLst + (1 − β)Lmm ,                                  (8)
+where β is an adjusting parameter to balance the influence of the two branches.
+Note that although the multi-modal fusion Ffused enriches the representation, concatenating the visual
+feature E and the textual feature C can amplify the influence of an unobserved confounder S, which
+simultaneously affects both the spatio-temporal signal Xst and the target Yst . We formalize the data
+generation process using the following Structural Causal Model (SCM), as shown below:
+                                    
+                                      Xst = fX (S, E, C)
+                                                                 ,                                 (9)
+                                      Yst = fY (Xst , S, E, C)
+where S denotes the confounding feature, approximated by a set of latent variables {si }.
+Under the backdoor criterion [37], we estimate interventional outcomes, as shown below:
+                                     Z
+        P (Yst |do(Xst = x), E, C) =     P (Yst |Xst = x, S = si , E, C)P (S = si |E, C)dS          (10)
+                                         S
+
+The intervention on each x is adjusted as follows:
+                           x̂ = x + x ⊙ W [α1 h(S) + α2 p(E) + α3 q(C)],                            (11)
+where x̂ is the intervention result on x, W is a set of weights that control the magnitude of influence
+of the respective factors, and h(·), p(·), and q(·) are functions representing S, E, and C, respectively.
+To ensure that the adjustment effectively removes the confounding influence of S, we aim to make
+x̂ statistically independent of S, conditioned on E and C. This can be achieved by minimizing the
+gradient of x̂ with respect to S. The training objective is to minimize the influence of the latent
+                                    ∂ x̂
+variable S on x̂, thereby driving ∂S     → 0. Consequently, the backdoor path Xst ← S → Yst is
+blocked, ensuring the validity of the causal inference process. (See Appendix B for detailed proof).
+4.3   Spatio-Temporal Encoding and Decoding (STED)
+To capture both spatial and temporal dependencies, we design a spatio-temporal encoding module
+that combines Graph Convolutional Networks (GCN) and the Mamba model. As shown in Fig. 2(c),
+the GCN captures spatial neighborhood relations, while Mamba learns temporal evolution features.
+The spatial encoding is performed via multi-layer Graph Convolutional operations on node features
+X ∈ RB×T ×N ×d , where B is the batch size, T is the historical time step, N is the number of nodes
+and d is the feature dimension. The message-passing process is performed using the edge indices
+constructed from the adjacency matrix A ∈ RN ×N , which encodes the spatial relationships between
+the nodes. The spatial encoding is computed as:
+                                        Xspatial = GCN(X, A)                                        (12)
+For temporal modeling, while several efficient Transformer variants have been proposed to reduce
+complexity, they often impose architectural constraints or lose modeling fidelity [15]. In contrast, we
+employ Mamba[14], a selective state-space model that maintains linear complexity while effectively
+
+
+                                                    6
+capturing long-range dependencies, akin to attention mechanisms. Specifically, each Mamba block
+consists of an input projection, depth-wise convolution, a gated selective state-space kernel, element-
+wise modulation, and an output projection (Fig. 2(c), right).
+                                 Xtemporal = Mamba(X · Win )Wout ,                                (13)
+where Win and Wout are the linear projection layers.
+Spatial and temporal features are then fused element-wise operations. To enhance training stability,
+residual connections are incorporated during the fusion process. Each fused output is subsequently
+passed through a LayerNorm operation to normalize the features, alleviating internal covariate shift
+and facilitating the training of deeper models.
+                             Xencoded = LayerNorm(Xspatial + Xtemporal )                          (14)
+The module consists of three stacked layers of GCN and Mamba substructures, alternating between
+capturing spatial and temporal dependencies. The final output Xencoded is a set of spatio-temporal
+encoded features that match the shape of the input.
+Finally, the spatio-temporal encoded features are decoded through an MLP layer to generate the
+output predictions. The decoding process is expressed as follows:
+                                        Ŷ = MLP(Xencoded )                                       (15)
+4.4   Model Training
+Training Algorithm. The overall training algorithm of E2 -CSTP is described in Appendix C.
+Compared to Transformer-based methods with quadratic complexity, our hybrid GCN-Mamba
+architecture significantly reduces computational overhead while maintaining predictive performance.
+Complexity Analysis. In standard Transformer architectures, the input tensor X ∈ RB×T ×N ×d
+is typically flattened along the temporal and spatial dimensions, resulting in a sequence of length
+S = T ·N . The self-attention mechanism incurs a time complexity of O(B·T 2 ·N 2 ·d). This quadratic
+dependency on both the number of nodes and time steps significantly increases computational cost,
+particularly when dealing with long sequences or large spatial graphs.
+In contrast, the proposed STED module decomposes spatio-temporal modeling into spatial GCN and
+temporal Mamba components, each operating along a single axis. The time complexity of the GCN is
+O(B · T · N 2 · d). The Mamba block operates per node and time step, with linear-time complexity in
+T . Each operation (projection, convolution, kernel application, modulation) is applied to a sequence
+of length T for each of the N nodes and B samples and the complexity is O(B · T · N · d). Therefore,
+the overall complexity is O(B · T · N 2 · d), enabling faster and more memory-efficient training on
+large-scale spatio-temporal data.
+In addition, the proposed STED module, whose complexity scales with sequence length T and graph
+size N , drives the speed-up, while the shared text and image encoders merely handle preprocessing
+and therefore do not affect the relative ranking.
+
+5     Experiments
+We use below four Research Questions (RQs) to guide the experiments.
+RQ1. How does E2 -CSTP perform compared to existing single-modal and multi-modal spatio-
+temporal prediction methods?
+RQ2. How do the various modules in E2 -CSTP contribute to its performance?
+RQ3. How efficient is E2 -CSTP in training compared to both baseline models and Transformer-based
+prediction module alternatives?
+RQ4. How sensitive is E2 -CSTP to changes in hyperparameter settings?
+5.1   Experimental Settings
+Datasets. We collect 4 datasets to evaluate the proposed E2 -CSTP framework: Terra [4], BjTT [59],
+GreenEarthNet [3], and BikeNYC [60]. (i) Terra provides spatio-temporal observations along with
+multi-modal information such as geo-images and explanatory texts; (ii) BjTT is a multi-modal
+
+
+                                                  7
+      Table 1: Overall performance. Best results are bold and the second best are underlined.
+                       Terra                   BjTT               GreenEarthNet              BikeNYC
+ Method
+                MAE    RMSE    MAPE     MAE    RMSE   MAPE     MAE    RMSE   MAPE     MAE    RMSE      MAPE
+ D2STGNN        2.52   3.13    29.79%   4.57   7.75   14.47%   0.22   0.28   79.10%   6.10   10.55     69.06%
+ ST-SSL         2.55   3.18    30.32%   4.83   8.00   15.78%   0.24   0.31   84.45%   7.68   14.02     78.93%
+ HimNet         2.54   3.15    26.83%   3.79   6.10   11.02%   0.16   0.21   76.33%   4.62   7.93      64.58%
+ NuwaDynamics   2.49   3.07    24.85%   3.72   5.98   10.79%   0.18   0.26   73.26%   3.56    6.27     61.68%
+ CaPaint        2.49   3.08    25.47%   3.74   6.03   10.89%   0.18   0.25   68.37%   3.54    6.10     62.95%
+ GPT-ST         2.47   3.06    30.06%   3.69   5.66   10.02%   0.17   0.23   98.83%   3.37    5.85     63.97%
+ UniST          2.47   3.05    25.02%   3.62   5.49    9.62%   0.14   0.20   72.79%   3.31    5.58     60.58%
+ T3             2.53   3.11    26.13%   3.73   6.02   11.01%     -      -       -       -       -         -
+ FNF            2.51   3.10    27.42%   3.64   5.51    9.73%     -      -       -       -       -         -
+ E2 -CSTP       2.43   3.01    23.62%   3.56   5.32   9.24%    0.13   0.18   57.09%   2.99    5.53     56.13%
+
+
+
+
+dataset containing traffic data and event descriptions for traffic prediction; (iii) GreenEarthNet is a
+multi-modal satellite dataset used to estimate vegetation; (iv) BikeNYC contains only spatio-temporal
+sequences, evaluating model performance based on the bike flow attribute in a single-modality setting.
+The datasets are chronologically divided into training, validation, and test sets in an 8:1:1 ratio. We
+use data from the past 12 time steps to predict the subsequent 12 time steps. More detailed dataset
+information is provided in Appendix D.1.
+Baselines. We compare E2 -CSTP with 9 state-of-the-art spatio-temporal prediction methods,
+categorized into four groups: (i) Single-modal spatio-temporal prediction methods, including
+D2STGNN [40], ST-SSL [19], and HimNet [10]; (ii) Causality-based spatio-temporal prediction
+methods, including NuwaDynamics [45] and CaPaint [13]; (iii) Foundation models for spatio-
+temporal prediction, including GPT-ST [27] and UniST [57]; (iv) Multi-modal spatio-temporal
+prediction methods, including T3 [16] and From News to Forecast (FNF) [48]. For more detailed
+information of the baselines and implementation, please refer to Appendix D.2 and Appendix D.3.
+Evaluation Metrics. We evaluate model performance using Mean Absolute Error (MAE), Root Mean
+Square Error (RMSE), and Mean Absolute Percentage Error (MAPE) for accuracy, and total runtime
+and per-epoch runtime for efficiency. Detailed calculation methods are provided in Appendix D.4.
+
+5.2   Overall Performance Comparison (RQ1)
+Table 1 presents the overall performance comparison of all methods across the four datasets. We yield
+the following observations. Notably, T3 and FNF are excluded from comparisons on GreenEarthNet
+and BikeNYC due to the absence of textual modalities in these datasets.
+First, E2 -CSTP consistently outperforms all baselines across metrics and datasets, with MAE improve-
+ments ranging from 1.61% to 9.66% over the second-best methods. This highlights the effectiveness
+of our E2 -CSTP framework in capturing fine-grained dependencies often missed by other methods.
+Second, multi-modal and causality-based models generally outperform single-modal baselines, con-
+firming the necessity of auxiliary modalities and causal reasoning in spatio-temporal forecasting.
+However, causality-based models, despite their theoretical appeal, often lack the contextual under-
+standing required for comprehensive predictions. In contrast, E2 -CSTP integrates causal reasoning
+within a multi-modal framework, further reducing uncertainty through cross-modal interactions.
+Third, E2 -CSTP consistently outperforms other multi-modal methods on environment- and event-
+driven datasets, with up to 3.95% performance gain. This advantage stems from its ability to suppress
+confounding factors and leverage rich visual and textual cues, thereby enabling robust predictions in
+complex real-world scenarios. In contrast, foundation models such as GPT-ST and UniST, despite
+their strong transferability from large-scale pre-training, lack explicit multi-modal fusion and causal
+modeling, which limits their fine-grained predictive capabilities.
+
+5.3   Ablation Study (RQ2)
+Next, we conduct ablation studies to assess the contribution of six components in our E2 -CSTP
+framework. (1) w/o Text Feature: It removes text inputs to assess the impact of language-based
+auxiliary information. (2) w/o Image Feature: It excludes visual inputs to evaluate the contribution of
+image context. (3) w/o DeepSHAP: It uses only the initial adjacency matrix, omitting the DeepSHAP-
+based causal region identification. (4) w/o Causal Inference (CI): It disables the causal intervention
+to examine the importance of confounder mitigation. (5) w/o GCN: It removes the spatial encoding,
+
+
+                                                      8
+disabling the graph-based spatial dependency modeling. (6) w/o Mamba: It eliminates temporal
+encoding based on the Mamba architecture, testing its contribution to temporal dynamics modeling.
+
+                               E2-CSTP       w/o Text Feature                            w/o Image Feature       w/o DeepSHAP                               w/o CI      w/o GCN                         w/o Mamba
+                       2.60                                                        4.5                                                                                                      5.0
+                                                                                                                        0.20
+                       2.55                                                                                                                                                                 4.5
+
+MAE                                                                              MAE                              MAE
+                       2.50                                                        4.0
+                                                                                                                                                                      MAE
+                                                                                                                        0.16                                                                4.0
+                       2.45                                                        3.5
+                                                                                                                                                                                            3.5
+                                                                                                                        0.12
+                       2.40                                                                                                                                                                 3.0
+                       2.35                                                        3.0                                  0.08                                                                2.5
+                                           Terra                                                 BjTT                                                GreenEarthNet                                 BikeNYC
+                                                                                           Figure 3: The ablation study.
+The results are shown in Fig. 3. The w/o Text Feature and w/o Image Feature variants suffer
+performance drops, indicating that both textual and visual inputs provide essential contextual cues
+for accurate prediction. The w/o DeepSHAP model fails to effectively focus on influential regions,
+weakening spatial reasoning. Removing the Causal Inference module leads to reduced robustness,
+especially under confounding conditions. The w/o GCN variant struggles with spatial structure
+modeling, while the w/o Mamba variant cannot capture temporal dynamics effectively. These results
+confirm that every module is critical for modeling complex multi-model spatio-temporal patterns.
+5.4                             Model Efficiency Study (RQ3)
+We further evaluate the efficiency of E2 -CSTP by comparing it with 9 spatio-temporal baseline
+models. Fig. 4 shows the total training time required to reach convergence under the same batch size.
+                               D2STGNN       ST-SSL       HimNet                           NuwaDynamics      CaPaint                               GPT-ST     UniST        T3                     FNF     E2-CSTP
+
+                      103                                                                                                                 104                                               25
+
+
+
+
+                                                                                                                                                                      Training Time (min)
+                                                                             1000
+
+
+
+
+Training Time (min)                                        Training Time (min)                                      Training Time (min)
+                                                                                 800                                                                                                        20
+
+                           2                                                                                                                   3                                            15
+                      10                                                         600                                                      10
+                                                                                                                                                                                            10
+                      10   1                                                     400                                                      10   2
+
+                      100                                                                                                                 1010                                               5
+                                                                                 200                                                      10
+                                                                                                                                                                                             0
+                                         Terra                                                    BjTT                                               GreenEarthNet                                 BikeNYC
+                                                 Figure 4: Model efficiency comparison on the total training time.
+The results indicate that E2 -CSTP achieves training time comparable to those of single-modal
+methods, even when applied to multi-modal datasets. Moreover, it consistently outperforms UniST
+and other multi-modal models, showing a particularly notable advantage over LLM-based approaches
+such as FNF. On the single-modal BikeNYC dataset, E2 -CSTP achieves faster training compared to
+all baseline methods, further showing its superiority.
+To assess the effectiveness of our prediction module STED on                    MAE                               500
+
+
+
+
+                                                                                                                                                                                                              Time/Epoch (s)
+                                                                       2.6      Time/Epoch
+computational cost, we replace it with several popular Transformer-                                               400
+based alternatives, including Informer [68], Autoformer [50], FED-
+                                                                                                                                                            MAE
+                                                                                                                  300
+                                                                       2.5
+former [69], and iTransformer [31], thus isolating the gain brought                                               200
+
+by replacing a quadratic Transformer with our linear GCN-Mamba         2.4                                        100
+
+block. These variants are denoted as w/ In, w/ Auto, w/ FED, and                                                  0
+                                                                           Ours    w/ In w/ Auto w/ FED w/ iTrans
+w/ iTrans, respectively. Fig. 5 shows the prediction accuracy and
+per-epoch runtime on the Terra dataset. As observed, our method Figure 5: Efficiency under pre-
+improves prediction accuracy by 1.78%–5.45% while reducing diction variants on Terra.
+computational overhead by 17.37%–56.11% compared to these
+alternatives, demonstrating that the proposed module is both effective and efficient in practice.
+Due to space limitations, detailed per-epoch runtime comparisons with 9 baseline models and
+additional results from alternative Transformer-based prediction modules on other datasets are
+provided in Appendix D.5, showing similar observations.
+
+5.5                             Parameter Sensitivity Study (RQ4)
+To evaluate the impact of hyperparameters, we vary the graph fusion factor λ across
+{0, 0.25, 0.5, 0.75, 1} and the dual-branch loss balancing factor β across {0, 0.25, 0.5, 0.75, 1}, se-
+lecting the optimal combination for each dataset based on validation performance. Specifically, for
+the Terra and GreenEarthNet datasets, λ is set to 0.25, with β set to 0.75 and 0.5, respectively. For
+
+
+                                                                                                             9
+the BjTT and BikeBYC datasets, λ is set to 0.5, while β is set to 0.5 and 0.75, respectively. Detailed
+parameter analysis can be found in Appendix D.6.
+
+6   Conclusion
+In this paper, we propose E2 -CSTP for spatio-temporal prediction that addresses the challenges of
+multi-modal fusion, confounding bias, and computational inefficiency. By integrating cross-modal
+attention and gating mechanisms, E2 -CSTP achieves robust fusion of spatio-temporal, textual, and
+visual inputs. To mitigate biases introduced by auxiliary inputs, we introduce dual-branch causal
+inference based on causal interventions. Experiments conducted on 4 real datasets demonstrate that
+E2 -CSTP outperforms 9 SOTA baselines in accuracy and efficiency. A more detailed discussion of
+the limitations and potential future directions is provided in Appendix E.
+
+7   Acknowledgment
+This work was supported in part by the NSFC under Grants No. (62402422, 62025206, U23A20296,
+and 62472377), Yongjiang Talent Introduction Programme (2024A-162-G), Zhejiang Provincial
+Natural Science Foundation of China under Grant No. LZ25F020001, and Zhejiang Province’s
+"Lingyan" R&D Project under Grant No. 2024C01259. Ziquan Fang is the corresponding author.
+
+References
+ [1] Pierre-Olivier Amblard, Olivier J. J. Michel, Cédric Richard, and Paul Honeine. 2012. A Gaussian process
+     regression approach for testing Granger causality between time series data. In ICASSP. 3357–3360.
+
+ [2] Lei Bai, Lina Yao, Can Li, Xianzhi Wang, and Can Wang. 2020. Adaptive Graph Convolutional Recurrent
+     Network for Traffic Forecasting. In NeurIPS.
+
+ [3] Vitus Benson, Claire Robin, Christian Requena-Mesa, Lázaro Alonso, Nuno Carvalhais, José Cortés,
+     Zhihan Gao, Nora Linscheid, Mélanie Weynants, and Markus Reichstein. 2024. Multi-Modal Learning for
+     Geospatial Vegetation Forecasting. In CVPR. 27788–27799.
+
+ [4] Wei Chen, Xixuan Hao, Yuankai Wu, and Yuxuan Liang. 2024. Terra: A Multimodal Spatio-Temporal
+     Dataset Spanning the Earth. In NeurIPS.
+
+ [5] Wei Chen, Yuxuan Liang, Yuanshao Zhu, Yanchuan Chang, Kang Luo, Haomin Wen, Lei Li, Yanwei Yu,
+     Qingsong Wen, Chao Chen, Kai Zheng, Yunjun Gao, Xiaofang Zhou, and Yu Zheng. 2024. Deep Learning
+     for Trajectory Data Management and Mining: A Survey and Beyond. CoRR abs/2403.14151 (2024).
+
+ [6] Junyoung Chung, Çaglar Gülçehre, KyungHyun Cho, and Yoshua Bengio. 2014. Empirical Evaluation of
+     Gated Recurrent Neural Networks on Sequence Modeling. CoRR abs/1412.3555 (2014).
+
+ [7] Jerome T. Connor, R. Douglas Martin, and Les E. Atlas. 1994. Recurrent neural networks and robust time
+     series prediction. IEEE Trans. Neural Networks 5, 2 (1994), 240–254.
+
+ [8] Jiewen Deng, Renhe Jiang, Jiaqi Zhang, and Xuan Song. 2024. Multi-Modality Spatio-Temporal Forecast-
+     ing via Self-Supervised Learning. In IJCAI. 2018–2026.
+
+ [9] Jacob Devlin, Ming-Wei Chang, Kenton Lee, and Kristina Toutanova. 2019. BERT: Pre-training of Deep
+     Bidirectional Transformers for Language Understanding. In NAACL-HLT. 4171–4186.
+
+[10] Zheng Dong, Renhe Jiang, Haotian Gao, Hangchen Liu, Jinliang Deng, Qingsong Wen, and Xuan Song.
+     2024. Heterogeneity-Informed Meta-Parameter Learning for Spatiotemporal Time Series Forecasting. In
+     KDD. 631–641.
+
+[11] Harris Drucker, Christopher J. C. Burges, Linda Kaufman, Alexander J. Smola, and Vladimir Vapnik. 1996.
+     Support Vector Regression Machines. In NeurIPS. 155–161.
+
+[12] Shengdong Du, Tianrui Li, Xun Gong, and Shi-Jinn Horng. 2020. A Hybrid Method for Traffic Flow
+     Forecasting Using Multimodal Deep Learning. Int. J. Comput. Intell. Syst. 13, 1 (2020), 85–97.
+
+[13] Yifan Duan, Jian Zhao, pengcheng, Junyuan Mao, Hao Wu, Jingyu Xu, Shilong Wang, Caoyuan Ma,
+     Kai Wang, Kun Wang, and Xuelong Li. 2024. Causal Deciphering and Inpainting in Spatio-Temporal
+     Dynamics via Diffusion Model. In NeurIPS.
+
+
+                                                     10
+[14] Albert Gu and Tri Dao. 2023. Mamba: Linear-Time Sequence Modeling with Selective State Spaces.
+     CoRR abs/2312.00752 (2023).
+[15] Dongchen Han, Ziyi Wang, Zhuofan Xia, Yizeng Han, Yifan Pu, Chunjiang Ge, Jun Song, Shiji Song, Bo
+     Zheng, and Gao Huang. 2024. Demystify Mamba in Vision: A Linear Attention Perspective. In NeurIPS.
+[16] Xiao Han, Zhenduo Zhang, Yiling Wu, Xinfeng Zhang, and Zhe Wu. 2024. Event Traffic Forecasting with
+     Sparse Multimodal Data. In MM. 8855–8864.
+[17] Sepp Hochreiter and Jürgen Schmidhuber. 1997. Long short-term memory. Neural computation 9, 8
+     (1997), 1735–1780.
+[18] Zhen Huang, Xu Shen, Xinmei Tian, Houqiang Li, Jianqiang Huang, and Xian-Sheng Hua. 2020. Spatio-
+     Temporal Inception Graph Convolutional Networks for Skeleton-Based Action Recognition. In MM.
+     2122–2130.
+[19] Jiahao Ji, Jingyuan Wang, Chao Huang, Junjie Wu, Boren Xu, Zhenhe Wu, Junbo Zhang, and Yu Zheng.
+     2023. Spatio-Temporal Self-Supervised Learning for Traffic Flow Prediction. In AAAI. 4356–4364.
+[20] Furong Jia, Kevin Wang, Yixiang Zheng, Defu Cao, and Yan Liu. 2024. GPT4MTS: Prompt-based Large
+     Language Model for Multimodal Time-series Forecasting. In AAAI. 23343–23351.
+[21] Jiawei Jiang, Chengkai Han, Wayne Xin Zhao, and Jingyuan Wang. 2023. PDFormer: Propagation
+     Delay-Aware Dynamic Long-Range Transformer for Traffic Flow Prediction. In AAAI. 4365–4373.
+[22] Yushan Jiang, Kanghui Ning, Zijie Pan, Xuyang Shen, Jingchao Ni, Wenchao Yu, Anderson Schneider,
+     Haifeng Chen, Yuriy Nevmyvaka, and Dongjin Song. 2025. Multi-modal Time Series Analysis: A Tutorial
+     and Survey. CoRR abs/2503.13709 (2025).
+[23] Guangyin Jin, Yuxuan Liang, Yuchen Fang, Zezhi Shao, Jincai Huang, Junbo Zhang, and Yu Zheng. 2024.
+     Spatio-Temporal Graph Neural Networks for Predictive Learning in Urban Computing: A Survey. IEEE
+     Trans. Knowl. Data Eng. 36, 10 (2024), 5388–5408.
+[24] Ilyes Khemakhem, Diederik P. Kingma, Ricardo Pio Monti, and Aapo Hyvärinen. 2020. Variational
+     Autoencoders and Nonlinear ICA: A Unifying Framework. In AISTATS, Vol. 108. 2207–2217.
+[25] Yaxuan Kong, Yiyuan Yang, Shiyu Wang, Chenghao Liu, Yuxuan Liang, Ming Jin, Stefan Zohren, Dan
+     Pei, Yan Liu, and Qingsong Wen. 2025. Position: Empowering Time Series Reasoning with Multimodal
+     LLMs. CoRR abs/2502.01477 (2025).
+[26] Yaguang Li, Rose Yu, Cyrus Shahabi, and Yan Liu. 2018. Diffusion Convolutional Recurrent Neural
+     Network: Data-Driven Traffic Forecasting. In ICLR.
+[27] Zhonghang Li, Lianghao Xia andi Yong Xu, and Chao Huang. 2023. GPT-ST: Generative Pre-Training of
+     Spatio-Temporal Graph Neural Networks. In NeurIPS.
+[28] Zetao Li, Zheng Hu, Peng Han, Yu Gu, and Shimin Cai. 2025. SSL-STMFormer Self-Supervised Learning
+     Spatio-Temporal Entanglement Transformer for Traffic Flow Prediction. In AAAI. 12130–12138.
+[29] Fudong Lin, Summer Crawford, Kaleb Guillot, Yihe Zhang, Yan Chen, Xu Yuan, Li Chen, Shelby Williams,
+     Robert Minvielle, Xiangming Xiao, Drew Gholson, Nicolas Ashwell, Tri Setiyono, Brenda Tubana, Lu
+     Peng, Magdy A. Bayoumi, and Nian-Feng Tzeng. 2023. MMST-ViT: Climate Change-aware Crop Yield
+     Prediction via Multi-Modal Spatial-Temporal Vision Transformer. In ICCV. 5751–5761.
+[30] Haoxin Liu, Shangqing Xu, Zhiyuan Zhao, Lingkai Kong, Harshavardhan Kamarthi, Aditya B. Sasanur,
+     Megha Sharma, Jiaming Cui, Qingsong Wen, Chao Zhang, and B. Aditya Prakash. 2024. Time-MMD:
+     Multi-Domain Multimodal Dataset for Time Series Analysis. In NeurIPS.
+[31] Yong Liu, Tengge Hu, Haoran Zhang, Haixu Wu, Shiyu Wang, Lintao Ma, and Mingsheng Long. 2024.
+     iTransformer: Inverted Transformers Are Effective for Time Series Forecasting. In ICLR.
+[32] Helmut Lütkepohl. 2005. New introduction to multiple time series analysis. Springer Science & Business
+     Media.
+[33] Qinzhi Lv, Lijuan Liu, Ruotong Yang, and Yan Wang. 2025. Multimodal urban traffic flow prediction
+     based on multi-scale time series imaging. Pattern Recognition 164 (2025), 111499.
+[34] Juan Nathaniel, Yongquan Qu, Tung Nguyen, Sungduk Yu, Julius Busecke, Aditya Grover, and Pierre
+     Gentine. 2024. ChaosBench: A Multi-Channel, Physics-Based Benchmark for Subseasonal-to-Seasonal
+     Climate Prediction. In NeurIPS.
+
+
+                                                    11
+[35] Yuqi Nie, Nam H. Nguyen, Phanwadee Sinthong, and Jayant Kalagnanam. 2023. A Time Series is Worth
+     64 Words: Long-term Forecasting with Transformers. In ICLR.
+[36] Cressie Noel and Wikle Christopher K. 2011. Statistics for spatio-temporal data. John Wiley & Sons.
+[37] Judea Pearl. 2012. The Do-Calculus Revisited. In UAI. 3–11.
+[38] Lukás Picek, Christophe Botella, Maximilien Servajean, César Leblanc, Rémi Palard, Théo Larcher,
+     Benjamin Deneu, Diego Marcos, Pierre Bonnet, and Alexis Joly. 2024. GeoPlant: Spatial Plant Species
+     Prediction Dataset. In NeurIPS.
+[39] Zezhi Shao, Fei Wang, Yongjun Xu, Wei Wei, Chengqing Yu, Zhao Zhang, Di Yao, Tao Sun, Guangyin Jin,
+     Xin Cao, Gao Cong, Christian S. Jensen, and Xueqi Cheng. 2025. Exploring Progress in Multivariate Time
+     Series Forecasting: Comprehensive Benchmarking and Heterogeneity Analysis. IEEE Trans. Knowl. Data
+     Eng. 37, 1 (2025), 291–305.
+[40] Zezhi Shao, Zhao Zhang, Wei Wei, Fei Wang, Yongjun Xu, Xin Cao, and Christian S. Jensen. 2022.
+     Decoupled Dynamic Spatial-Temporal Graph Neural Network for Traffic Forecasting. Proc. VLDB Endow.
+     15, 11 (2022), 2733–2746.
+[41] Xingjian Shi, Zhourong Chen, Hao Wang, Dit-Yan Yeung, Wai-Kin Wong, and Wang-chun Woo. 2015.
+     Convolutional LSTM Network: A Machine Learning Approach for Precipitation Nowcasting. In NeurIPS.
+     802–810.
+[42] Florian Toqué, Mostepha Khouadjia, Etienne Côme, Martin Trépanier, and Latifa Oukhellou. 2017. Short
+     & long term forecasting of multimodal transport passenger flows with machine learning methods. In ITSC.
+     560–566.
+[43] Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N. Gomez, Lukasz
+     Kaiser, and Illia Polosukhin. 2017. Attention is All you Need. In NeurIPS. 5998–6008.
+[44] Chenxing Wang. 2024. Towards Effective Fusion and Forecasting of Multimodal Spatio-temporal Data for
+     Smart Mobility. In CIKM. 5483–5486.
+[45] Kun Wang, Hao Wu, Yifan Duan, Guibin Zhang, Kai Wang, Xiaojiang Peng, Yu Zheng, Yuxuan Liang,
+     and Yang Wang. 2024. NuwaDynamics: Discovering and Updating in Causal Spatio-Temporal Modeling.
+     In ICLR.
+[46] Pengkun Wang, Chuancai Ge, Zhengyang Zhou, Xu Wang, Yuantao Li, and Yang Wang. 2023. Joint Gated
+     Co-Attention Based Multi-Modal Networks for Subregion House Price Prediction. IEEE Trans. Knowl.
+     Data Eng. 35, 2 (2023), 1667–1680.
+[47] Senzhang Wang, Jiannong Cao, and Philip S. Yu. 2022. Deep Learning for Spatio-Temporal Data Mining:
+     A Survey. IEEE Trans. Knowl. Data Eng. 34, 8 (2022), 3681–3700.
+[48] Xinlei Wang, Maike Feng, Jing Qiu, Jinjin Gu, and Junhua Zhao. 2024. From News to Forecast: Integrating
+     Event Analysis in LLM-Based Time Series Forecasting with Reflection. In NeurIPS.
+[49] Yiheng Wang, Tianyu Wang, YuYing Zhang, Hongji Zhang, Haoyu Zheng, Guanjie Zheng, and Linghe
+     Kong. 2024. UrbanDataLayer: A Unified Data Pipeline for Urban Science. In NeurIPS.
+[50] Haixu Wu, Jiehui Xu, Jianmin Wang, and Mingsheng Long. 2021. Autoformer: Decomposition Transform-
+     ers with Auto-Correlation for Long-Term Series Forecasting. In NeurIPS. 22419–22430.
+[51] Shaofei Wu. 2022. Spatiotemporal Dynamic Forecasting and Analysis of Regional Traffic Flow in Urban
+     Road Networks Using Deep Learning Convolutional Neural Network. IEEE Trans. Intell. Transp. Syst. 23,
+     2 (2022), 1607–1615.
+[52] Yutong Xia, Yuxuan Liang, Haomin Wen, Xu Liu, Kun Wang, Zhengyang Zhou, and Roger Zimmermann.
+     2023. Deciphering Spatio-Temporal Graph Forecasting: A Causal Lens and Treatment. In NeurIPS.
+[53] Yimo Yan, Songyi Cui, Jiahui Liu, Yaping Zhao, Bodong Zhou, and Yong-Hong Kuo. 2025. Multimodal
+     fusion for large-scale traffic prediction with heterogeneous retentive networks. Inf. Fusion 114 (2025),
+     102695.
+[54] Weiran Yao, Yuewen Sun, Alex Ho, Changyin Sun, and Kun Zhang. 2022. Learning Temporally Causal
+     Latent Processes from General Temporal Data. In ICLR.
+[55] Zhongchao Yi, Zhengyang Zhou, Qihe Huang, Yanjiang Chen, Liheng Yu, Xu Wang, and Yang Wang.
+     2024. Get Rid of Isolation: A Continuous Multi-task Spatio-Temporal Learning Framework. In NeurIPS.
+
+
+                                                    12
+[56] Bing Yu, Haoteng Yin, and Zhanxing Zhu. 2018. Spatio-Temporal Graph Convolutional Networks: A
+     Deep Learning Framework for Traffic Forecasting. In IJCAI. 3634–3640.
+
+[57] Yuan Yuan, Jingtao Ding, Jie Feng, Depeng Jin, and Yong Li. 2024. UniST: A Prompt-Empowered
+     Universal Model for Urban Spatio-Temporal Prediction. In KDD. 4095–4106.
+[58] Chaohe Zhang, Xu Chu, Liantao Ma, Yinghao Zhu, Yasha Wang, Jiangtao Wang, and Junfeng Zhao. 2022.
+     M3Care: Learning with Missing Modalities in Multimodal Healthcare Data. In KDD. 2418–2428.
+
+[59] Chengyang Zhang, Yong Zhang, Qitan Shao, Jiangtao Feng, Bo Li, Yisheng Lv, Xinglin Piao, and Baocai
+     Yin. 2024. BjTT: A Large-Scale Multimodal Dataset for Traffic Prediction. IEEE Trans. Intell. Transp.
+     Syst. 25, 11 (2024), 18992–19003.
+
+[60] Junbo Zhang, Yu Zheng, and Dekang Qi. 2017. Deep Spatio-Temporal Residual Networks for Citywide
+     Crowd Flows Prediction. In AAAI. 1655–1661.
+
+[61] Weijia Zhang, Le Zhang, Jindong Han, Hao Liu, Yanjie Fu, Jingbo Zhou, Yu Mei, and Hui Xiong. 2024.
+     Irregular Traffic Time Series Forecasting Based on Asynchronous Spatio-Temporal Graph Convolutional
+     Networks. In KDD. 4302–4313.
+[62] Xinbang Zhang, Qizhao Jin, Tingzhao Yu, Shiming Xiang, Qiuming Kuang, Veronique Prinet, and
+     Chunhong Pan. 2022. Multi-modal spatio-temporal meteorological forecasting with deep neural network.
+     ISPRS Journal of Photogrammetry and Remote Sensing 188 (2022), 380–393.
+[63] Kesen Zhao and Liang Zhang. 2024. Causality-Inspired Spatial-Temporal Explanations for Dynamic Graph
+     Neural Networks. In ICLR.
+
+[64] Yu Zhao, Pan Deng, Junting Liu, Xiaofeng Jia, and Mulan Wang. 2023. Causal Conditional Hidden Markov
+     Model for Multimodal Traffic Prediction. In AAAI. 4929–4936.
+
+[65] Yu Zhao, Pan Deng, Junting Liu, Xiaofeng Jia, and Jianwei Zhang. 2023. Generative Causal Interpretation
+     Model for Spatio-Temporal Representation Learning. In KDD. 3537–3548.
+[66] Chuanpan Zheng, Xiaoliang Fan, Shirui Pan, Haibing Jin, Zhaopeng Peng, Zonghan Wu, Cheng Wang, and
+     Philip S. Yu. 2024. Spatio-Temporal Joint Graph Convolutional Networks for Traffic Forecasting. IEEE
+     Trans. Knowl. Data Eng. 36, 1 (2024), 372–385.
+
+[67] Bodong Zhou, Jiahui Liu, Songyi Cui, and Yaping Zhao. 2024. A Large-Scale Spatio-Temporal Multimodal
+     Fusion Framework for Traffic Prediction. Big Data Min. Anal. 7, 3 (2024), 621–636.
+
+[68] Haoyi Zhou, Shanghang Zhang, Jieqi Peng, Shuai Zhang, Jianxin Li, Hui Xiong, and Wancai Zhang.
+     2021. Informer: Beyond Efficient Transformer for Long Sequence Time-Series Forecasting. In AAAI.
+     11106–11115.
+
+[69] Tian Zhou, Ziqing Ma, Qingsong Wen, Xue Wang, Liang Sun, and Rong Jin. 2022. FEDformer: Frequency
+     Enhanced Decomposed Transformer for Long-term Series Forecasting. In ICML, Vol. 162. 27268–27286.
+[70] Zhengyang Zhou, Qihe Huang, Kuo Yang, Kun Wang, Xu Wang, Yudong Zhang, Yuxuan Liang, and Yang
+     Wang. 2023. Maintaining the Status Quo: Capturing Invariant Relations for OOD Spatiotemporal Learning.
+     In KDD. 3603–3614.
+
+
+
+
+                                                    13
+Appendix
+
+A     Notations and Descriptions
+Table 2 presents the frequently used notations and their descriptions.
+
+                                 Table 2: Notations and descriptions
+              Notation     Description
+               V, N        Set of nodes and number of nodes in the spatial graph
+               E, A        Set of edges and adjacency matrix of the spatial graph
+                 G         Spatial graph G = (V, E, A)
+                 X         Multi-modal spatio-temporal data {Xst , Xtext , Ximg }
+               Y, Ŷ       Future and predicted spatio-temporal sequence
+                 τ         Timestamps of spatio-temporal, text, and image data
+                 ρ         Spatial coordinates for image and spatio-temporal data
+                 M         Alignment matrices for text and image modalities
+                 F         Features from spatio-temporal, text, and image modalities
+              S, E, C      Latent confounder, image, and text variables
+
+
+B     Causal inference
+B.1   The definition of causal inference
+
+Causal inference seeks to quantify how interventions influence outcomes of interest. A Structural
+Causal Model (SCM) specifies the underlying data-generating mechanism. The do-operator supplies
+the formal notation for interventions. Identifiability criteria, most notably the backdoor and front-
+door rules, convert causal queries into estimable statistical functionals. Pearl’s [37] three rules of
+do-calculus unify these components, allowing one to strip away interventions iteratively whenever
+the requisite d-separation conditions are met.
+
+B.2   The three rules of do-calculus
+
+Pearl’s do-calculus provides symbolic rules that transform interventional distributions to observational
+ones by exploiting graphical separation statements. Let Gdo(x) be the graph obtained from SCM after
+performing do(X = x). Gnull(z) denotes the graph where incoming edges to Z are cut but Z is not
+fixed to a constant.
+Rule 1 (Insertion/deletion of observations).
+                      P (y | do(x), z) = P (y | do(x))    if y ⊥⊥ z | x in Gdo(x)                  (16)
+
+Rule 2 (Action/observation exchange).
+               P (y | do(x), do(z)) = P (y | do(x), z)    if y ⊥⊥ z | x in Gdo(x),null(z)          (17)
+
+Rule 3 (Insertion/deletion of actions).
+                 P (y | do(x), do(z)) = P (y | do(x))     if y ⊥⊥ z | x in Gdo(x),do(z)            (18)
+
+These rules are complete for transforming interventional distributions into observational ones and
+underpin backdoor adjustment.
+
+B.3   Deriving the backdoor adjustment
+
+Consider a treatment–outcome pair (X, Y ) and a set of variables Z such that (i) Z blocks every
+backdoor path from X to Y in G, and (ii) Z contains no descendant of X. We recover the celebrated
+backdoor formula by successive applications of the do-calculus rules.
+
+
+                                                  14
+Step 1 (Start from Bayes’ rule).
+                                                X
+                          P (y | do(x)) =           P (y | do(x), z) P (z | do(x))              (19)
+                                                z
+
+
+Step 2 (Apply Rule 3 to remove the action on Z).
+                                      P (y | do(x), z) = P (y | x, z)                           (20)
+
+Step 3 (Substitute the two observations into Step 1).
+                                                X
+                               P (y | do(x)) =       P (y | x, z) P (z),                        (21)
+                                                       z
+
+which is the backdoor adjustment formula. When Z is continuous, the summation in Eq. 21 is
+replaced by an integral.
+
+B.4   Validity of the adjustment mechanism
+
+Eq. 21 states that, whenever a valid back-door set Z exists, causal effects can be estimated by (i)
+stratifying on Z, (ii) computing the conditional association between X and Y within each stratum,
+and (iii) averaging the results over the marginal distribution of Z. This principle underlies the
+dual-branch causal adjustment in Section 4.2 of the main paper, where the latent confounder S plays
+the role of Z.
+Proof. We formally justify that the adjusted representation x̂ in Section 4.2 satisfies two essential
+conditions:
+                       x̂ ∼ P (Xst | do(Xst ), E, C) and x̂ ⊥⊥ S | E, C,                        (22)
+ensuring structural disentanglement between environmental encoding E and event encoding C
+without mutual interference.
+(1) Cross-modality independence.
+We assert that the learned representations of environmental E and event C variables are distribution-
+ally independent:
+                                           p(E) ⊥⊥ q(C),                                        (23)
+and their respective gradients with respect to each other vanish:
+                                        ∂p          ∂q
+                                            = 0,       = 0,                                     (24)
+                                       ∂C          ∂E
+indicating disentangled representations without cross-modal entanglement.
+(2) Conditional independence of x̂ and S.
+To eliminate the influence of confounding variable S on the adjusted representation x̂, we define an
+optimization objective to minimize the conditional variance of x̂ given E and C, with respect to S:
+                                          h                        i
+                                                             2
+                                  min E (x̂ − E[x̂ | E, C]) | S                                 (25)
+                                   α1 ,α2 ,α3
+
+The adjusted representation x̂ is formulated as:
+                           x̂ = x + x ⊙ (α1 h(S) + α2 p(E) + α3 q(C)) ,                         (26)
+where ⊙ denotes element-wise multiplication, and α1 , α2 , α3 are gating coefficients modulating the
+influence of confounder, environment, and event, respectively.
+During adversarial training, the confounder-invariant component is encouraged via gradient cancella-
+tion:
+                                          ∂h      ∂x
+                               x ⊙ W α1      ≈ − (1 + W α1 h(S))                               (27)
+                                          ∂S      ∂S
+This leads to a representation of the form:
+                         x̂ ≈ fX (S0 , E, C) + x ⊙ W [α2 p(E) + α3 q(C)] ,                      (28)
+
+
+                                                       15
+   where S0 represents a fixed baseline value of the confounder. Consequently, x̂ becomes insensitive to
+   S variations and approximates sampling from an interventional distribution conditioned on E and C
+   under a fixed S, approximating P (Xst | do(Xst ), E, C).
+   In conclusion, x̂ fulfills conditions necessary for reliable causal inference in multi-modal fusion
+   models. It maintains independence from confounding factors and preserves the disentanglement
+   between environmental and event encodings. Thus, x̂ provides a valid approximation of P (Xst |
+   do(Xst ), E, C), crucial for interpretable and robust causal analysis in complex data environments.
+
+
+   C      Training
+
+   The detailed algorithmic procedure for our framework can be found in Algorithm 1.
+   In the preprocessing stage (line 1), we align text and image data with the spatio-temporal sequence
+   to obtain Xetext and X
+                        eimg , followed by feature extraction via BERT and CNN (line 2-3). We then
+   compute cross-modal attention between Fst and the auxiliary modalities (lines 4–7), and apply a
+   gating-based fusion mechanism to obtain Ffused (line 8-9). An adjacency matrix A is constructed by
+   combining prior knowledge and SHAP-based feature importance (line 10-11).
+   The prediction function STED (lines 12–17) models spatial dependencies via GCN and temporal
+   dynamics via Mamba, and outputs the predictions via MLP. During training (lines 18–25), we generate
+   predictions from both Xst and backdoor-adjusted fused features. Corresponding losses Lpred , Lst , and
+   Lmm are computed, and the model parameters are updated by minimizing the overall loss Lall .
+
+
+   Algorithm 1: Training procedure of E2 -CSTP
+   Input: Spatio-temporal data Xst , text data Xtext , image data Ximg
+   Output: Predicted spatio-temporal sequence Ŷ
+ 1 ▷ Preprocessing: Align modalities to obtain X                etext , X
+                                                                        eimg aligned with Xst ;
+ 2 ▷ Feature Extraction and Normalization:
+
+ 3 Ftext ← BERT(X         etext ); Fimg ← CNN(X      eimg ); Fst ← Normalize(X      est );
+ 4 ▷ Feature Projection:
+
+ 5 Fest , Fetext , Feimg ← Project(Fst , Ftext , Fimg );
+ 6 ▷ Cross-modal Attention:
+
+ 7 Attnst→text , Attnst→img ← CMA(F            est , Fetext , Feimg );
+ 8 ▷ Fusion:
+
+ 9 Ffused ← Fuse(F       est , Attnst→text , Attnst→text );
+10 ▷ Graph Construction:
+                   (0)
+11 A ← λA              + (1 − λ)ASHAP ;
+12 Function STED(X, A) :
+13        Xspatial ← GCN(X, A);
+14        Xtemporal ← Mamba(X);
+15        Xencoded ← LayerNorm(Xspatial + Xtemporal );
+16        Ŷ ← MLP(Xencoded );
+17        return Ŷ ;
+18 ▷ Dual-branch Training:
+19 for each training batch do
+20        Ŷst ← STED(Xst , A);
+21        Ŷmm ← STED(BackdoorAdjustment(Ffused ), A);
+22        Ŷfinal ← MLP(Ŷst ; Ŷmm );
+23        Lpred , Lst , Lmm ← ComputeLosses(Y, Ŷfinal , Ŷst , Ŷmm );
+24        Lall ← Lpred + βLst + (1 − β)Lmm ;
+25        Update model parameters by minimizing Lall ;
+
+
+
+
+                                                                16
+D     Additional Experiment Details
+
+D.1    Dataset Details
+
+Table 3 summarizes the main characteristics of the datasets used in our study, including their spatial
+and temporal coverage, and available modalities.
+
+                                     Table 3: Dataset information
+                                                                                         Modality
+      Dataset    #nodes   Spatial Coverage   Time Interval     Time Range
+                                                                                 Time Series   Image   Text
+     Terra         100    United Kingdom       3 hours       01/1979 - 01/2024       ✓          ✓       ✓
+     BjTT         1260        Beijing         4 minutes      01/2022 - 03/2022       ✓          %       ✓
+ GreenEarthNet    1024         Global           1 day        01/2017 - 12/2020       ✓          ✓       %
+   BikeNYC         128      New York            1 hour       04/2014 - 09/2014       ✓          %       %
+
+
+
+The detailed information of the dataset is as follows:
+ • Terra[4]: Terra is a large-scale, high-resolution, multi-modal dataset that provides hourly spatio-
+   temporal data from 6,480,000 global grid points spanning 45 years, along with supplementary
+   geo-images and text descriptions. In our analysis, we utilize wind speed as the spatio-temporal
+   sequence modality, LLM-generated text descriptions as the text modality, and topographic maps
+   as the image modality. We extract data from the Terra dataset covering the period from January
+   1979 to January 2024 at 1° spatial resolution, focusing on the United Kingdom with a selection of
+   100 grid points.
+ • BjTT[59]: BjTT is a public multi-modal dataset for urban traffic prediction, containing 32,400
+   time-series records of traffic velocity and congestion from 1,260 roads in Beijing’s Fifth Ring
+   Road area over three months. The dataset also includes textual descriptions of traffic events
+   such as accidents and roadwork. For our research, we use road velocity as the spatio-temporal
+   modality, event descriptions as the text modality, and extract traffic data at 4-minute intervals
+   from January to March 2022.
+ • GreenEarthNet[3]: GreenEarthNet is a comprehensive, large-scale, multi-modal dataset de-
+   veloped for vegetation estimation using satellite time series data. It comprises spatio-temporal
+   minicubes, each containing a series of 30 satellite images taken at five-day intervals, along with
+   150 daily meteorological observations and an elevation map. In our work, we adopt the Normal-
+   ized Difference Vegetation Index (NDVI) as the modality for spatio-temporal sequences, and
+   use satellite images to represent the image modality. Specifically, we crop each spatio-temporal
+   minicube to a resolution of 32 × 32 pixels, corresponding to a 0.64 × 0.64 km area, to reduce
+   computational overhead while preserving essential spatial patterns.
+ • BikeNYC[26]: BikeNYC is a large-scale urban mobility dataset that provides spatio-temporal
+   trajectory data collected from the New York City bike-sharing system in 2014. The dataset
+   includes detailed trip records, comprising trip duration, start and end station identifiers, and
+   corresponding start and end timestamps. For our study, we use bike inflow as the spatio-temporal
+   sequence modality to compare model performance in a single-modal setting.
+
+D.2    Baselines Description
+
+(i) Single-modal spatio-temporal prediction methods.
+ • D2STGNN [40] introduces a novel framework that decouples diffusion and inherent signals in
+   traffic data to improve spatio-temporal prediction.
+ • ST-SSL [35] introduces a spatio-temporal self-supervised learning framework for traffic flow
+   prediction, leveraging adaptive graph-based data augmentation and self-supervised tasks to
+   effectively capture spatial and temporal heterogeneity.
+ • HimNet [10] proposes a meta-learning approach that captures spatio-temporal heterogeneity via
+   learned embeddings to generate adaptive forecasting parameters.
+(ii) Causality-based spatio-temporal prediction methods.
+
+
+                                                    17
+ • NuwaDynamics [45] introduces a two-stage causal learning framework that identifies and exploits
+   causal regions in spatio-temporal data to enhance generalization and robustness.
+ • CaPaint [13] proposes a causal framework that leverages diffusion-based inpainting to address
+   non-causal regions and improve generalization in spatio-temporal forecasting.
+(iii) Foundation models for spatio-temporal prediction methods.
+ • GPT-ST [27] introduces a spatio-temporal masked autoencoder with adaptive masking and
+   hierarchical pattern encoding to pre-train customized representations for improved downstream
+   prediction.
+ • UniST [57] introduces a universal spatio-temporal prediction framework that utilizes pre-training
+   and knowledge-guided prompts to generalize across diverse urban tasks with minimal labeled
+   data.
+(iv) Multi-modal spatio-temporal prediction methods.
+ • T3 [16] proposes a multi-modal traffic forecasting model that fuses pre-trained textual and traffic
+   embeddings to capture event impacts and address data sparsity.
+ • From News to Forecast (FNF) [48] leverages LLM-based agents to integrate and reason over
+   news and time series data, boosting forecasting accuracy through adaptive event incorporation.
+
+D.3   Implementations
+
+The parameters of all baseline models follow their paper’s settings. All experiments are conducted
+on a Rocky Linux 8.8 server equipped with NVIDIA A40 GPUs. We implement E2 -CSTP using
+Python 3.8.20 and PyTorch 2.0.1. Model training is performed using the Adam optimizer with an
+initial learning rate of 0.001, which decays by a factor of 0.5 every 5 epochs. We adopt early stopping
+based on the validation loss with a patience of 10 epochs to prevent overfitting and ensure stable
+convergence.
+
+D.4   Metrics
+
+In this appendix, we provide the detailed calculations and interpretations of the evaluation metrics
+used in this work, including Mean Absolute Error (MAE), Root Mean Square Error (RMSE), and
+Mean Absolute Percentage Error (MAPE). These metrics are widely adopted in spatio-temporal
+forecasting tasks for assessing the accuracy of predicted numerical values over time.
+MAE measures the average magnitude of the errors between predicted and actual values, without
+considering their direction. RMSE calculates the square root of the average of squared differences
+between predictions and actual observations. MAPE expresses the prediction error as a percentage,
+providing a scale-independent measure of accuracy.
+                                                    N
+                                                1 X
+                                      MAE =           |yi − ŷi |                                 (29)
+                                                N i=1
+
+                                          v
+                                          u
+                                          u1 X N
+                                   RMSE = t       (yi − ŷi )2                                    (30)
+                                            N i=1
+
+                                                        N
+                                              100% X yi − ŷi
+                                  MAPE =                      ,                                   (31)
+                                               N i=1    yi
+where yi is the ground truth, ŷi is the predicted value, and N is the total number of prediction
+instances.
+
+D.5   Model Efficiency Study
+
+Besides the total training time, we also evaluate the per-epoch runtime on 4 datasets under the
+same batch size (64 for Terra and BikeNYC, 4 for BjTT and GreenEarthNet). Figure 6 further
+
+
+                                                  18
+shows that, on multi-modal datasets, the per-epoch runtime of E2 -CSTP is slower than the strongest
+baseline, which is an outcome that is unsurprising given the extra cross-modal attention layers. By
+contrast, when trained on single-modal data BikeNYC, the model records a notable 20 % speed-up per
+epoch compared with the second-best method, confirming that the proposed architectural refinements
+translate into tangible computational gains in purely single-modal settings.
+                            D2STGNN                          ST-SSL                     HimNet                                              NuwaDynamics                                        CaPaint                                                   GPT-ST                                UniST                                         T3                           FNF            E2-CSTP
+
+                  104                                                                                                                                                                                                                                                                                                                                   102
+
+
+
+
+Time / Epoch(s)                                                                               Time / Epoch (s)                                                                                                       Time / Epoch (s)                                                                                                Time / Epoch (s)
+                                                                                                                 104                                                                                                                         3
+                                                                                                                                                                                                                                        10
+
+                  103                                                                                                                                                                                                                                                                                                                                   101
+                                                                                                                      3
+                                                                                                                 10                                                                                                                     102
+                  102                                                                                                                                                                                                                                                                                                                                   100
+                                                                                                                 102                                                                                                                    101
+                  1010                                                                                                                                                                                                                                                                                                                                  10-1
+                  10                                                                                             100
+                                                     Terra                                                                                                     BjTT                                                                                                 GreenEarthNet                                                                                            BikeNYC
+
+                                                               Figure 6: Model efficiency comparison on the per-epoch runtime.
+
+To further evaluate the performance of our prediction module STED, we conduct additional experi-
+ments by replacing it with several Transformer-based alternatives—Informer, Autoformer, FEDformer,
+and iTransformer—on the BjTT, GreenEarthNet, and BikeBYC datasets, in addition to the results
+presented for Terra in the main text. Each variant is denoted as w/ In, w/ Auto, w/ FED, and w/ iTrans,
+respectively.
+We evaluate both the prediction accuracy (measured by MAE) and computational cost (measured
+by per-epoch runtime) under the same batch size and training settings for fair comparison. As
+illustrated in Fig. 7, our proposed prediction module STED consistently achieves better accuracy, with
+improvements ranging from 15.64% to 44.20%, while also reducing per-epoch runtime by 14.20% to
+89.25% across the additional datasets.
+These results are consistent with our findings on the Terra dataset and further demonstrate that our
+prediction module STED offers a favorable trade-off between accuracy and efficiency across diverse
+spatio-temporal scenarios.
+
+                                                                                                                                                                                                                                                                                                                                                                                          100
+                  4.8                     MAE                                                                                                                           MAE                                                                                                                    5.5                   MAE
+                                                                                             5000                                           0.24                                                                                                           3000                                                                                                                           90
+
+
+
+
+                                                                                                                 Time/Epoch (s)                                                                                                                                     Time/Epoch (s)                                                                                                               Time/Epoch (s)
+                                          Time/Epoch                                                                                                                    Time/Epoch                                                                                                             5.0                   Time/Epoch                                                           80
+                  4.5
+                                                                                             4000                                           0.20                                                                                                           2500                                                                                                                           70
+                                                                                                                                                                                                                                                                                               4.5
+                  4.2                                                                                                                                                                                                                                                                                                                                                                     60
+
+MAE                                                                                                                               MAE                                                                                                                                                    MAE
+                                                                                             3000                                           0.16                                                                                                           2000                                4.0                                                                                        50
+                  3.9                                                                                                                                                                                                                                                                                                                                                                     40
+                                                                                                                                                                                                                                                                                               3.5
+                                                                                             2000                                           0.12                                                                                                           1500                                                                                                                           30
+                  3.6                                                                                                                                                                                                                                                                          3.0                                                                                        20
+                  3.3                                                                        1000                                           0.08                                                                                                           1000                                                                                                                           10
+                                                                                                                                                                                                                                                                                               2.5
+                                                                                                                                                                                                                                                                                                                                                                                          0
+                                   Ours     w/ In     w/ Auto w/ FED w/ iTrans                                                                            Ours            w/ In     w/ Auto w/ FED w/ iTrans                                                                                               Ours                   w/ In                  w/ Auto w/ FED w/ iTrans
+
+                                                     (a) BjTT                                                                                                    (b) GreenEarthNet                                                                                                                                                (c) BikeNYC
+                                                             Figure 7: E2 -CSTP with Transformer-based variants across datasets.
+
+
+D.6                                 Parameter Sensitivity Study
+
+                                                                factor λ among {0, 0.25, 0.5, 0.75, 1}
+We evaluate the effects of hyperparameters of the graph fusion 24.6
+                                   2.478
+and dual-branch loss balancing β among   {0, 0.25, 0.5, 0.75, 1}, shown in Fig. 8 and Fig. 9.
+
+                                                                                                                                                                                                                                                                        MAPE (%)
+                                                                                                                                        2.476                                                                                                               24.4
+
+
+                                                                                                                                  MAE
+                                                                                                                                        2.474                              MAE                                                  MAPE
+                                                                                                                                                                                                                                                            24.2
+                          2 .5 0                                           2 5 .8                  3 .8 4                               2.472                                     1 2 .0                  0 .1 4 1                                                                                   6 0                   3 .3                                                           6 4
+
+
+                                                                                    M A P E (% )                                                                                           M A P E (% )                                                                                                     M A P E (% )
+                                                                                                                                                                                                                                                                                                                                                                                                M A P E (% )
+                          2 .4 8                                           2 5 .2                  3 .7 6                                                                         1 1 .2                  0 .1 3 8                                                                                   5 9                   3 .2                                                           6 2
+                                                                                                                                        2.470                                                                                                               24.0
+
+                  M A E
+                          2 .4 6                                           2 4 .6                  3 .6 8                                                                         1 0 .4                  0 .1 3 5                                                                                   5 8                   3 .1                                                           6 0
+
+                                                                                      M A E                                                                                                  M A E                                                                                                            M A E
+                                                                                                                                                           0               0.25            0.5                   0.75                             1
+                          2 .4 4                                           2 4 .0                  3 .6 0                                                                         9 .6                    0 .1 3 2                                                                                   5 7                   3 .0                                                           5 8
+
+                          2 .4 2                                           2 3 .4                  3 .5 2                                                                         8 .8
+                                                                                                                                                                                            λ             0 .1 2 9                                                                                   5 6                   2 .9                                                           5 6
+
+                                      0     0 .2 5    0 .5    0 .7 5   1                                                  0        0 .2 5          0 .5        0 .7 5       1                                                    0               0 .2 5      0 .5               0 .7 5     1                                             0                 0 .2 5   0 .5     0 .7 5   1
+                                                       λ                                                                                            λ                                                                                                         λ                                                                                                      λ
+
+
+
+                                            (a) Terra                                                                              (b) BjTT                                                                                     (c) GreenEarthNet                                                                                                       (d) BikeNYC
+
+                                                                                                        Figure 8: Parameter sensitivity study on λ.
+
+The hyperparameter λ controls the degree of integration between the spatial adjacency matrix and the
+causal matrix. A moderate value of λ (e.g., 0.25 or 0.5) generally yields better performance, as it
+balances the influence of raw spatial structure and the refined causal graph.
+
+
+                                                                                                                                                                                           19
+Specifically, for Terra and GreenEarthNet (remote sensing tasks), a lower λ (0.25) works better,
+which places greater emphasis on the causal graph while reducing the weight of the raw spatial
+structure. These datasets contain stable spatial correlations (e.g., land use or vegetation types),
+making the data-driven refinement more valuable than default proximity-based connections. This
+suggests that in these datasets, dominated by stable and consistent spatial patterns, relying more
+on causal refinement improves robustness and avoids redundancy. In contrast, BjTT and BikeNYC
+(urban mobility tasks) benefit from a more balanced integration (0.5), where the influence of the
+raw spatial and causal graphs is equally weighted. These datasets involve highly dynamic and noisy
+spatio-temporal flows, requiring a blend of prior structure and adaptive refinement. This indicates
+that both types of structural information
+                                     2.478
+                                           are important for these24.6datasets, likely due to the presence of
+more dynamic, heterogeneous, or noisy spatial-temporal patterns in urban environments.
+
+                                                                                                                                                                                        MAPE (%)
+                                                                                                   2.476                                                                         24.4
+
+
+                                                                                          MAE
+                                                                                                   2.474               MAE                                           MAPE
+                                                                                                                                                                                 24.2
+            2 .4 7                                     2 4 .4                  3 .9                2.472                      1 2                  0 .1 4 1                                            6 0                  3 .4                                     6 0
+
+
+                                                                M A P E (% )                                                        M A P E (% )                                                             M A P E (% )
+                                                                                                                                                                                                                                                                           M A P E (% )
+            2 .4 6                                     2 4 .2                  3 .8
+                                                                                                   2.470
+                                                                                                                              1 1                  0 .1 3 8                      24.0                  5 9                  3 .3                                     5 9
+
+
+    M A E
+            2 .4 5                                     2 4 .0                  3 .7                                           1 0                  0 .1 3 5                                            5 8                  3 .2                                     5 8
+                                                                                                              0        0.25            0.5                    0.75         1
+            2 .4 4                                     2 3 .8     M A E        3 .6                                           9       M A E        0 .1 3 2                                            5 7     M A E        3 .1                                     5 7
+                                                                                                                                         λ
+            2 .4 3                                     2 3 .6                  3 .5                                           8                    0 .1 2 9                                            5 6                  3 .0                                     5 6
+
+                      0   0 .2 5   0 .5   0 .7 5   1                                  0   0 .2 5       0 .5   0 .7 5    1                                        0     0 .2 5   0 .5      0 .7 5   1                               0    0 .2 5   0 .5   0 .7 5   1
+                                    β                                                                   β                                                                        β                                                                β
+
+
+                          (a) Terra                                                         (b) BjTT                                                                 (c) GreenEarthNet                                                 (d) BikeNYC
+
+                                                                                  Figure 9: Parameter sensitivity study on β.
+
+β controls the trade-off between the main and the auxiliary branches, where a larger β places more
+emphasis on the spatio-temporal features, and a smaller β increases the relative weight of the auxiliary
+branch, which incorporates multi-modal data and causal intervention.
+For Terra, the optimal β is 0.75, highlighting the importance of spatio-temporal modeling in this
+dataset. GreenEarthNet and BjTT achieve optimal performance with a β of 0.5, suggesting a balanced
+contribution of both branches. In contrast, BikeBYC benefits from a β of 0.75. Although this
+dataset does not include multi-modal inputs, the auxiliary branch still encodes causally refined
+spatio-temporal features, which contribute to improved prediction performance. Similar reasoning
+applies to β, where datasets with stronger exogenous influence (e.g., weather, events) benefit from
+greater auxiliary-branch emphasis, while those with purer internal spatio-temporal structure favor the
+primary prediction path.
+
+E                    Limitations and Future Work
+E2 -CSTP has the potential to benefit critical real-world applications such as intelligent transportation,
+environmental monitoring, and urban infrastructure management by enabling more accurate and
+efficient spatio-temporal predictions. While our framework handles spatio-temporal sequence, text
+and image modalities, other data types such as audio, LiDAR, or social signals (e.g., user interactions)
+are not considered. Future work could explore a more generalized framework capable of handling a
+wider range of modalities.
+
+
+
+
+                                                                                                                                     20
+

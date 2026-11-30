@@ -1,0 +1,885 @@
+IEEE TRANSACTIONS ON MOBILE COMPUTING, VOL. 24, NO. 12, DECEMBER 2025                                                                                        13535
+
+
+
+
+                   Evaluating the Generalization Ability of
+                   Spatiotemporal Model in Urban Scenario
+ Hongjun Wang , Jiyuan Chen , Tong Pan, Zheng Dong, Renhe Jiang , Senior Member, IEEE, and Xuan Song
+
+
+   Abstract—Spatiotemporal neural networks have shown great                        phenomenon is primarily attributed to the models’ over-reliance
+promise in urban scenarios by effectively capturing temporal and                   on the specific characteristics of the training data [53]. A
+spatial correlations. However, urban environments are constantly                   prominent example of this issue is observed in autonomous
+evolving, and current model evaluations are often limited to traffic
+scenarios and use data mainly collected only a few weeks after                     driving systems, which have demonstrated substantial errors
+training period to evaluate model performance. The generalization                  when exposed to variations in environmental conditions—such
+ability of these models remains largely unexplored. To address                     as lighting changes [8], inclement weather [57], or altered object
+this, we propose a Spatiotemporal Out-of-Distribution (ST-OOD)                     orientations [1]—that were not well-represented in their training
+benchmark, which comprises six urban scenario: bike-sharing, 311                   datasets.
+services, pedestrian counts, traffic speed, traffic flow, ride-hailing                This study aims to address the following research questions:
+demand, and bike-sharing, each with in-distribution (same year)
+and out-of-distribution (next years) settings. We extensively eval-                (1) How do state-of-the-art spatiotemporal models perform
+uate state-of-the-art spatiotemporal models and find that their                    when tested on data from different years? (2) Which architec-
+performance degrades significantly in out-of-distribution settings,                tural features contribute to better generalization under temporal
+with most models performing even worse than a simple Multi-Layer                   distribution shifts? (3) Can existing specialized OOD methods
+Perceptron (MLP). Our findings suggest that current leading meth-                  outperform traditional models in real urban environments? We
+ods tend to over-rely on parameters to overfit training data, which                hypothesize that model performance will degrade significantly
+may lead to good performance on in-distribution data but often re-
+sults in poor generalization. We also investigated whether dropout                 when tested on future data, with the degree of degradation vary-
+could mitigate the negative effects of overfitting. Our results showed             ing across different urban scenarios depending on the magnitude
+that a slight dropout rate could significantly improve generaliza-                 of spatiotemporal distribution shift. Furthermore, we expect that
+tion performance on most datasets, with minimal impact on in-                      architectural complexity may negatively correlate with gener-
+distribution performance. However, balancing in-distribution and                   alization capability, as more complex models may overfit to
+out-of-distribution performance remains a challenging problem.
+                                                                                   specific temporal contexts.
+We hope that the proposed benchmark will encourage further
+research on this critical issue.                                                      While this issue has been widely recognized and studied in
+   Index Terms—Graph neural networks, spatial computing,                           various domains, there is a conspicuous gap in research on its
+spatial databases.                                                                 impact within urban systems, particularly in applications related
+                                                                                   to traffic forecasting. The rapid urbanization witnessed in recent
+                            I. INTRODUCTION                                        years has resulted in significant alterations to traffic dynamics,
+                                                                                   making accurate prediction and modeling increasingly diffi-
+       VER a decade ago, it was established that machine
+O      learning models can experience considerable perfor-
+mance degradation when evaluated on data that differs signif-
+                                                                                   cult [80]. The continuous expansion of urban areas has altered
+                                                                                   traffic patterns and mobility demands, imposing a growing need
+                                                                                   for models capable of generalizing across evolving conditions.
+icantly from the distribution on which they were trained. This                     Recent research has made significant progress in modeling spe-
+                                                                                   cific aspects of urban environments. For instance, Yuan et al. [77]
+   Received 26 February 2025; revised 19 June 2025; accepted 16 July 2025.
+Date of publication 18 July 2025; date of current version 5 November 2025. This
+                                                                                   proposed an innovative joint prediction model that simultane-
+work was supported by the grants of Jilin Provincial International Cooperation     ously captures travel demands and traffic flows, recognizing the
+Key Laboratory for Super Smart City and Jilin Provincial Key Laboratory of         intrinsic correlations between these two dimensions of urban
+Intelligent Policing. Recommended for acceptance by J. Kang. (Corresponding        mobility. Further contributions by Yuan et al. [75] revisited route
+author: Xuan Song.)
+   Hongjun Wang, Jiyuan Chen, Tong Pan, and Zheng Dong are with                    travel time estimation by incorporating heterogeneity, proximity,
+the SUSTech-UTokyo Joint Research Center on Super Smart City, Depart-              periodicity, and dynamicity factors, achieving substantial im-
+ment of Computer Science and Engineering, Research Institute of Trust-             provements in prediction accuracy. Their work on traffic speed
+worthy Autonomous Systems, Southern University of Science and Technol-
+ogy (SUSTech), Shenzhen 518055, China (e-mail: wanghj2020@mail.sustech.            histogram imputation [74] also demonstrated how preserving
+edu.cn; 11811810@mail.sustech.edu.cn; pant@sustech.edu.cn; zhengdong00@            distribution characteristics rather than focusing solely on point
+outlook.com).                                                                      estimates can enhance urban traffic modeling. In the domain
+   Renhe Jiang is with the Center for Spatial Information Science, University of
+Tokyo, Tokyo 113-8654, Japan (e-mail: jiangrh@csis.u-tokyo.ac.jp).
+                                                                                   of trajectory analysis, Yuan et al. [76] showed how historical
+   Xuan Song is with the School of Artificial Intelligence, Jilin University,      trajectories over road networks could be leveraged for improved
+Changchun 130012, China, and also with the Research Institute of Trustwor-         travel time estimation by incorporating both spatial and temporal
+thy Autonomous Systems, Southern University of Science and Technology              features. Additionally, Jiang et al. [21] explored the use of
+(SUSTech), Shenzhen 518055, China (e-mail: songxuan@jlu.edu.cn).
+   Codes are available at GitHub https://github.com/Dreamzz5/ST-OOD.               remote sensing data for spatial and semantic augmentation in
+   Digital Object Identifier 10.1109/TMC.2025.3590606                              next POI prediction, demonstrating how additional data sources
+      1536-1233 © 2025 IEEE. All rights reserved, including rights for text and data mining, and training of artificial intelligence and similar technologies.
+Personal use is permitted, but republication/redistribution requires IEEE permission. See https://www.ieee.org/publications/rights/index.html for more information.
+
+
+         Authorized licensed use limited to: Beijing Jiaotong University. Downloaded on July 27,2026 at 15:47:27 UTC from IEEE Xplore. Restrictions apply.
+13536                                                                          IEEE TRANSACTIONS ON MOBILE COMPUTING, VOL. 24, NO. 12, DECEMBER 2025
+
+
+
+                                                                     TABLE I
+                                           COMPARISON OF ST-OOD WITH EXISTING SPATIOTEMPORAL BENCHMARKS
+
+
+
+
+can improve spatiotemporal modeling.                                               ships. To address this critical gap, we propose a Spatiotemporal
+   Despite the proliferation of spatiotemporal benchmarks in                       Out-of-Distribution (ST-OOD) benchmark, which encompasses
+recent years, a critical gap exists in systematic evaluation of                    six diverse urban scenarios: bike-sharing, 311 services, pedes-
+long-term generalization capabilities under natural temporal                       trian counts, traffic speed, traffic flow, and ride-hailing demand.
+distribution shifts. As demonstrated in Table I, existing bench-                   Each dataset includes both in-distribution (same year) and out-
+marks such as DL-Traff [22], BasicTS+ [47], LargeST [36], and                      of-distribution (subsequent years) settings, enabling systematic
+LibCity [62] primarily focus on model standardization and fair                     evaluation of model generalization capabilities.
+comparison within limited temporal spans, typically spanning                          Our extensive evaluation of leading spatiotemporal models
+only months rather than years. Notably, none of these estab-                       reveals several key insights. First, performance degradation
+lished benchmarks incorporate systematic out-of-distribution                       in out-of-distribution settings is substantial across all models,
+evaluation protocols, instead emphasizing performance opti-                        with RMSE increases ranging from 40.06% to 116.44%. Sec-
+mization on datasets where training and testing data originate                     ond, surprisingly, simpler models such as Multi-Layer Per-
+from similar temporal distributions. Furthermore, while some                       ceptrons (MLPs) often outperform sophisticated graph-based
+benchmarks like LargeST [36] cover extended temporal peri-                         models in out-of-distribution scenarios, suggesting that com-
+ods (up to 5 years), they fail to explicitly model or evaluate                     plex architectures may overfit to specific temporal contexts.
+the natural evolution of urban systems that occurs over time.                      Third, current specialized OOD methods achieve generaliza-
+Other comprehensive frameworks such as UCTB [5], Open-                             tion primarily through underfitting rather than through effec-
+STL [51], and PyG Temporal [44] similarly lack the capability                      tive distribution-invariant learning, resulting in poor overall
+to assess model robustness under temporal distribution shifts,                     performance.
+despite their contributions to standardizing evaluation protocols                     The main contributions of this paper are as follows:
+within their respective domains. This limitation is particularly                       r We propose ST-OOD, a comprehensive benchmark for
+concerning given that real-world urban environments undergo                              evaluating spatiotemporal model generalization, compris-
+continuous transformation through infrastructure development,                            ing six diverse urban datasets with clearly defined in-
+policy changes, and evolving mobility patterns. To address this                          distribution and out-of-distribution splits that reflect real-
+fundamental limitation in existing evaluation frameworks, we                             world temporal evolution patterns.
+propose ST-OOD as the first benchmark specifically designed to                         r We conduct extensive experiments with 12 state-of-the-
+assess spatiotemporal model robustness under natural temporal                            art spatiotemporal models, revealing significant perfor-
+distribution shifts across diverse urban domains, encompassing                           mance degradation (40.06%–116.44% RMSE increase)
+six distinct urban scenarios with multi-year temporal coverage                           when models are evaluated on future data, with simpler
+and explicit in-distribution versus out-of-distribution evaluation                       architectures demonstrating superior generalization capa-
+protocols.                                                                               bilities.
+   Our analysis highlights that state-of-the-art spatiotemporal                        r We empirically demonstrate that current specialized spa-
+models display significant performance degradation when ap-                              tiotemporal OOD methods underperform relative to stan-
+plied to data collected in years after their training period. This                       dard models, suggesting that achieving robust general-
+problem is exacerbated in urban environments where infrastruc-                           ization requires fundamental rethinking of model de-
+ture changes, evolving traffic patterns, and shifting human be-                          sign principles rather than architectural modifications
+haviors can rapidly alter the underlying spatiotemporal relation-                        alone.
+
+
+        Authorized licensed use limited to: Beijing Jiaotong University. Downloaded on July 27,2026 at 15:47:27 UTC from IEEE Xplore. Restrictions apply.
+WANG et al.: EVALUATING THE GENERALIZATION ABILITY OF SPATIOTEMPORAL MODEL IN URBAN SCENARIO                                                               13537
+
+
+
+                        II. RELATED WORK                                         how historical trajectories over road networks can be effectively
+   Spatiotemporal Benchmarks: Spatiotemporal research in ur-                     utilized for travel time estimation, incorporating both spatial and
+ban computing has been significantly advanced through the                        temporal features. The integration of multi-source data has also
+availability of diverse public datasets across various domains.                  proven valuable, as shown in Yuan et al. [79], where road extrac-
+For transportation-related studies, the METR-LA [30] and                         tion techniques were enhanced by considering completeness,
+PEMS [17] datasets have become foundational for traffic predic-                  smoothness, and discrimination factors. More recently, Jiang
+tion. In the context of urban mobility, the NYC taxi dataset [50]                et al. [21] explored the use of remote sensing data for spatial and
+and bike-sharing data [4] are widely used to analyze patterns                    semantic augmentation in next POI prediction, demonstrating
+in transportation and human mobility. Environmental monitor-                     how additional data sources can improve spatiotemporal mod-
+ing and prediction are supported by datasets such as urban                       eling. These approaches complement the graph-based methods
+air quality measurements [33] and WeatherBench [32], which                       by providing specialized techniques for road network analysis
+provide critical insights into atmospheric conditions. Public                    and urban mobility prediction.
+safety research often relies on crime records from metropolitan                     Spatiotemporal OOD Models: Out-of-distribution (OOD)
+areas [67] and disaster-related datasets [70], while public health               phenomena, while well-explored in the context of time series
+studies leverage disease propagation data, such as the spread of                 analysis [9], [11], [58], [71], have been less thoroughly examined
+COVID-19 [63] and influenza [10], to analyze spatiotemporal                      in urban prediction tasks. Recent research has sought to address
+dynamics in health crises. In addition to these domain-specific                  OOD scenarios within spatiotemporal modeling, often incorpo-
+datasets, standardized evaluation protocols such as BasicTS [46]                 rating causal inference techniques. For instance, [68] introduces
+and WeatherBench2 [43] offer frameworks for benchmarking                         disentanglement blocks for backdoor adjustment and edge-level
+model performance. However, existing benchmarks are primar-                      convolution for causal chain modeling, while [82] focuses on
+ily focused on short-term forecasting tasks, and they offer limited              invariant learning techniques for stable weight capture, thereby
+insights into the long-term generalization capabilities of models.               improving model robustness to OOD shifts. Despite these ad-
+This work seeks to address this gap by introducing ST-OOD, a                     vancements, the majority of studies have either relied on existing
+systematic benchmark designed specifically for comprehensive                     datasets or have artificially generated OOD conditions, empha-
+spatiotemporal out-of-distribution (OOD) evaluation, which al-                   sizing the need for systematic evaluation frameworks that better
+lows for a deeper understanding of model robustness in diverse,                  capture the complexities of OOD in real-world settings. This
+real-world conditions.                                                           work contributes to bridging this gap by proposing ST-OOD,
+   Spatiotemporal Models: Deep learning, and specifically graph                  a comprehensive benchmark designed specifically for validat-
+neural networks (GNNs), have emerged as the dominant ap-                         ing the generalization capabilities of spatiotemporal models in
+proach for spatiotemporal prediction tasks due to their capac-                   out-of-distribution scenarios.
+ity to model complex temporal and spatial dependencies [3],                         In the context of automatic view generation and learning-
+[30], [59], [60], [61]. Early works, such as DCRNN [30],                         based approaches, Yuan et al. [78] developed techniques using
+introduced diffusion convolution combined with gated recur-                      deep learning and reinforcement learning that can potentially
+rent units (GRUs), establishing a foundation for spatiotem-                      inform how we adapt spatiotemporal models to changing condi-
+poral modeling. This was followed by a series of model re-                       tions. Their work on automatic view generation provides insights
+finements, including AGCRN [2] and DGCRN [26], which                             into how models can autonomously adapt to different data repre-
+incorporated adaptive and dynamic graph structures. The de-                      sentations, which has implications for handling OOD scenarios
+velopment of temporal models also saw the introduction of                        in spatiotemporal contexts. Additionally, while not specifically
+dilated convolutions for handling long-range dependencies, as                    focused on OOD challenges, the multi-source data integration
+seen in STGCN [73], GWNet [66], and DMSTGCN [18]. More                           approach by Yuan et al. [79] offers valuable perspectives on
+recent innovations focus on leveraging neural ordinary differ-                   how diverse data sources can be leveraged to create more robust
+ential equations (ODEs) for continuous layer modeling, exem-                     spatiotemporal models that might better withstand distribution
+plified by STGODE [15] and STGNCDE [6], and enhancing                            shifts.
+dynamic graph construction methods, such as those presented
+in DGCRN [26], DSTAGNN [25], and D2 STGNN [49].                                                       III. PROBLEM FORMULATION
+   Beyond graph-based approaches, significant advancements                          Let G = (V, E, A) represent a spatial network (e.g., road
+have been made in modeling traffic conditions and travel patterns                network, sensor network, grid, etc.), where V and E denote the
+on road networks. Yuan et al. [74] developed an effective estima-                sets of vertices and edges, respectively. We use A to represent the
+tion model for traffic speed histogram imputation that preserves                 adjacency matrix of the spatial network G. We further define
+the distribution characteristics of traffic speeds rather than just              the graph signal matrix X(t) ∈ RN ×C for G, where C represents
+point estimates. Earlier work by Yuan et al. [75] revisited route                the dimensionality of the features, n = |V | is the number of
+travel time estimation by considering heterogeneity, proxim-                     vertices, and X(t) denotes the observations of the spatial network
+ity, periodicity, and dynamicity factors, achieving significant                  G at time step t. Overall, the spatiotemporal task aims to learn a
+improvements in prediction accuracy. For joint modeling ap-                      multi-step prediction function f based on past observations:
+proaches, Yuan et al. [77] proposed a model that simultaneously
+                                                                                   f ((X(t−α) , . . . , Xt−1 ), G) → (X(t) , X(t+1) , . . . , Xt+β ) (1)
+predicts travel demands and traffic flows, capturing the inherent
+correlations between these two aspects of urban mobility. In                     where α is the input length of past time step observations, and
+the domain of trajectory analysis, Yuan et al. [76] demonstrated                 β is the number of future steps we wish to predict.
+
+       Authorized licensed use limited to: Beijing Jiaotong University. Downloaded on July 27,2026 at 15:47:27 UTC from IEEE Xplore. Restrictions apply.
+13538                                                                             IEEE TRANSACTIONS ON MOBILE COMPUTING, VOL. 24, NO. 12, DECEMBER 2025
+
+
+
+                                                                         TABLE II
+                                                              SUMMARY OF PROPOSED BENCHMARK
+
+
+
+
+Fig. 1. One example of a spatiotemporal shift is the dynamic evolution of urban
+areas. As new roads or points of interest continuously emerge and older ones
+are gradually removed, new traffic demands and spatiotemporal relationships
+are created. However, current spatiotemporal models have not yet been tested
+under such evolving conditions.
+
+
+
+   Current evaluation methods [2], [65], [66] typically assume a
+                                                                                    Fig. 2.   Map visualization of node distribution.
+consistent graph relationship within the dynamic feature matrix
+X(t) , expecting trained models to perform well in the short-
+term future (e.g., over weeks or months). While this may seem                       All datasets were uniformly trained using data from the pre-
+reasonable for current spatiotemporal benchmarks where graph                        vious year, while testing was conducted on the same dates for
+relationships remain stable over a limited span, it raises concerns                 both the same year and the following year to evaluate model
+about the performance of existing spatiotemporal networks in                        generalization ability.
+long-term scenarios (e.g., a year later). Our work explores a more                     To enable systematic evaluation of model generalization ca-
+practical scenario, where the graph relationships during training                   pabilities across temporal distribution shifts, we implemented
+and testing may differ, and the training graph relationships may                    a consistent time division protocol across all datasets. For each
+evolve over time. Although some recent studies on spatiotem-                        urban scenario:
+poral OOD have been proposed [68], [82], such as attempts to                           r Training period: Data from year Y (e.g., 2019) spanning
+address the spatiotemporal OOD problem using causal inference                             from the beginning of the year to approximately mid-
+methods [42], no substantial dataset has yet been introduced.                             October (specifically January 1 to October 19) was used
+These studies typically focus on scenarios spanning only a few                            for model training.
+weeks [68] or manually create OOD conditions [82].                                     r In-distribution testing: Data from the same year Y covering
+                                                                                          the remaining period (October 20 to December 31) was
+                                                                                          used to evaluate in-distribution performance.
+                   IV. THE ST-OOD BENCHMARK                                            r Out-of-distribution testing: Data from year Y + 1 (e.g.,
+   This section formally introduces the proposed ST-OOD                                   2020) covering the exact same calendar period as the in-
+benchmark, designed to comprehensively evaluate the spa-                                  distribution test set (October 20 to December 31) was used
+tiotemporal generalization capabilities of current models across                          to evaluate out-of-distribution performance.
+various scenarios. We begin by detailing the collection and                            This protocol ensures that in-distribution and out-of-
+organization of ST-OOD in Section IV. The detailed information                      distribution test sets cover identical calendar periods, controlling
+is listed on Table II and the node distribution is visualized in                    for seasonal effects and allowing direct comparison of model
+Fig. 2. Then, in Section IV, we conduct an in-depth data analysis                   performance degradation due to year-over-year distribution
+to gain deeper insights into ST-OOD.                                                shifts. The specific dates for each dataset are detailed in Table II.
+   Data Collection and Preprocessing: In the following section,                     For training data preparation, we adopted the chronological
+we provide a detailed description of the data collection process.                   partitioning strategy established in prior work [22], dividing the
+
+        Authorized licensed use limited to: Beijing Jiaotong University. Downloaded on July 27,2026 at 15:47:27 UTC from IEEE Xplore. Restrictions apply.
+WANG et al.: EVALUATING THE GENERALIZATION ABILITY OF SPATIOTEMPORAL MODEL IN URBAN SCENARIO                                                                 13539
+
+
+
+training period into training, validation, and testing subsets with                conditions. The 311 calls for New York City (NYC) are publicly
+a 6:2:2 ratio. Model hyperparameters were tuned using only the                     available, and the dataset can be accessed at NYC 311 Service
+validation set from year Y , ensuring that no information from                     Requests from 2010 to Present.6 We used NYC community
+the out-of-distribution period influenced model development.                       districts to aggregate the number of requests per hour in each
+Additionally, for each dataset, we generated adjacency matrices                    area and constructed the adjacency matrix based on geographical
+based on the haversine (great-circle) distance between units.                      connectivity.
+Units within 500 meters were considered connected (denoted                            Data Analysis: In this section, we attempt to explore the
+as 1), while those beyond this threshold were considered dis-                      differences between in-distribution and out-of-distribution sce-
+connected (denoted as 0). For the 311 service dataset, where the                   narios from a data perspective. To evaluate the similarity of
+statistical units are community districts, the adjacency matrix                    graph relationships, we employ Kendall’s τ coefficient [23],
+was constructed based on the geographic topology and connec-                       which allows us to quantitatively assess the spatial shifts between
+tivity of these districts.                                                         in-distribution and out-of-distribution for the same day across
+    Pedestrians Data: We used pedestrian counting data collected                   different years [13]. Mathematically, the Kendall’s τ for node v
+by the Civil Engineering Office of the City of Zurich1 through au-                 is defined as:
+tomated counting stations distributed across the city. This dataset                           2                                                 
+includes location information for approximately 99 counting                        τv =                       sign x(i)
+                                                                                                                      v − xu
+                                                                                                                              (i)
+                                                                                                                                    sign yv(j) −yu(j) ,
+                                                                                         n(n − 1)         i<j
+points throughout Zurich. The data is aggregated at 15-minute                                        u∈N (v)
+
+intervals, which we further consolidated into 1-hour intervals                     where xv and yv represents the signal of node v in the same year
+and selected two years of data, spanning from January 1, 2019,                     or across different years. N (v) = {u ∈ V | (v, u) ∈ E} denotes
+to December 1, 2020.                                                               the neighbors of node v, n = |N (v)| is the number of neighbors
+    Taxi Demand Data: The taxi dataset was collected from the                      of node v, E represents the edge set of the graph, and the sign
+Chicago Open Data Portal.2 It includes information on taxi trips                   function returns +1 when xv > xu , −1 when xv < xu , and 0
+such as pickup and drop-off times, locations, and fares. In our                    when xv = xu . Kendall’s τ coefficient ranges from −1 to 1,
+dataset, we focus solely on the pickup and drop-off information                    where a value of 1 indicates perfect agreement between the
+for each record. We aggregated the hourly pickup records for 77                    rankings, −1 indicates perfect disagreement, and 0 suggests
+community areas, with the data spanning from January 1, 2013,                      no correlation. We also introduce the Dynamic Time Warping
+to December 31, 2014.                                                              (DTW) [41] metric to capture the temporal distance between
+    Bike-sharing Data: The shared bicycle dataset is sourced from                  different days. A DTW value of 0 would mean the sequences
+the Chicago Open Data Portal (CHI, Divvy Bikes System Data3 ).                     are identical, while larger values suggest increasing dissimilarity
+Each record contains information such as the start station, start                  in the temporal patterns between days.
+time, end station, and end time. In this paper, we focus solely on                     In Fig. 3, we provide a comprehensive comparison of both
+the starting information for each record. The dataset includes                     intra-year and cross-year results, highlighting the spatiotemporal
+a total of 585 stations and spans from January 1, 2013, to                         variations across six urban datasets. To illustrate this, we focus
+December 31, 2014.                                                                 on pedestrian data from Zurich and 311 service reports from
+    Traffic Speed Data: We collected real-time traffic speed data                  New York City. Using in-distribution distances as a baseline,
+from the New York City Department of Transportation’s Traffic                      we quantified the extent of spatiotemporal distributional shifts.
+Management Center (TMC).4 The real-time traffic information                        Influenced by the COVID-19 pandemic, Zurich’s pedestrian
+is recorded from 135 sensor sprimarily located on major arterials                  data exhibited relatively stable temporal flow patterns between
+and highways across the New York City. Our experiment focused                      2019 and 2020. However, spatial disparities significantly in-
+on the period from March 1 2019 to May 31 2019 for training                        creased, likely due to changes in mobility behaviors, such as the
+and March 1 2020 to May 31 2020.                                                   widespread adoption of remote work practices [45]. In contrast,
+    Traffic Flow Data: We collected real-time traffic flow data                    311 service requests in NYC showed minimal spatial variation
+from the California Department of Transportation (CalTrans)                        during the pandemic but experienced significant temporal fluc-
+Performance Measurement System (PEMS),5 an online platform                         tuations. These temporal changes were primarily driven by the
+delivering real-time traffic data sourced from 18,954 loop detec-                  fluctuation in request volumes, with reports indicating a 28% de-
+tors strategically positioned across the California state highway                  crease in 2020 compared to 2019 [16]. From whole perspectives,
+system. PEMS08 covers Riverside and San Bernardino Counties                        it is noteworthy that both the 311 NYC and Taxi Chicago datasets
+in Southern California. Our experiment focused on the period                       exhibited pronounced temporal OOD trends, whereas Flow SC,
+from July 1 2016 to August 31 2016 for training and July 1 2017                    Pedestrians Zurich, Bike Chicago, and Speed NYC displayed
+to August 31 2017.                                                                 distinct spatial OOD patterns. These findings underscore the
+    311 Service Data: 311 service requests cover all non-                          comprehensiveness of our dataset, which effectively assesses
+emergency requests in the city, including but not limited to                       the robustness of existing methods in real-world scenarios. The
+noise complaints, air quality issues, and reports of unsanitary                    observed spatiotemporal shifts across different urban datasets
+                                                                                   highlight the complexity of urban dynamics and emphasize the
+  1 http://www.stadt-zuerich.ch/tiefbauamt
+                                                                                   importance of robust and adaptive modeling approaches in urban
+  2 https://data.cityofchicago.org/
+  3 https://www.divvybikes.com/system-Data.
+                                                                                   computing applications.
+  4 https://www.nyc.gov/html/dot/html/motorist/atis.shtml
+  5 https://pems.dot.ca.gov/                                                         6 https://data.cityofnewyork.us/
+
+
+
+
+         Authorized licensed use limited to: Beijing Jiaotong University. Downloaded on July 27,2026 at 15:47:27 UTC from IEEE Xplore. Restrictions apply.
+13540                                                                          IEEE TRANSACTIONS ON MOBILE COMPUTING, VOL. 24, NO. 12, DECEMBER 2025
+
+
+
+
+Fig. 3. Compare the DTW and Kendall’s τ distances for the pedestrian Zurich data and the 311 service data from New York over the same year and across
+different years.
+
+
+                            V. EXPERIMENTS                                             r Specialized ST-OOD models: We evaluate three ap-
+   Baselines: ST-OOD benchmark presents an extensive evalu-                              proaches specifically designed for handling distribution
+                                                                                         shifts: CaST [68], which addresses spatiotemporal shifts
+ation of traffic forecasting methods, covering a wide range of
+                                                                                         through causal inference; CauSTG [82], which lever-
+baselines with publicly accessible implementations. Our model
+                                                                                         ages causal relationships to improve generalization; and
+selection strategy was guided by three primary considerations:
+(1) representation of diverse architectural paradigms, (2) cov-                          STONE [58], designed for out-of-distribution scenarios
+erage of different complexity levels, and (3) inclusion of both                          through invariant representation learning.
+established and recent approaches. The evaluated methods in-                          These models were selected to provide a comprehensive
+clude:                                                                             spectrum of approaches to spatiotemporal modeling, enabling
+   r Sequential models: LSTM [19] was selected as a repre-                         systematic evaluation of architectural factors that contribute
+                                                                                   to generalization ability. All selected models have publicly
+      sentative baseline for capturing long-term dependencies
+                                                                                   available implementations, typically through official GitHub
+      without explicit spatial modeling.
+   r Convolutional approaches: Graph WaveNet [66] repre-                           repositories or established benchmarking frameworks such as
+      sents the integration of temporal convolutional networks                     LargeST [36] and BasicTS [46], ensuring reproducibility and
+      with graph convolutions on a WaveNet backbone, while                         comparability of results.
+      STGCN [73] demonstrates the early fusion of graph con-                          Implementation Details: We collected the baseline code from
+                                                                                   their respective GitHub repositories, performed necessary clean-
+      volutions with 1D convolutions.
+   r Advanced graph neural networks: MTGNN [65] features                           ing, and integrated them into the LargeST7 repository to enhance
+                                                                                   reproducibility and ease of comparison. For model and training
+      mix-hop propagation and dilated inception layers, while
+      D2 STGNN [49] represents the state-of-the-art in decou-                      configurations, we adhered to the recommended settings pro-
+      pling spatial-temporal dependencies.                                         vided in their codebases. The experiments were repeated twice
+   r Differential equation-based methods: STGODE [15] uti-                         using different seeds on a computing server equipped with an
+      lizes neural ordinary differential equations to model con-                   Intel(R) Core(TM) i9-10900X CPU @ 3.70 GHz, 62 GB RAM,
+                                                                                   and an NVIDIA RTX 4090 GPU with 48 GB of memory.
+      tinuous spatiotemporal dynamics.
+   r Attention-based architectures: STAEformer [34] features                          Evaluation Metrics: We used three commonly employed met-
+                                                                                   rics in prediction tasks to evaluate model performance: Mean
+      adaptive embeddings for complex pattern modeling.
+   r Simplified approaches: STID [48] incorporates spatial-                        Absolute Error (MAE), Root Mean Squared Error (RMSE),
+      temporal embeddings with minimal architectural complex-                      and Mean Absolute Percentage Error (MAPE). Note that the
+      ity, and we also include a pure MLP variant to establish a
+      baseline for architectural simplicity.                                         7 https://github.com/liuxu77/LargeST/tree/main
+
+
+
+
+        Authorized licensed use limited to: Beijing Jiaotong University. Downloaded on July 27,2026 at 15:47:27 UTC from IEEE Xplore. Restrictions apply.
+WANG et al.: EVALUATING THE GENERALIZATION ABILITY OF SPATIOTEMPORAL MODEL IN URBAN SCENARIO                                                               13541
+
+
+
+                                                                   TABLE III
+                                             PERFORMANCE COMPARISON OF MODELS ON DIFFERENT DATASETS
+
+
+
+
+maximum batch size was set to 64. If a model failed to run                       of 3.00. This highlights the effectiveness and potential of the
+under this setting, we gradually reduced the batch size until it                 simple MLP architecture in spatiotemporal forecasting tasks.
+fully utilized the memory on the 4090 GPU.                                       Additionally, early models that integrate real-world topological
+   Comparison of Baseline Performance on In Distribution Sce-                    graphs and semantic graphs with ordinary differential equa-
+nario: Table III lists the average MAE, RMSE, and MAPE                           tions (e.g., STGODE) remain competitive in OOD scenario,
+values for 12-step predictions across all forecast horizons.                     with an average MAE ranking of 5.67. Furthermore, methods
+First, focusing on in-distribution results, we observe that TCN-                 based on WaveNet [56] continue to exhibit robust performance
+based methods (e.g., GWNet and MTGNN) consistently outper-                       in modeling spatiotemporal dynamics. A noteworthy finding
+form their predecessors, STGCN and AGCRN, across different                       is that all models experience a significant performance drop
+datasets. A common characteristic of these methods is their use                  when transitioning from IN to OUT predictions. The RMSE
+of real world topology graph and adaptive adjacency matrices,                    performance degradation ranges from 40.06% (SpeedNYC) to
+enabling the model to capture a global receptive field. Notably,                 116.44% (FlowSC), reflecting the inherent challenge of main-
+based on the MAE and MAPE metric, D2 STGNN demon-                                taining generalization in spatiotemporal forecasting across dif-
+strates outstanding performance across all datasets, indicating                  ferent distributions.
+that the combination of dynamic spatial graphs and adaptive                         Comparison of Spatiotemporal OOD Methods Performance:
+static graphs is generally more effective than standalone spatial                Based on the results in Table III, we compared the perfor-
+attention mechanisms for small scale values. We hypothesize                      mance of standard spatiotemporal models with specialized
+that this is because the integration of dynamic and static graphs                OOD methods (CaST, CauSTG, and STONE). Our analy-
+allows the model to learn richer spatial relationships, preventing               sis reveals that these specialized OOD approaches generally
+overfitting. Based on the RMSE metric, STID exhibits strong                      underperform compared to simpler models like STID and
+performance, which we attribute to its use of the entire time                    MLP in both in-distribution and out-of-distribution scenarios.
+series during encoding, better capturing trends and other factors                As shown in Fig. 4, STONE occasionally outperforms other
+for long-term forecasting.                                                       OOD methods, particularly on 311NYC and TaxiCHI datasets,
+   Comparison of Baseline Performance on OOD Scenario:                           demonstrating marginal improvements over standard models
+Considering the out-of-distribution results, we can observe that                 in out-of-distribution settings. However, this comes at a sig-
+STID demonstrates strong performance, achieving the high-                        nificant cost to in-distribution performance. We observe that
+est OOD prediction accuracy on most datasets, with an av-                        current OOD-focused methods achieve better generalization
+erage MAE ranking of 3.67 and an average RMSE ranking                            primarily through underfitting rather than through effective
+
+       Authorized licensed use limited to: Beijing Jiaotong University. Downloaded on July 27,2026 at 15:47:27 UTC from IEEE Xplore. Restrictions apply.
+13542                                                                          IEEE TRANSACTIONS ON MOBILE COMPUTING, VOL. 24, NO. 12, DECEMBER 2025
+
+
+
+
+Fig. 4. Normalized Mean Absolute Error (MAE) comparison between in-distribution (same year, pink) and out-of-distribution (different year, green) performance
+across standard spatiotemporal models and specialized OOD models (right of dotted line). It demonstrates that all models experience performance degradation in
+OOD scenarios, with simpler models like STID and MLP showing relatively better generalization capability than more complex architectures. Notably, specialized
+OOD models (CaST, CauSTG, and STONE) paradoxically exhibit higher error rates in both settings compared to several standard models.
+
+
+distribution-invariant learning. For example, on datasets like                                                  TABLE IV
+                                                                                     SENSITIVITY ANALYSIS OF HAVERSINE DISTANCE THRESHOLD ON GWNET
+311NYC and FlowSC, STONE performs substantially worse
+than STID on in-distribution data, allowing it to maintain simi-
+lar performance levels when transitioning to out-of-distribution
+settings. This pattern suggests a concerning trade-off between
+in-distribution accuracy and out-of-distribution stability. Fur-
+thermore, these specialized methods exhibit inconsistent perfor-
+mance across different datasets, performing particularly poorly
+on BikeCHI and PedZurich compared to standard methods.
+We argue that a robust OOD method should satisfy two es-
+sential criteria: strong in-distribution performance and stable
+out-of-distribution generalization. However, due to the lack of
+comprehensive benchmarks, current spatiotemporal OOD meth-
+                                                                                                               TABLE V
+ods are typically validated over limited time spans or rely on                     ABLATION STUDY OF KEY ARCHITECTURAL COMPONENTS AND THEIR IMPACT
+artificial node adjustments, resulting in evaluation approaches                                              ON FLOWSC
+that inadequately reflect real-world challenges. Our findings
+highlight the need for more sophisticated approaches that can
+maintain high accuracy on in-distribution data while effectively
+generalizing to out-of-distribution scenarios.
+   Adjacency Matrix Threshold: For each dataset, we gener-
+ated adjacency matrices based on the haversine (great-circle)
+distance between spatial units. Our primary threshold setting
+considers units within 500 meters as connected (denoted as 1 in
+the adjacency matrix), while those beyond this threshold were
+considered disconnected (denoted as 0). This distance threshold
+was selected based on urban planning literature, which typically                   of out-of-distribution degradation remain consistent across the
+considers 400-600 meters as a standard walkable distance in                        tested range. Optimal performance was typically observed in
+urban environments [69], corresponding to approximately a                          the 450-550 m range, validating our choice of 500 meters as a
+5-minute walk. For the 311 service dataset, where the statis-                      reasonable default setting.
+tical units are community districts, the adjacency matrix was                         Architectural Component Analysis: To identify the key ar-
+constructed based on the geographic topology and connectivity                      chitectural factors that contribute to generalization capability,
+of these districts rather than a distance threshold. To evaluate the               we conducted detailed ablation studies on representative models
+sensitivity of our findings to this parameter choice, we conducted                 from different paradigms. Table V presents the results of system-
+a comprehensive analysis varying the threshold from 300 meters                     atically removing or modifying key components from STID and
+to 700 meters in 50-meter increments. Table IV presents the                        GWNet models, evaluating their impact on both in-distribution
+impact of different thresholds on model performance across                         and out-of-distribution performance.
+datasets. Our results demonstrate that while the absolute per-                        Our ablation results reveal several key insights:
+formance metrics show some variation with different thresh-                           1) Node embeddings impact: For STID, removing spatial
+olds, the relative performance rankings and the overall pattern                           embeddings leads to poorer in-distribution performance
+
+
+        Authorized licensed use limited to: Beijing Jiaotong University. Downloaded on July 27,2026 at 15:47:27 UTC from IEEE Xplore. Restrictions apply.
+WANG et al.: EVALUATING THE GENERALIZATION ABILITY OF SPATIOTEMPORAL MODEL IN URBAN SCENARIO                                                                 13543
+
+
+
+
+Fig. 5. Performance degradation comparison between standard spatiotempo-
+ral models and specialized ST-OOD models across six urban datasets.
+                                                                                  Fig. 6. Comparison of normalized MAE between standard spatiotemporal
+                                                                                  models and specialized ST-OOD models.
+       but surprisingly better out-of-distribution performance,
+       suggesting that these embeddings may capture location-
+       specific patterns that change over time.
+   2) Adaptive components: GWNet’s adaptive adjacency
+       mechanism improves in-distribution performance but neg-
+       atively impacts generalization, with a 9.7% increase in
+       out-of-distribution error when included.
+   3) Temporal modeling: Across all models, components re-
+       sponsible for capturing complex temporal dependencies
+       (temporal embeddings in STID, dilated convolutions in
+       GWNet) show mixed effects on generalization, typically
+       improving in-distribution performance while having vari-
+       able impact on out-of-distribution scenarios.
+   These findings suggest that architectural components de-
+signed to capture fine-grained spatiotemporal dependencies of-
+ten lead to improved performance on in-distribution data but
+may hinder generalization by learning patterns specific to the                    Fig. 7. Heatmap of robustness ratios (OUT MAE / IN MAE) across models
+training period rather than stable relationships that persist across              and datasets. Color gradient transitions from green (good robustness) to red
+different years.                                                                  (poor robustness), with lower values indicating better generalization capability.
+   Performance Comparison with Standard Spatiotemporal
+Models and Spatiotemporal OOD Methods: Fig. 5 empirically                         paradigms. This phenomenon suggests that current specialized
+demonstrates the unexpected finding from the research that                        approaches may be achieving out-of-distribution robustness
+specialized out-of-distribution models, despite being explicitly                  primarily through underfitting rather than through effective
+designed for generalization, often fail to outperform standard                    distribution-invariant representation learning, raising significant
+spatiotemporal models in real-world urban prediction tasks                        questions about the optimal architectural design principles for
+involving temporal distribution shifts. The chart supports                        spatiotemporal forecasting under distribution shift conditions.
+the paper’s conclusion that current specialized approaches                           Fig. 6 presents a comparative analysis of average normalized
+may achieve out-of-distribution robustness through underfitting                   MAE between standard spatiotemporal models and specialized
+rather than through effective distribution-invariant representa-                  ST-OOD models. For standard models, the average in-year
+tion learning, challenging prevailing assumptions about model                     MAE is 1.07, which increases to 1.68 for out-year predictions,
+design for spatiotemporal forecasting under distribution shift                    representing a degradation ratio of 1.57x. In contrast, specialized
+conditions. Fig. 4 presents a comparative analysis of normal-                     ST-OOD models exhibit higher baseline error with an in-year
+ized MAE for various spatiotemporal forecasting models across                     MAE of 1.47, which further increases to 1.87 for out-year
+in-distribution (same-year) and out-of-distribution (subsequent-                  predictions, resulting in a degradation ratio of 1.27x. While
+year) evaluation scenarios. The empirical results demonstrate                     ST-OOD models demonstrate a smaller relative performance
+a consistent performance degradation across all architectures                     degradation when transitioning to out-of-distribution scenarios,
+when transitioned from in-distribution to out-of-distribution                     their absolute error remains consistently higher in both settings
+contexts. Notably, less complex models such as STID and                           compared to standard spatiotemporal models. This suggests that
+MLP exhibit superior generalization capabilities, manifesting                     current specialized approaches achieve improved generaliza-
+smaller relative increases in error metrics compared to their                     tion stability primarily at the cost of overall prediction accu-
+more sophisticated counterparts. The vertical demarcation sepa-                   racy, rather than through effective distribution-invariant learning
+rates conventional spatiotemporal models (left) from specialized                  mechanisms.
+out-of-distribution frameworks (right), with the latter paradoxi-                    Fig. 7 provides a comprehensive visualization of model gen-
+cally demonstrating suboptimal performance in both evaluation                     eralization performance across all datasets. By displaying the
+
+        Authorized licensed use limited to: Beijing Jiaotong University. Downloaded on July 27,2026 at 15:47:27 UTC from IEEE Xplore. Restrictions apply.
+13544                                                                             IEEE TRANSACTIONS ON MOBILE COMPUTING, VOL. 24, NO. 12, DECEMBER 2025
+
+
+
+                                                                                       Effect of Dropout Rate: Based on our ablation studies suggest-
+                                                                                    ing that models may overfit to distribution-specific patterns, we
+                                                                                    conducted a systematic analysis of dropout as a potential regu-
+                                                                                    larization strategy. Fig. 9 presents the impact of varying dropout
+                                                                                    rates (from 0 to 0.5 in 0.1 increments) on both in-distribution
+                                                                                    and out-of-distribution performance across six datasets for the
+                                                                                    STID model.
+                                                                                       Our analysis reveals several key patterns:
+                                                                                       1) Optimal dropout rate: Moderate dropout (typically in
+                                                                                           the range of 0.2–0.3) consistently improves out-of-
+                                                                                           distribution performance across all datasets, with minimal
+                                                                                           negative impact on in-distribution performance.
+                                                                                       2) Dataset-specific sensitivity: The FlowSC dataset shows
+                                                                                           the most dramatic improvement with dropout, reducing
+                                                                                           out-of-distribution RMSE from 54.35 to 24.12 (a 55.6%
+                                                                                           reduction) with a dropout rate of 0.3, while NYC-Speed
+Fig. 8. Robustness-consistency trade-off analysis for spatiotemporal fore-                 shows more modest gains (9.7% reduction).
+casting models. Standard ST models (blue) and ST-OOD models (red) are
+distributed across different performance quadrants defined by the median values        3) Diminishing returns: Dropout rates beyond 0.3 typically
+(dashed lines). GWNet achieves the highest consistency but moderate robust-                lead to degradation in both in-distribution and out-of-
+ness, while STONE demonstrates strong robustness with good consistency.                    distribution performance, indicating that excessive reg-
+Notably, CauSTG exhibits poor robustness despite high consistency, and STAE-
+former shows the weakest overall performance with both poor robustness and                 ularization removes information necessary for accurate
+consistency.                                                                               prediction.
+
+OUT/IN MAE ratio, it quantifies each model’s ability to main-
+tain performance when faced with out-of-distribution data. The                                                  VI. DISCUSSION
+visual encoding employs a diverging color scheme from green                            Our extensive evaluation across six urban datasets reveals
+(robust) to red (non-robust), facilitating immediate identification                 critical insights into the generalization capabilities of spatiotem-
+of performance patterns. Standard ST models predominantly                           poral models. The consistent performance degradation observed
+show better robustness than specialized ST-OOD models, which                        in out-of-distribution scenarios highlights a fundamental chal-
+contradicts theoretical expectations. This inconsistency suggests                   lenge in urban prediction tasks: models optimized for specific
+that current ST-OOD approaches may achieve generalization                           temporal contexts often struggle to adapt to evolving urban
+through underfitting rather than through effective distribution-                    environments. The superior generalization performance of sim-
+invariant learning mechanisms. Dataset-specific variation is also                   pler architectures—particularly STID and MLP—compared to
+evident, with certain datasets (e.g., FlowSC) presenting greater                    more complex models suggests that architectural complexity
+challenges for model generalization than others.                                    may inadvertently promote overfitting to spurious correlations
+   Fig. 8 presents a dual-dimensional analysis of spatiotemporal                    in training data. This finding aligns with Occam’s razor prin-
+model performance, evaluating both robustness magnitude and                         ciple and recent observations in deep learning that unnecessar-
+consistency across datasets. The mean robustness ratio (horizon-                    ily complex models often capture distribution-specific patterns
+tal axis) quantifies generalization capability, while consistency                   rather than invariant relationships [42]. The performance gap
+(vertical axis) reflects performance predictability across differ-                  between in-distribution and out-of-distribution scenarios varies
+ent urban scenarios. The visualization reveals significant per-                     significantly across datasets, with traffic flow exhibiting the
+formance diversity along both dimensions. The quadrant system                       most severe degradation (116.44%) compared to taxi demand
+created by the median values offers an effective taxonomy: ideal                    (40.06%), indicating domain-specific challenges in distribution
+models occupy the upper-left quadrant (high consistency, strong                     shift adaptation. Interestingly, our experiments reveal that cur-
+robustness), while underperforming models fall in the lower-                        rently proposed spatiotemporal OOD methods (CaST, CauSTG,
+right quadrant. Among Standard ST models, GWNet achieves                            and STONE) consistently underperform compared to standard
+exceptional consistency but moderate robustness, while LSTM                         models like STID and GWNet in both in-distribution and out-
+and STGCN balance both metrics effectively. For ST-OOD                              of-distribution settings. This counter-intuitive result suggests
+models, STONE demonstrates surprisingly strong performance                          these specialized approaches may be achieving their apparent
+on both dimensions, while CauSTG shows high consistency                             robustness through underfitting rather than through genuine
+but poor robustness. Notably, the distribution of models does                       distribution-invariant representation learning. The fundamental
+not demonstrate clear separation between model types, with                          issue appears to be their attempt to separate temporal and spatial
+ST-OOD models failing to consistently outperform standard                           aspects of distribution shift, which our evidence suggests are
+architectures in either dimension. This visualization supports                      intrinsically coupled in real urban environments. Models that
+the paper’s finding that architectural simplicity may offer inher-                  incorporate domain knowledge through real-world topological
+ent advantages for spatiotemporal generalization, challenging                       constraints, particularly those aligned with Tobler’s First Law
+assumptions about specialized OOD architectures in urban pre-                       of Geography [52], demonstrate relatively stronger general-
+diction tasks.                                                                      ization abilities. This finding emphasizes the importance of
+
+        Authorized licensed use limited to: Beijing Jiaotong University. Downloaded on July 27,2026 at 15:47:27 UTC from IEEE Xplore. Restrictions apply.
+WANG et al.: EVALUATING THE GENERALIZATION ABILITY OF SPATIOTEMPORAL MODEL IN URBAN SCENARIO                                                                  13545
+
+
+
+
+Fig. 9.   Effects of dropout on In Distribution (RMAE, red) and Out of Distribution (green) metrics across different datasets.
+
+
+incorporating inductive biases that reflect fundamental spatial                     architectures that capture invariant relationships between the two
+principles rather than learning arbitrary spatial relationships                     dimensions. The promising performance of dropout as a regu-
+from data alone. However, our dropout experiments reveal                            larization technique for improving generalization suggests that
+that even beneficial inductive biases must be applied with                          systematic exploration of regularization approaches may offer a
+moderation—excessive reliance on node embeddings or graph                           practical path forward for building more robust spatiotemporal
+structures can impair generalization when these relationships                       models.
+evolve over time.                                                                      The challenge of balancing in-distribution accuracy with
+   The robustness-consistency analysis presented in Fig. 8 fur-                     out-of-distribution robustness represents a fundamental tension
+ther illuminates the practical challenges of model selection for                    in machine learning system design. Our benchmark provides
+real-world deployment. While some models exhibit consistent                         a practical testing ground for developing and validating ap-
+performance across datasets (high consistency) but poor robust-                     proaches that navigate this trade-off effectively. As urban en-
+ness to distribution shifts, others show strong robustness in spe-                  vironments continue to evolve at an accelerating pace due to
+cific scenarios but unpredictable performance across different                      climate change, technological advancement, and shifting so-
+urban applications. The ideal upper-left quadrant (high consis-                     cioeconomic patterns, the need for spatiotemporal models that
+tency, strong robustness) remains sparsely populated, highlight-                    can maintain performance despite distribution shifts will only
+ing the need for architectural innovations that simultaneously                      become more critical.
+address both dimensions. Our findings suggest a critical need to
+reconsider prevalent assumptions in spatiotemporal modeling.                                 VII. FUTURE OPPORTUNITIES AND LIMITATIONS
+The current trend toward increasingly complex architectures
+                                                                                       To advance research on OOD spatiotemporal prediction, we
+may be counterproductive for real-world applications where
+                                                                                    introduce ST-OOD as a new benchmark dataset. It comprises
+distribution shifts are inevitable. Instead, architectures that bal-
+                                                                                    six types of urban data: shared bikes, 311 services, pedestrian
+ance expressivity with prudent regularization and incorporate
+                                                                                    counts, traffic speed, traffic flow, and ride-hailing demand. Based
+fundamental spatial principles appear more promising for sus-
+                                                                                    on thorough data analysis and extensive experimental results,
+tainable deployment in dynamic urban environments. From a
+                                                                                    we highlight the following research opportunities for future
+practical perspective, these results suggest that urban computing
+                                                                                    exploration:
+practitioners should prioritize model robustness over marginal
+improvements in accuracy on historical data. The significant per-
+formance degradation observed in out-of-distribution settings—                      A. Integrating Graph and Time-Series OOD Theory Into
+even for state-of-the-art models—indicates that production sys-                     Spatiotemporal Prediction
+tems should incorporate continuous retraining strategies and                           Recent advances in out-of-distribution generalization on
+robustness monitoring to maintain reliability as urban environ-                     graphs [28], which extends beyond the in-distribution assump-
+ments evolve. These insights connect to broader challenges in                       tion, have gained significant attention from the research com-
+machine learning where distribution shifts are common, such as                      munity. Researchers have explored this area through data aug-
+autonomous driving and climate modeling. Our work suggests                          mentation approaches [72], [81], novel model architectures [14],
+that progress in spatiotemporal OOD generalization may require                      [27], and specialized training strategies [20], [29]. Similarly,
+reconceptualizing how we approach model design—moving                               time-series OOD has garnered considerable interest, particularly
+beyond separate temporal and spatial components toward unified                      in forecasting [64], classification [39], and detection [38] tasks.
+
+
+          Authorized licensed use limited to: Beijing Jiaotong University. Downloaded on July 27,2026 at 15:47:27 UTC from IEEE Xplore. Restrictions apply.
+13546                                                                          IEEE TRANSACTIONS ON MOBILE COMPUTING, VOL. 24, NO. 12, DECEMBER 2025
+
+
+
+Some works approach this from an invariance perspective [35],                      D. Developing Simple Yet Effective Methods
+while others focus on normalization techniques [24], [37]. Fu-
+                                                                                      From the analysis of Table III, it is evident that while recent
+ture research should focus on developing unified frameworks
+                                                                                   methods demonstrate increasing accuracy, they also exhibit
+that simultaneously address both graph and temporal OOD
+                                                                                   growing model complexity. Although models such as STAE-
+challenges, rather than treating them as separate problems. Our
+                                                                                   former and D2 STGNN perform well on in-distribution data,
+results suggest that the interaction between spatial and temporal                  the dynamic nature of urban development and the evolving
+shifts creates unique challenges that cannot be resolved by                        spatiotemporal attributes indicate that simpler methods, such
+applying existing graph OOD or time-series OOD methods in                          as STID and MLP, often exhibit superior generalization. Based
+isolation.
+                                                                                   on our findings, we propose several design principles for simple
+                                                                                   yet effective spatiotemporal OOD models:
+B. Developing Spatiotemporal OOD Theory                                               1) Minimal inductive bias: Avoid architectural components
+                                                                                          that encode strong assumptions about the nature of spa-
+   Although some recent pilot studies have proposed preliminary                           tiotemporal relationships, as these often capture spurious
+spatiotemporal OOD methods, such as [68], which employs                                   correlations rather than causal mechanisms.
+disentanglement blocks for backdoor adjustment by separating                          2) Appropriate regularization: Incorporate dropout (0.2-0.3)
+temporal contexts from input data, and frontdoor adjustment                               and other regularization techniques to prevent overfitting
+with edge-level convolutions to model causal chain effects, as                            to distribution-specific patterns.
+well as [82], which redefines invariant learning by capturing                         3) Physical constraints: Where domain knowledge is avail-
+stable, trainable weights, these approaches largely rely on a                             able, incorporate physical constraints (e.g., traffic flow
+separation strategy for temporal and spatial OOD. As indicated                            conservation, geographical boundaries) as these typically
+by the comparative results mentioned earlier, their failures are                          remain invariant across distribution shifts.
+likely attributable to this spatiotemporal separation. A promising                    4) Feature selection: Focus on features with stable relation-
+direction for future research is the development of a comprehen-                          ships to the target variable, potentially identified through
+sive spatiotemporal OOD theory that treats spatial and temporal                           causal discovery methods, rather than attempting to use
+dimensions as fundamentally intertwined rather than separable                             all available information.
+components. Such a theory might draw on principles from causal                        5) Ensemble approaches: Combine multiple simple models,
+inference [42], explicitly modeling how interventions in spatial                          each potentially focusing on different aspects of the pre-
+structure propagate through temporal dynamics and vice versa.                             diction task, to achieve robustness through diversity.
+Preliminary work on spatiotemporal causal discovery [9] offers                        Developing straightforward and effective spatiotemporal pre-
+a potential foundation, though substantial adaptation would be                     diction models based on these principles represents an urgent
+required for prediction tasks.                                                     research need, as such models would be more suitable for prac-
+                                                                                   tical implementation and deployment in real-world applications
+                                                                                   facing continuous spatiotemporal shifts.
+C. Leveraging Large Language Models (LLMs) for Predicting
+Spatiotemporal OOD
+   LLMs have recently garnered significant attention due to their
+unprecedented performance in tasks such as text comprehension                                                         REFERENCES
+and reasoning. These models, including open-source LLMs                             [1] M. A. Alcorn et al., “Strike (with) a pose: Neural networks are easily fooled
+like Llama [12], [54], [55], have demonstrated the potential                            by strange poses of familiar objects,” in Proc. IEEE/CVF Conf. Comput.
+to extend from intelligent algorithms to artificial general in-                         Vis. Pattern Recognit., 2019, pp. 4845–4854.
+telligence. Researchers are actively exploring their application                    [2] L. Bai, L. Yao, C. Li, X. Wang, and C. Wang, “Adaptive graph convolu-
+                                                                                        tional recurrent network for traffic forecasting,” in Proc. Adv. Neural Inf.
+across various domains to enhance transfer learning through the                         Process. Syst., 2020, pp. 17804–17815.
+domain knowledge embedded in these models. UrbanGPT [31],                           [3] D. Cao et al., “Spectral temporal graph neural network for multivariate
+for instance, has shown promising zero-shot generalization ca-                          time-series forecasting,” in Proc. Adv. Neural Inf. Process. Syst., 2020,
+                                                                                        pp. 17766–17778.
+pabilities in spatiotemporal tasks. We hypothesize that LLMs                        [4] D. Chai, L. Wang, and Q. Yang, “Bike flow prediction with multi-graph
+are inherently well-suited for handling urban OOD scenarios,                            convolutional networks,” in Proc. 26th ACM SIGSPATIAL Int. Conf. Adv.
+as they can be applied to new demands or event-driven sit-                              Geographic Inf. Syst., 2018, pp. 397–400.
+                                                                                    [5] L. Chen, D. Chai, and L. Wang, “UCTB: An urban computing tool box
+uations, such as COVID-19 or typhoons, by leveraging their                              for spatiotemporal crowd flow prediction,” arXiv: 2306.04144, 2023.
+deep understanding and reasoning abilities. Future work should                      [6] J. Choi, H. Choi, J. Hwang, and N. Park, “Graph neural controlled
+explore how to effectively combine the strengths of LLMs                                differential equations for traffic forecasting,” in Proc. AAAI Conf. Artif.
+(contextual understanding, transfer learning, reasoning) with                           Intell., 2022, pp. 6367–6374.
+                                                                                    [7] A. Cini and I. Marisca, “Torch spatiotemporal,” 2022. [Online]. Available:
+the computational efficiency and inductive biases of specialized                        https://torchspatiotemporal.readthedocs.io/en/latest/
+spatiotemporal models. Approaches such as prompt engineering                        [8] D. Dai and L. V. Gool, “Dark model adaptation: Semantic image segmen-
+for spatiotemporal tasks, fine-tuning LLMs with urban data, and                         tation from daytime to nighttime,” in Proc. 21st Int. Conf. Intell. Transp.
+                                                                                        Syst., 2018, pp. 3819–3824.
+hybrid architectures that integrate LLM reasoning with tradi-                       [9] P. Deng, Y. Zhao, J. Liu, X. Jia, and M. Wang, “Spatio-temporal neural
+tional spatiotemporal prediction represent promising research                           structural causal models for bike flow prediction,” in Proc. AAAI Conf.
+directions.                                                                             Artif. Intell., 2023, pp. 4242–4249.
+
+
+
+
+        Authorized licensed use limited to: Beijing Jiaotong University. Downloaded on July 27,2026 at 15:47:27 UTC from IEEE Xplore. Restrictions apply.
+WANG et al.: EVALUATING THE GENERALIZATION ABILITY OF SPATIOTEMPORAL MODEL IN URBAN SCENARIO                                                                      13547
+
+
+
+[10] S. Deng, S. Wang, H. Rangwala, L. Wang, and Y. Ning, “Graph mes-                [38] W. Lu et al., “Diversify: A general framework for time series out-of-
+     sage passing with cross-location attentions for long-term ili prediction,”           distribution detection and generalization,” IEEE Trans. Pattern Anal.
+     2019, arXiv: 1912.10202.                                                             Mach. Intell., vol. 46, no. 6, pp. 4534–4550, Jun. 2024.
+[11] Y. Du et al., “Adarnn: Adaptive learning and forecasting of time series,”       [39] W. Lu, J. Wang, X. Sun, Y. Chen, and X. Xie, “Out-of-distribution repre-
+     in Proc. 30th ACM Int. Conf. Inf. Knowl. Manage., 2021, pp. 402–411.                 sentation learning for time series classification,” 2022, arXiv:2209.07027.
+[12] A. Dubey et al., “The llama 3 herd of models,” 2024, arXiv:2407.21783.          [40] X. Luo, C. Zhu, D. Zhang, and Q. Li, “STG4Traffic: A survey and bench-
+[13] N. D. Edwards, E. de Jong, and S. T. Ferguson, “Graphing methods for                 mark of spatial-temporal graph neural networks for traffic prediction,”
+     kendall’s τ ,” 2023, arXiv:2308.08466.                                               2023, arXiv:2307.00495.
+[14] S. Fan, X. Wang, C. Shi, P. Cui, and B. Wang, “Generalizing graph neural        [41] M. Müller, “Dynamic time warping,” Inf. Retrieval Music Motion,
+     networks on out-of-distribution graphs,” IEEE Trans. Pattern Anal. Mach.             pp. 69–84, 2007.
+     Intell., vol. 46, no. 1, pp. 322–337, Jan. 2024.                                [42] J. Pearl, Causality, Cambridge, U.K.: Cambridge Univ. Press, 2009.
+[15] Z. Fang, Q. Long, G. Song, and K. Xie, “Spatial-temporal graph ode              [43] S. Rasp et al., “WeatherBench 2: A benchmark for the next generation of
+     networks for traffic flow forecasting,” in Proc. 27th ACM SIGKDD Conf.               data-driven global weather models,” J. Adv. Model. Earth Syst., vol. 16,
+     Knowl. Discov. Data Mining, 2021, pp. 364–373.                                       2023, Art. no. e2023MS004019.
+[16] J. Fordham, “How much have 311 service requests changed during the              [44] B. Rozemberczki et al., “PyTorch geometric temporal: Spatiotemporal
+     Covid-19 pandemic in new york city?,” [Online], 2020. [Online]. Avail-               signal processing with neural machine learning models,” in Proc. 30th
+     able: https://reurl.cc/xvLVQ4                                                        ACM Int. Conf. Inf. Knowl. Manage., 2021, pp. 4564–4573.
+[17] S. Guo, Y. Lin, N. Feng, C. Song, and H. Wan, “Attention based spatial-         [45] C. Santana et al., “Covid-19 is linked to changes in the time–space dimen-
+     temporal graph convolutional networks for traffic flow forecasting,” in              sion of human mobility,” Nat. Hum. Behav., vol. 7, no. 10, pp. 1729–1739,
+     Proc. AAAI Conf. Artif. Intell., 2019, pp. 922–929.                                  2023.
+[18] L. Han, B. Du, L. Sun, Y. Fu, Y. Lv, and H. Xiong, “Dynamic and                 [46] Z. Shao et al., “Exploring progress in multivariate time series fore-
+     multi-faceted spatio-temporal deep learning for traffic speed forecasting,”          casting: Comprehensive benchmarking and heterogeneity analysis,”
+     in Proc. 27th ACM SIGKDD Conf. Knowl. Discov. Data Mining, 2021,                     2023, arXiv:2310.06119.
+     pp. 547–555.                                                                    [47] Z. Shao et al., “Exploring progress in multivariate time series forecasting:
+[19] S. Hochreiter, J. urgen Schmidhuber, and C. Elvezia, “Long short-term                Comprehensive benchmarking and heterogeneity analysis,” IEEE Trans.
+     memory,” Neural Comput., vol. 9, no. 8, pp. 1735–1780, 1997.                         Knowl. Data Eng., vol. 37, no. 1, pp. 291–305, Jan. 2025.
+[20] W. Hu et al., “Strategies for pre-training graph neural networks,”              [48] Z. Shao, Z. Zhang, F. Wang, W. Wei, and Y. Xu, “Spatial-temporal
+     2019, arXiv: 1905.12265.                                                             identity: A simple yet effective baseline for multivariate time series
+[21] N. Jiang, H. Yuan, J. Si, M. Chen, and S. Wang, “Towards effective next              forecasting,” in Proc. 31st ACM Int. Conf. Inf. Knowl. Manage., 2022,
+     poi prediction: Spatial and semantic augmentation with remote sensing                pp. 4454–4458.
+     data,” in 2024 IEEE 40th Int. Conf. Data Eng., 2024, pp. 5061–5074.             [49] Z. Shao et al., “Decoupled dynamic spatial-temporal graph neural
+[22] R. Jiang et al., “DL-TRAFF: Survey and benchmark of deep learning                    network for traffic forecasting,” in Proc. VLDB Endowment, 2022,
+     models for urban traffic prediction,” in Proc. 30th ACM Int. Conf. Inf.              pp. 2733–2746.
+     Knowl. Manage., 2021, pp. 4515–4525.                                            [50] J. Sun, J. Zhang, Q. Li, X. Yi, Y. Liang, and Y. Zheng, “Predicting citywide
+[23] M. G. Kendall, “A new measure of rank correlation,” Biomtrika, vol. 30,              crowd flows in irregular regions using multi-view graph convolutional
+     no. 1/2, pp. 81–93, 1938.                                                            networks,” IEEE Trans. Knowl. Data Eng., vol. 34, no. 5, pp. 2348–2359,
+[24] T. Kim, J. Kim, Y. Tae, C. Park, J.-H. Choi, and J. Choo, “Reversible                May 2022.
+     instance normalization for accurate time-series forecasting against distri-     [51] C. Tan et al., “Openstl: A comprehensive benchmark of spatio-temporal
+     bution shift,” in Proc. Int. Conf. Learn. Representations, 2021.                     predictive learning,” in Proc. Adv. Neural Inf. Process. Syst., vol. 36,
+[25] S. Lan, Y. Ma, W. Huang, W. Wang, H. Yang, and P. Li, “Dstagnn: Dynamic              pp. 69819–69831, 2023.
+     spatial-temporal aware graph neural network for traffic flow forecasting,”      [52] W. R. Tobler, “A computer movie simulating urban growth in the detroit
+     in Proc. Int. Conf. Mach. Learn., 2022, pp. 11906–11917.                             region,” Econ. Geography, vol. 46, pp. 234–240, 1970.
+[26] F. Li et al., “Dynamic graph convolutional recurrent network for traffic        [53] A. Torralba and A. Efros, “Unbiased look at dataset bias,” in Proc.
+     prediction: Benchmark and solution,” ACM Trans. Knowl. Discov. Data,                 IEEE/CVF Conf. Comput. Vis. Pattern Recognit., 2011, pp. 1521–1528.
+     vol. 1–21, pp. 1–21, 2021.                                                      [54] H. Touvron et al., “Llama: Open and efficient foundation language mod-
+[27] H. Li, X. Wang, Z. Zhang, and W. Zhu, “OOD-GNN: Out-of-distribution                  els,” 2023, arXiv:2302.13971.
+     generalized graph neural network,” IEEE Trans. Knowl. Data Eng., vol. 35,       [55] H. Touvron et al., “Llama 2: Open foundation and fine-tuned chat models,”
+     no. 7, pp. 7328–7340, 2022.                                                          2023, arXiv:2307.09288.
+[28] H. Li, X. Wang, Z. Zhang, and W. Zhu, “Out-of-distribution generalization       [56] A. V. D. Oord et al., “WaveNet: A generative model for raw audio,”
+     on graphs: A survey,” 2022, arXiv:2202.07987.                                        arXiv:1609.03499, 2016.
+[29] H. Li, Z. Zhang, X. Wang, and W. Zhu, “Learning invariant graph repre-          [57] G. Volk, S. Müller, A. von Bernuth, D. Hospach, and O. Bringmann,
+     sentations for out-of-distribution generalization,” in Proc. Adv. Neural Inf.        “Towards robust CNN-based object detection through augmentation with
+     Process. Syst., 2022, pp. 11828–11841.                                               synthetic rain variations,” in Proc. IEEE Intell. Transp. Syst. Conf., 2019,
+[30] Y. Li, R. Yu, C. Shahabi, and Y. Liu, “Diffusion convolutional recurrent             pp. 285–292.
+     neural network: Data-driven traffic forecasting,” in Proc. Int. Conf. Learn.    [58] B. Wang et al., “Stone: A spatio-temporal OOD learning framework kills
+     Representations, 2018.                                                               both spatial and temporal shifts,” in Proc. 30th ACM SIGKDD Conf.
+[31] Z. Li et al., “UrbanGPT: Spatio-temporal large language models,” in Proc.            Knowl. Discov. Data Mining, 2024, pp. 2948–2959.
+     30th ACM SIGKDD Conf. Knowl. Discov. Data Mining, 2024, pp. 5351–               [59] H. Wang, J. Chen, Z. Fan, Z. Zhang, Z. Cai, and X. Song, “ST-ExpertNet:
+     5362.                                                                                A deep expert framework for traffic prediction,” IEEE Trans. Knowl. Data
+[32] H. Lin, Z. Gao, Y. Xu, L. Wu, L. Li, and S. Z. Li, “Conditional local con-           Eng., vol. 35, no. 7, pp. 7512–7525, Jul. 2023.
+     volution for spatio-temporal meteorological forecasting,” in Proc. AAAI         [60] H. Wang et al., “Easy begun is half done: Spatial-temporal graph modeling
+     Conf. Artif. Intell., 2022, pp. 7470–7478.                                           with st-curriculum dropout,” in Proc. AAAI Conf. Artif. Intell., 2023,
+[33] Y. Lin et al., “Exploiting spatiotemporal patterns for accurate air quality          pp. 4668–4675.
+     forecasting using deep learning,” in Proc. 26th ACM SIGSPATIAL Int.             [61] H. Wang et al., “Multi-task weakly supervised learning for origin–
+     Conf. Adv. Geographic Inf. Syst., 2018, pp. 359–368.                                 destination travel time estimation,” IEEE Trans. Knowl. Data Eng., vol. 35,
+[34] H. Liu et al., “Spatio-temporal adaptive embedding makes vanilla trans-              no. 11, pp. 11628–11641, Nov. 2023.
+     former SOTA for traffic forecasting,” in Proc. 32nd ACM Int. Conf. Inf.         [62] J. Wang, J. Jiang, W. Jiang, C. Li, and W. X. Zhao, “LIBCITY: An open
+     Knowl. Manage., 2023, pp. 4125–4129.                                                 library for traffic prediction,” in Proc. 29th Int. Conf. Adv. Geographic Inf.
+[35] H. Liu, H. Kamarthi, L. Kong, Z. Zhao, C. Zhang, and B. Aditya Prakash,              Syst., 2021, pp. 145–148.
+     “Time-series forecasting for out-of-distribution generalization using in-       [63] L. Wang, A. Adiga, J. Chen, A. Sadilek, S. Venkatramanan, and
+     variant learning,” 2024, arXiv:2406.09130.                                           M. Marathe, “Causalgnn: Causal-based graph neural networks for spatio-
+[36] X. Liu et al., “LargeST: A benchmark dataset for large-scale traffic fore-           temporal epidemic forecasting,” in Proc. AAAI Conf. Artif. Intell., 2022,
+     casting,” in Proc. Adv. Neural Inf. Process. Syst., 2024, pp. 75354–75371.           pp. 12191–12199.
+[37] Y. Liu, H. Wu, J. Wang, and M. Long, “Non-stationary transformers:              [64] Q. Wen et al., “OneNet: Enhancing time series forecasting models under
+     Exploring the stationarity in time series forecasting,” in Adv. Neural Inf.          concept drift by online ensembling,” in Proc. Adv. Neural Inf. Process.
+     Process. Syst., 2022, pp. 9881–9893.                                                 Syst., 2024, pp. 69949–69980.
+
+
+         Authorized licensed use limited to: Beijing Jiaotong University. Downloaded on July 27,2026 at 15:47:27 UTC from IEEE Xplore. Restrictions apply.
+13548                                                                                IEEE TRANSACTIONS ON MOBILE COMPUTING, VOL. 24, NO. 12, DECEMBER 2025
+
+
+
+[65] Z. Wu, S. Pan, G. Long, J. Jiang, X. Chang, and C. Zhang, “Connecting the                                   Jiyuan Chen received the BS degree in computer
+     dots: Multivariate time series forecasting with graph neural networks,” in                                  science and technology from the Southern University
+     Proc. 26th ACM SIGKDD Int. Conf. Knowl. Discov. Data Mining, 2020,                                          of Science and Technology, China. He is currently
+     pp. 753–763.                                                                                                working towards the PhD degree with the Hong Kong
+[66] Z. Wu, S. Pan, G. Long, J. Jiang, and C. Zhang, “Graph wavenet for deep                                     Polytechnic University. His major research fields
+     spatial-temporal graph modeling,” in Proc. Int. Joint Conf. Artif. Intell.,                                 include artificial intelligence, deep learning, urban
+     2019, pp. 1907–1913.                                                                                        computing, and data mining.
+[67] L. Xia et al., “Spatial-temporal sequential hypergraph network for crime
+     prediction with dynamic multiplex relation learning,” in Proc. Int. Joint
+     Conf. Artif. Intell., 2021, pp. 1631–1637.
+[68] Y. Xia et al., “Deciphering spatio-temporal graph forecasting: A causal
+     lens and treatment,” in Proc. Adv. Neural Inf. Process. Syst., 2024,
+     pp. 37068–37088.                                                                                            Tong Pan received the BS degree in physics from
+[69] S. Yang et al., “Walkability indices and childhood obesity: A review of                                     East China Normal University, China, in 2019, and the
+     epidemiologic evidence,” Obesity Rev., vol. 22, 2021, Art. no. e13096.                                      PhD degree in physics from the Chinese University of
+[70] X. Yang, F. Zhang, P. Sun, X. Li, Z. Du, and R. Liu, “A spatio-temporal                                     Hong Kong, China, in 2024. From 2024, she has been
+     graph-guided convolutional LSTM for tropical cyclones precipitation now-                                    a postdoctal researcher with the Southern University
+     casting,” Appl. Soft Comput., vol. 124, 2022, Art. no. 109003.                                              of Science and Technology, China. Her research in-
+[71] H. Yao, C. Choi, B. Cao, Y. Lee, P. Wei W Koh, and C. Finn, “Wild-time:                                     terests include data analysis, machine learning and AI
+     A benchmark of in-the-wild distribution shift over time,” in Proc. Adv.                                     for science.
+     Neural Inf. Process. Syst., 2022, pp. 10309–10324.
+[72] Y. You, T. Chen, Y. Sui, T. Chen, Z. Wang, and Y. Shen, “Graph contrastive
+     learning with augmentations,” in Proc. Adv. Neural Inf. Process. Syst.,
+     2020, pp. 5812–5823.
+[73] B. Yu, H. Yin, and Z. Zhu, “Spatio-temporal graph convolutional networks:
+     A deep learning framework for traffic forecasting,” in Proc. Int. Joint Conf.                               Zheng Dong received the BE degree in computer
+     Artif. Intell., 2018, pp. 3634–3640.                                                                        science and technology from Southern University of
+[74] H. Yuan, G. Cong, and G. Li, “Nuhuo: An effective estimation model                                          Science and Technology (SUSTech), in 2022. He
+     for traffic speed histogram imputation on a road network,” Proc. VLDB                                       is currently working toward the MS degree in the
+     Endowment, vol. 17, no. 7, pp. 1605–1617, 2024.                                                             Department of Computer Science and Engineering,
+[75] H. Yuan, G. Li, and Z. Bao, “Route travel time estimation on a road                                         SUSTech. His research interests include deep learn-
+     network revisited: Heterogeneity, proximity, periodicity and dynamicity,”                                   ing and spatio-temporal data mining.
+     Proc. VLDB Endowment, vol. 16, no. 3, pp. 393–405, 2022.
+[76] H. Yuan, G. Li, Z. Bao, and L. Feng, “Effective travel time estimation:
+     When historical trajectories over road networks matter,” in Proc. ACM
+     Sigmod Int. Conf. Manage. Data, 2020, pp. 2135–2149.
+[77] H. Yuan, G. Li, Z. Bao, and L. Feng, “An effective joint prediction model                                   Renhe Jiang (Senior Member, IEEE) received the
+     for travel demands and traffic flows,” in Proc. IEEE 37th Int. Conf. Data                                   BS degree in software engineering from the Dalian
+     Eng., 2021, pp. 348–359.                                                                                    University of Technology, China, in 2012, the MS
+[78] H. Yuan, G. Li, L. Feng, J. Sun, and Y. Han, “Automatic view generation                                     degree in information science from Nagoya Univer-
+     with deep learning and reinforcement learning,” in Proc. IEEE 36th Int.                                     sity, Japan, in 2015, and the PhD degree in civil engi-
+     Conf. Data Eng., 2020, pp. 1501–1512.                                                                       neering from the University of Tokyo, Japan, in 2019.
+[79] H. Yuan, S. Wang, Z. Bao, and S. Wang, “Automatic road extraction with                                      From 2019, he has been an assistant professor with
+     multi-source data revisited: Completeness, smoothness and discrimina-                                       the Information Technology Center, The University
+     tion,” Proc. VLDB Endowment, vol. 16, no. 11, pp. 3004–3017, 2023.                                          of Tokyo. His research interests include ubiquitous
+[80] Y. Zhang, Y. Li, X. Zhou, X. Kong, and J. Luo, “CURB-GAN: Conditional                                       computing, deep learning, and spatio-temporal data
+     urban traffic estimation through spatio-temporal generative adversarial                                     analysis.
+     networks,” in Proc. 26th ACM SIGKDD Int. Conf. Knowl. Discov. Data
+     Mining, 2020, pp. 842–852.
+[81] T. Zhao, Y. Liu, L. Neves, O. Woodford, M. Jiang, and N. Shah, “Data
+     augmentation for graph neural networks,” in Proc. AAAI Conf. Artif. Intell.,                                 Xuan Song received the PhD degree in signal and
+     2021, pp. 11015–11023.                                                                                       information processing from Peking University, in
+[82] Z. Zhou et al., “Maintaining the status QuO: Capturing invariant relations                                   2010. In 2017, he was selected as an excellent young
+     for OOD spatiotemporal learning,” in Proc. 29th ACM SIGKDD Conf.                                             researcher of Japan MEXT. In the past ten years, he
+     Knowl. Discov. Data Mining, 2023, pp. 3603–3614.                                                             led and participated in many important projects as
+                                                                                                                  a Principal investigator or primary actor in Japan,
+                                                                                                                  such as the DIAS/GRENE Grant of MEXT, Japan;
+                                                                                                                  Japan/US Big Data and Disaster Project of JST, Japan;
+                                                                                                                  Young Scientists Grant and Scientific Research Grant
+                                                                                                                  of MEXT, Japan; Research Grant of MLIT, Japan;
+                           Hongjun Wang received the BE degree from the
+                                                                                                                  CORE Project of Microsoft; Grant of JR EAST Com-
+                           Nanjing University of Posts and Telecommunica-              pany and Hitachi Company, Japan. He served as associate editor, guest editor,
+                           tions, China, in 2019, and the MS degree in computer
+                                                                                       area chair, program committee member or reviewer for many famous journals
+                           science and technology from the Southern University
+                                                                                       and top-tier conferences, such as IMWUT, IEEE Transactions on Multimedia,
+                           of Science and Technology, China. He is currently
+                                                                                       WWW Journal, Big Data Journal, ISTC, MIPR, ACM TIST, IEEE TKDE,
+                           working toward the PhD degree in the Department             UbiComp, ICCV, CVPR, ICRA and etc.
+                           of Mechano-Informatics, University of Tokyo. His
+                           research interests are broadly in machine learning,
+                           with a focus on urban computing, explainable AI, data
+                           mining, and data visualization.
+
+
+
+
+        Authorized licensed use limited to: Beijing Jiaotong University. Downloaded on July 27,2026 at 15:47:27 UTC from IEEE Xplore. Restrictions apply.
+

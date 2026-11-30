@@ -1,0 +1,1088 @@
+                                             RDPI: A Refine Diffusion Probability Generation Method for Spatiotemporal
+                                                                         Data Imputation
+                                                                                       Zijin Liu1 , Xiang Zhao2 , You Song2 *
+                                                            1
+                                                                School of Computer Science and Engineering, Beihang University, Beijing 100191, China
+                                                                           2
+                                                                             School of Software,Beihang University, Beijing 100191, China
+                                                                                    {liuzijin, by2321118, songyou}@buaa.edu.cn
+
+
+
+
+arXiv:2412.12642v1 [cs.LG] 17 Dec 2024
+                                                                      Abstract                                or deterministic algorithms, such as Recurrent Neural Net-
+                                                                                                              works (RNNs) (Cao et al. 2018; Yoon, Zame, and van der
+                                           Spatiotemporal data imputation plays a crucial role in var-        Schaar 2018; Che et al. 2018), Transformer-based Networks
+                                           ious fields such as traffic flow monitoring, air quality as-       (Vaswani et al. 2017; Du, Côté, and Liu 2023; Shan, Li,
+                                           sessment, and climate prediction. However, spatiotemporal
+                                           data collected by sensors often suffer from temporal incom-
+                                                                                                              and Oliva 2023), and Graph Neural Networks (GNNs) (Cini,
+                                           pleteness, and the sparse and uneven distribution of sensors       Marisca, and Alippi 2021; Marisca, Cini, and Alippi 2022)
+                                           leads to missing data in the spatial dimension. Among ex-          have been widely employed. These methods leverage the
+                                           isting methods, autoregressive approaches are prone to er-         powerful representation learning capabilities of neural net-
+                                           ror accumulation, while simple conditional diffusion models        works to learn complex spatiotemporal patterns from data
+                                           fail to adequately capture the spatiotemporal relationships be-    and use learned models to predict missing data. However,
+                                           tween observed and missing data. To address these issues,          deterministic methods often lack modeling of data uncer-
+                                           we propose a novel two-stage Refined Diffusion Probability         tainty, which can pose challenges when dealing with com-
+                                           Impuation (RDPI) framework based on an initial network and         plex spatiotemporal dependencies.
+                                           a conditional diffusion model. In the initial stage, determin-
+                                           istic imputation methods are used to generate preliminary es-         Probabilistic methods use statistical models or machine
+                                           timates of the missing data. In the refinement stage, residuals    learning techniques to model the probability distribution of
+                                           are treated as the diffusion target, and observed values are in-   data and perform imputation based on these distributions.
+                                           novatively incorporated into the forward process. This results     In addition to Variational Autoencoders (VAE) (Kim et al.
+                                           in a conditional diffusion model better suited for spatiotem-      2023; Mulyadi, Jun, and Suk 2021; Fortuin et al. 2020) and
+                                           poral data imputation, bridging the gap between the prelim-        Generative Adversarial Networks (GAN) (Luo et al. 2018;
+                                           inary estimates and the true values. Experiments on multi-         Liu et al. 2019; Miao et al. 2021), other methods such as
+                                           ple datasets demonstrate that RDPI not only achieves state-        generative models and Bayesian networks are also utilized.
+                                           of-the-art imputation accuracy but also significantly reduces      These methods not only learned distributions from existing
+                                           sampling computational costs. The implementation code is
+                                                                                                              data, but also leveraged the latent structures and patterns
+                                           available at https://github.com/liuzjin/RDPI.
+                                                                                                              within the data to handle data uncertainty. For example, VAE
+                                                                                                              learns a latent-space representation of the data, effectively
+                                                                  Introduction                                imputing missing data.
+                                                                                                                 To better simulate the diffusion process of data over
+                                         Spatiotemporal data encompass both temporal and spatial
+                                                                                                              time and space and capture the dynamic changes and com-
+                                         dimensions, primarily including traffic flow data, meteo-
+                                                                                                              plex dependencies of spatiotemporal data, researchers have
+                                         rological data, environmental monitoring data, etc. play-
+                                                                                                              proposed methods based on diffusion models (Ho, Jain,
+                                         ing a crucial role in scientific research and social develop-
+                                                                                                              and Abbeel 2020). The Conditional Sore-based Diffusion
+                                         ment. However, due to equipment aging, sensor malfunc-
+                                                                                                              model for Imputation (CSDI) (Tashiro et al. 2021) is widely
+                                         tions, or communication issues, spatiotemporal data often
+                                                                                                              adopted as a typical approach. However, traditional CSDI
+                                         experiences partial or even complete data loss from sen-
+                                                                                                              models often only consider conditional factors during de-
+                                         sors, which severely affects the reliability and effectiveness
+                                                                                                              noising network training, neglecting them in the forward and
+                                         of subsequent analyses. Therefore, effectively imputing spa-
+                                                                                                              imputation process. This limitation may result in conditional
+                                         tiotemporal data has become a crucial research issue.
+                                                                                                              models that fail to fully capture the complex dependencies
+                                            Currently, methods for addressing spatiotemporal data             in spatiotemporal traffic data, thereby affecting their perfor-
+                                         imputation issues are mainly categorized into determinis-            mance in practical data imputation tasks.
+                                         tic methods, probabilistic methods, and diffusion methods.
+                                         Deterministic methods attempt to impute values using rules              To address the key challenges in spatiotemporal data im-
+                                                                                                              putation, we propose a novel two-stage refined diffusion
+                                             * Corresponding author.                                          probability imputation (RDPI) framework . In the initial
+                                         Copyright © 2025, Association for the Advancement of Artificial      stage, a preliminary estimate is generated using an initial
+                                         Intelligence (www.aaai.org). All rights reserved.                    network. In the refinement stage, a novel conditional diffu-
+sion model is proposed to optimize and adjust the results. By   data. For example, GP-VAE (Fortuin et al. 2020) employs
+integrating conditional information throughout the diffusion    a Gaussian process model for performing variational infer-
+process, the framework significantly improves the accuracy      ence, capturing correlations between features using Gaus-
+and effectiveness of imputing missing data.                     sian processes. MIWVAE (Mattei and Frellsen 2019), based
+   Key contributions of this paper include:                     on Importance Weighted Autoencoders, maximizes the strict
+ • Introduction of the RDPI framework, which employs a          lower bound of the log-likelihood of observed data, avoiding
+   two-stage imputation strategy to achieve higher-precision    additional costs due to missing data. SSGAN (Miao et al.
+   data completion.                                             2021) introduces a novel semi-supervised adversarial net-
+                                                                work that utilizes both time and temporal label information
+ • Incorporated observed values into the forward process,       to enhance imputation effectiveness. GAIN (Yoon, Jordon,
+   deriving a conditional diffusion model better suited for     and Schaar 2018) uses a generative adversarial approach to
+   spatiotemporal data imputation and utilizing residuals as    generate missing data by providing additional information
+   the diffusion target to effectively enhance imputation ef-   to the discriminator through hint vectors, ensuring that the
+   ficiency.                                                    generator learns features of the real data distribution. Finally,
+ • Extensive empirical validation demonstrates that the pro-    GRUI (Luo et al. 2018) proposes an RNN unit that considers
+   posed RDPI method excels in traffic data imputation          time lag effects and utilizes adversarial models to impute in-
+   tasks, achieving state-of-the-art performance.               complete original time-series data. STGNP (Hu et al. 2023)
+   These achievements provide new methodologies and the-        utilizes graph neural processes and proposes a graph aggre-
+oretical support for addressing urban traffic data imputation   gator that accurately estimates uncertainty while capturing
+challenges, potentially offering more reliable data founda-     spatiotemporal correlations.
+tions for urban traffic management and planning.                Diffusion Methods Currently, the most effective methods
+                                                                for addressing spatiotemporal imputation issues are typi-
+                     Related Work                               cally based on diffusion models. CSDI (Tashiro et al. 2021)
+Deterministic Methods Deterministic methods typically           was the first time-series imputation method based on diffu-
+rely on rules or algorithms to impute missing data in spa-      sion models, leveraging the Diffusion Probabilistic Models
+tiotemporal data. These methods learn complex spatiotem-        (DPMs) (Ho, Jain, and Abbeel 2020; Han, Zheng, and Zhou
+poral patterns from data and use the learned models to          2022; Li et al. 2024; Song, Meng, and Ermon 2021)to gener-
+predict missing data. Despite their widespread application      ate missing data conditioned on observed data, demonstrat-
+across various domains, deterministic methods often strug-      ing the advantages of deep probabilistic generative models.
+gle to capture the complex dependencies and uncertainties       SSSD (Alcaraz and Strodthoff 2022) integrates state-of-the-
+present in real-world spatiotemporal data. Early research in    art state-space models as denoising modules and combines
+spatiotemporal data imputation primarily relied on simple       them with Diffwave to achieve data imputation. PriSTI (Liu
+historical or global information, such as methods like KNN      et al. 2023) extends CSDI by designing a specialized noise
+(Hastie et al. 2009; Beretta and Santaniello 2016) and Krig-    prediction model that extracts conditional features from en-
+ing (Zheng et al. 2023; Appleby, Liu, and Liu 2020; Wu          hanced observed data and calculates spatiotemporal atten-
+et al. 2021). With technological advancements, autoregres-      tion weights using extracted global context priors. MIDM
+sive methods such as ARIMA (Box et al. 2015) and VAR            (Wang et al. 2023) considers a Gaussian process as the latent
+(Zivot and Wang 2006) have been introduced, which con-          distribution if the end point of the diffuser in time is a stan-
+sider time periodicity and trend information for imputation.    dard Gaussian of missing data and observed data are para-
+However, as data volumes grow and uncertainties in spa-         doxes, so that the difficult priors are meaningful and easier
+tiotemporal data increase, researchers have shifted towards     to handle. Researchers have proposed many data imputation
+methods that focus on extracting temporal and spatial de-       methods based on diffusion models, among which Condi-
+pendencies from the data. For instance, GRAPE (You et al.       tional diffusion Data Imputation model is widely adopted as
+2020) treats missing and observed data as nodes in a bi-        a typical approach. However, these diffusion models often
+partite graph, transforming the imputation problem into a       only consider conditional factors during training and denois-
+node prediction task within the graph. GRIN (Cini, Marisca,     ing stages, neglecting them in the imputation process. This
+and Alippi 2021) uses message passing to reconstruct miss-      limitation may result in conditional models that fail to fully
+ing data across different channels, while BRITS (Cao et al.     capture the complex dependencies in spatiotemporal traffic
+2018) employs bidirectional recurrent neural networks to di-    data, thereby affecting their performance in practical data
+rectly learn missing data within dynamic systems.               imputation tasks.
+Probabilistic Methods Probabilistic methods utilize sta-
+tistical models or machine learning techniques to model the                            Preliminaries
+probability distribution of spatiotemporal data and perform     We formalize a spatiotemporal data set x ∈ RN ×D as se-
+imputation based on these distributions. Typical probabilis-    quential data consisting of N time series of length L. Any
+tic methods include VAE, GAN, and other generative mod-         data in the dataset can be missing, meaning their values are
+els and Bayesian networks. These methods excel in han-          unknown. We divide the dataset into two parts: observed
+dling data uncertainty by effectively imputing missing data     data xc and missing data xm . Specifically, both observed
+through learning latent structures and patterns within the      and missing data are obtained from a binary mask matrix
+m ∈ {0, 1}N ×D , where observed data are denoted as xc =           initial model on the training data while reducing the pres-
+{xi,j |mi,j = 1} and missing data as xm = {xi,j |mi,j =            sure of relying solely on the diffusion model for generating
+0}.                                                                missing data. In theory, the initial model can employ any im-
+   The problem of spatiotemporal imputation can be defined         putation method, including the diffusion model itself. How-
+as estimating p(xm |xc ).                                          ever, using diffusion models in both stages increases ran-
+                                                                   domness and the computational cost of iterative sampling.
+                                                                   Therefore, employing a deterministic approach in the ini-
+                                                                   tial stage is more practical. The combination of deterministic
+                                                                   and diffusion models preserves the rapid generation capabil-
+                                                                   ity of deterministic models and maintains the precise like-
+                                                                   lihood calculation ability of diffusion models. Joint training
+                                                                   in both stages further enhances the effectiveness of deter-
+                                                                   ministic imputation methods. Using the deterministic model
+                                                                   obtained through two-stage training as the final imputation
+                                                                   model, the diffusion model can be seen as a module that im-
+Figure 1: The directed graphical model of RDPI framework.          proves the deterministic imputation model. Thus, our condi-
+In the initial stage, the rough imputation result z0m is com-      tional diffusion model can be integrated with any determin-
+puted from the observed values xc0 and the missing data xm  0      istic missing data imputation method to enhance its imputa-
+using a deterministic model fθ . In the refine stage, a novel      tion results.
+conditional diffusion model is introduced to generate the             In our experiments, we employed the deterministic
+residual z0m between the rough imputation result fθ (xc0 ) and     method fθ (utilizing GRIN (Cini, Marisca, and Alippi 2021)
+the true values xm0 , ultimately yielding a refined imputation     as described in the experiment) with an initial imputation
+result for the missing data. In this figure, ztm correspond to     value, and the noise-disturbed object of diffusion model gθ
+representation of residual at t-th step of diffusion process,      was the residual zm                                 m
+                                                                                        0 of the true missing data x0 and ini-
+z0c is the representation of xc0 obtained from fθ , xem
+                                                      0 is the     tial imputation fθ (xc0 ). We utilized a two-stage training ap-
+ultimate imputation result, N (0, I) correspond the Standard       proach with joint training of the deterministic model and the
+Gaussian.                                                          diffusion model, where the training loss in the initial stage
+                                                                   was:
+                                                                                       Linit = ∥fθ (xc0 ) − xm
+                                                                                                             0 ∥               (1)
+                          Method                                   It is worth noting that the initial model may not neces-
+The pipeline of our proposed Refine Diffusion Probabil-            sarily require pretraining, as gradients from joint training
+ity Imputation (RDPI) framework is illustrated in Figure 1.        flow into gθ through fθ (Whang et al. 2022). However, for
+RDPI consists of two stages: initialization and refinement. In     ensuring the stability of the diffusion model, we recom-
+the initialization stage, initial imputation results for missing   mend pretraining. In contrast to reference (Whang et al.
+data are generated using a deterministic imputation model.         2022), our loss function calculates ∥fθ (xc0 ) − xm     0 ∥ rather
+Subsequently, in the refinement stage, these initial imputa-       than ∥xm              c
+                                                                             0 − fθ (x0 )∥. Experimental results show that us-
+tions are further enhanced through a novel conditional dif-        ing ∥fθ (xc0 ) − xm 0 ∥ can increase the initial model’s impu-
+fusion probability model. The goal of this refinement is to        tation loss if fθ (xc0 ) is negative, leading to instability in the
+minimize the disparity between the initially imputed data          diffusion target as the diffusion loss decreases. Maintaining
+and the true data.                                                 fθ (xc0 ) positive ensures that the imputation performance of
+   Current imputation methods based on conditional diffu-          the initial model remains stable during further optimization.
+sion models often focus solely on conditions during the re-
+verse process, neglecting the inherent relationship between        Reverse Process
+missing data and observed values in the forward process.
+                                                                   Following the steps of DDPM (Denoising Diffusion Proba-
+Therefore, we rigorously defined the conditional probability
+                                                                   bilistic Models) (Ho, Jain, and Abbeel 2020), the conditional
+distributions for the forward and backward processes, and
+                                                                   diffusion model (Han, Zheng, and ZhouR 2022) is a latent
+derived a novel ELBO that incorporates the forward condi-
+                                                                   variable model of the form p(zm        c
+                                                                                                      0 |z0 ) =    p(zm     c    m
+                                                                                                                      0:T |z0 )dz1:T ,
+tions. Based on these theoretical frameworks, we developed                  m
+                                                                   where z1:T is a latent variable with the same dimension as
+a novel conditional diffusion imputation model. Thus, in the                                                            c
+                                                                   the residual zm
+                                                                                 0 conditioned on observed data z0 . The joint
+following sections, we will introduce the corresponding re-
+                                                                   probability p(zm   |z
+                                                                                   0:T 0
+                                                                                         c
+                                                                                           ) is referred to  as the reverse process,
+verse process, forward process, the ELBO as well as the final
+                                                                   defined on a Markov chain:
+training and imputation algorithms.
+                                                                                                 T
+                                                                                                 Y
+Initial Stage                                                       p(zm     c         m c
+                                                                       0:T |z0 ) := p(zT |z0 )         p(zm     m c
+                                                                                                          t−1 |zt , z0 )
+In the proposed framework, an initial model generates pre-                                       t=1
+liminary missing data, which is then refined by a diffusion         p(zm      m c             m          m c               m c
+                                                                        t−1 |zt , z0 ) := N (zt−1 ; µθ (zt , z0 , t), Σθ (zt , z0 , t))
+model that establishes a connection between these prelim-                                                                            (2)
+inary values and the true values. Probabilistic sampling of        where p(zm      c
+                                                                               T |z0 ) represents the endpoint of the conditional
+the diffusion model helps mitigate overfitting issues of the       diffusion process, which is assumed to follow a standard
+Gaussian distribution. In this context, µθ and Σθ denote the
+mean and variance, respectively, and can be estimated using                                        √
+                                                                                                     αt (1 − αt−1 ) m
+neural networks. We fix the Σθ to be constant.                              et (zm
+                                                                            µ    t  , z c
+                                                                                        0 , t)  :=                 zt
+                                                                                                        1 − αt
+                                                                                √                    √                                (9)
+Forward Process                                                                    αt−1 βt m           αt−1 βt − αt (1 − αt−1 ) c
+                                                                            +                  z0 +                            z0
+Given a data point zm 0 sampled from the true spatiotemporal                     1 − αt                        1 − αt
+data distribution p(zm ), we define the forward process or                                                  √         p              √
+                                                                                                                 c
+diffusion process as a Markov chain with learned Gaussian              we can represent zm             m
+                                                                                                 0 = (zt − αt z0 −     (1 − αt )ϵt )/ αt
+transitions that starts from the sampled data distribution:            and plug it into the above equation and obtain (See Appendix
+                                                                        for details):
+                       T
+                       Y
+q(zm     m c
+   1:T |z0 , z0 ) :=         q(zm   m      c
+                                t |zt−1 , z0 )
+                       t=1                                                et (zm
+                                                                          µ         c
+                                                                               t , z0 , t)
+                               p                p                                                 √
+q(zm       m      c         m
+     t |zt−1 , z0 ) := N (zt ;   1 − β t zm
+                                          t−1 +   1 − βt zc0 , βt I)            1             αt αt (1 − αt−1 ) c                   1 − αt
+                                                                           = √ (zm        −                             z0 − p                ϵt )
+                                                               (3)              αt t                  1 − αt                        (1 − αt )
+where βt is variance from a given variance schedule                                                                                            (10)
+β1 , · · · , βT .                                                         We need to learn a neural network to esti-
+   At each transition step, a small amount of Gaussian noise           mate the conditioned probability distributions in
+is added to the data through Gaussian transitions. The step            the reverse diffusion process p(zm                             m c
+                                                                                                                               t−1 |zt , z0 )      =
+size is controlled by a variable schedule {βt ∈ (0, 1)}Tt=1 .          N (zmt−1 ; µ (z
+                                                                                   θ t
+                                                                                        m c
+                                                                                          , z 0 , t), Σ   (z
+                                                                                                         θ t
+                                                                                                             m c
+                                                                                                              , z 0 , t)).     We     would     like
+                               Qt
+Let αt := 1 − βt and αt = s=1 αt , we sample zm      t directly        to train µθ to predict µ     et . We can reparameterize the Gaus-
+from zm   0 with an arbitrary timestep t:                              sian noise term instead to make it predict ϵ from the input
+                            m √                                        zm
+                                                                        t at time step t:
+   q(zm       m c                    m       c
+         t |z0 , z0 ) = N (zt ; αt (z0 + z0 ), (1 − αt )I) (4)
+                                                                                                                    √
+  Benefiting from the reparameterization trick, the diffusion                  m c                 1      m     αt αt (1 − αt−1 ) c
+                                                                          µθ (zt , z0 , t) = √ (zt −                                      z0
+process can be implemented as:                                                                     αt                    1 − αt
+                √         √                                                                                                                    (11)
+                                    p                                                              1 − αt
+         zmt =    αt zm
+                      0 +   αt zc0 + (1 − αt )ϵt          (5)                              −p                 ϵθ (zm  t , z c c
+                                                                                                                             ,
+                                                                                                                            0 0 z , t))
+                                                                                                   (1 − αt )
+where ϵ ∼ N (0, I) is random noise sampled from a standard
+Gaussian distribution.                                                 The loss term can be written (See Appendix for details):
+
+Training                                                                                  (1 − αt )2
+                                                                          Lt = Ezm
+                                                                                 0 ,ϵ
+                                                                                      [                 ∥ϵt − ϵθ (zm    c c
+                                                                                                                   t , z0 , z0 , t)∥]
+With the light of reverse process and forward process, a                              2(1 − αt )∥Σθ ∥22
+novel ELBO of the conditional diffusion model can be de-                                                                           (12)
+rived as follows (See Appendix for details):                           The Simplified training objective can be written:
+   log p(zm    c
+          0 |z0 )
+                                                                                   Lsimple = Ezm
+                                                                                               0 ,ϵ
+                                                                                                    [∥ϵt − ϵθ (zm    c c
+                                                                                                                t , z0 , z0 , t)∥]            (13)
+                              m m c            m c
+   = Eq(zm      m c [DKL (q(z
+          1:T |z0 ,z0 )       T |z0 , z0 )||p(zT |z0 ))                We follow the convention to assume it will be close to zero
+        T
+        X                                                       (6)    by carefully diffusing the observed response variable zc0 to-
+                                                                                                                c
+    +         DKL (q(zm     m m c             m     m c
+                      t−1 |zt , z0 , z0 )||p(zt−1 |zt , z0 ))
+                                                                       wards a pre-assumed distribution p(zmT |z0 ).
+        i=2                                                              At last, joint loss of RDPI becomes:
+    + log p(zm   m c
+             0 |z1 , z0 )]                                                                    Ljoint = Lsimple + λLinit                       (14)
+Using Bayes’ rule, we have:
+                                                                       where λ is the hyperparameter that trades off between the
+                                1 αt        1                          initial loss and diffusion loss. The complete training proce-
+ q(zm     m m c
+    t−1 |zt , z0 , z0 ) = exp(− ((    +         )zm 2
+                                2 βt    1 − αt−1 t−1                   dure has been displayed in Algorithm 1.
+      √                       √           √
+     2 α t zmt − 2αt z0
+                         c   2 αt−1 zm           c
+                                     0 + 2 αt−1 z0
+ −(                        +                       )zm
+                                                     t−1
+                                                                       Imputation
+              βt                   1 − αt−1
+         m m c                                                         After training denoising networks in each diffusion step, we
+ + C(zt , z0 , z0 )))                                                  can derive the likelihood of residual distributions accord-
+                                                            (7)        ing to the Eq (11). Missing data can be generated by sam-
+(See Appendix for details) where C(zm         m c
+                                         t , z0 , z0 ) is some         pling from standard Gaussian noise, as outlined in Algo-
+function not involving zm
+                        t−1 and details are omitted.                   rithm 2. Similarly to DDPM, the significant computational
+  Following the standard Gaussian density function, the                demand of iterative sampling is a primary drawback of dif-
+mean and variance can be parameterized as follows (See Ap-             fusion models. To expedite sampling, RDPI can employ any
+pendix for details):                                                   unconditional DDPM accelerated sampling scheme, such as
+                               1 − αt−1                                DDIM (Song, Meng, and Ermon 2021). However, it’s cru-
+                         βet =          βt                      (8)    cial to note that unlike the original DDIM, a version without
+                                1 − αt
+Algorithm 1: Training of RDPI                                         Denoising Model
+ 1: Pre-train the deterministic imputation model fθ                   In this section, we introduce the proposed denoising model.
+ 2: while not converged do                                            The specific process is illustrated in Figure 2. Our denois-
+ 3:   Draw xm             m c
+               0 ∼ q(x0 |x0 )                                         ing model consists of four components: embedding module,
+ 4:   zm0  = f θ (x c
+                    0 ) − x m
+                            0                                         temporal self-attention module, graph neural network mod-
+ 5:   Compute initial loss Linit = ∥zm0 ∥                             ule and spatial self-attention module.
+ 6:   Draw t ∼ Uniform({1, · · · , T })
+ 7:   Draw ϵ ∼ N (0, I)
+ 8:   Compute diffusion loss
+      Lsimple = ∥ϵt − ϵθ (zm    c c
+                           t , z0 , z0 , t)∥
+                                            2
+
+ 9:   Compute joint loss Ljoint = Lsimple + λLinit
+10:   Take gradient descent step on ∇θ Ljoint
+11: end while
+
+
+Algorithm 2: Imputating (Sampling) with RDPI
+ 1: xm            c
+      init = fθ (x0 )
+ 2: zm
+     T   ∼ N (0, I)
+ 3: for t = T to 1 do
+ 4:    ϵt ∼ N (0, I) if t > 1 else ϵt = 0
+                                  √
+                             αt       αt (1−αt−1 ) c
+       zm     √1        zm
+ 5:     t−1 =  α    t
+                         t −           1−αt       z0
+                                                   !
+ 6:               − √1−αt ϵθ (zm    c c
+                               t , z0 , z0 , t)        + σt ϵt
+                        (1−αt )                                               Figure 2: Architecture of denoising model.
+ 7: end for
+ 8: return xm       m
+            init − z0                                                   To keep the native information in the raw data, we first
+                                                                      concatenates observed and missing data, then utilize a 1D
+                                                                      convolutional layer to obtain a feature embedding E f ∈
+randomness may compromise the quality of final data im-               RT ×N ×d :
+putation. Therefore, RDPI values the specific sampling ap-                               E f = CNN(zc0 ||zm
+                                                                                                          0 )               (16)
+proach by retaining the accelerated scheme with intact ran-
+dom components.                                                          In spatiotemporal sequences, data from the same node ex-
+  Following the steps of DDIM, we can get                             hibit temporal heterogeneity over time, whereas data from
+                                                                      different nodes at the same time point show spatial hetero-
+                                r
+                                  αt−1 m                              geneity across space. Therefore, it is essential to encode the
+p(zm   |z
+   t−1 t
+          m c
+           , z 0 ) = N (z m
+                          t−1 ;       z +                             time information and spatial features into the data. The em-
+                                   αt t
+                                       s                              bedding module is responsible for converting time informa-
+                                                                      tion, spatial information, and diffusion step information into
+                   q
+                                    2    αt−1 (1 − αt )
+                  ( 1 − αt−1 − βet −                    )ϵθ , βet )   trainable embedding tables. Traffic flow data exhibit dis-
+                                               αt
+                                                                      tinct periodic patterns, with weekdays and weekends show-
+                                                         (15)
+                                                                      ing temporal heterogeneity within the same week, and sig-
+(See Appendix for details). The pipeline of the accerlerate
+                                                                      nificant variations occurring throughout the day. Thus, we
+imputation method has been displayed in Algorithm 3.
+                                                                      encode the time window into a learnable embedding table
+                                                                      Edtem ∈ RNW ×d , where NW and d is the lenth of time win-
+Algorithm 3: Accelerated Imputating                                   dow and the dimension of the feature embedding. Further-
+ 1: xm            c                                                   more, we designed a spatial embedding Edspa ∈ RNS ×d to
+      init = fθ (x0 )
+     m
+ 2: zT ∼ N (0, I)                                                     simultaneously capture temporal and spatial heterogeneity,
+ 3: for t = T to 1 do                                                 where NS and d denote the number of nodes and the dimen-
+ 4:    ϵt ∼ N (0, I) if t > 1 else ϵt =q
+                                       0                              sion of the feature embedding, respectively. The final repre-
+                        q                                2
+                                                                      sentation of the spatiotemporal embedding Z emb is obtained
+                            αt−1 m
+ 5:    zm
+        t−1     =            α t zt    + ( 1 − αt−1 − βet −           by summing up all the embeddings:
+       q
+          αt−1 (1−αt )
+              αt       )ϵθ + βet ϵt                                                  Z emb = E f + Edtem + Edspa               (17)
+ 6: end for
+ 7: return xm       m
+            init − z0
+                                                                        Since the attention mechanism performs exceptionally
+                                                                      well in modeling sequential data, we use self-attention to
+                                                                      model the spatial and temporal dependencies of Ztm , which
+can be formulated as follows:                                           Description            BAY      LA     AQI36      AQI
+                           QK T
+                               
+        emb                                                             Batch size              128     128      128      128
+ Attn(Z     ) = softmax     √     V                                    Time length               24      24       36       36
+                              d
+                                                                          Epochs                300     300      200      200
+ Q = WQ · Z emb , K = WK · Z emb ,       V = WV · Z emb                Learning rate            1e-3    1e-3     1e-3     1e-3
+                                                      (18)         Minimum noise level          1e-4    1e-4     1e-4     1e-4
+where WQ , WK and WV ∈ Rd×d are learnable projection              Maximum noise level            0.2    0.02     0.02     0.02
+parameters. To capture the relationships between nodes in             Diffusion steps            50      50      100      100
+spatiotemporal data, we employ graph neural networks to              Accelerate steps            10      10       40       40
+further model spatial dependencies which can be formalized       Loss balancing parameter        0.2     0.2      0.5      0.5
+as follows:
+                 Z emb = GNN(Z emb , A)               (19)             Table 2: The hyperparameters for all datasets.
+where A denotes adjacency matrix.
+                                                                Settings. For fairness, as done in previous work (Cini,
+                      Experiments                               Marisca, and Alippi 2021; Liu et al. 2023), we split PEMS-
+In this section, we first introduce the experimental dataset,   BAY and METR-LA into training, validation, and test sets
+followed by the comparison methods, evaluation metrics,         in a ratio of 70%/10%/20%. For AQI and AQI36, the 3th,
+and experimental settings. We evaluated the proposed RDPI       6th, 9th and 12th months are used as test sets and the other
+framework through extensive spatiotemporal imputation ex-       months as the training sets. The hyperparameters of all data
+periments, aiming to answer the following questions:            sets were summaried in Table 2. All the experiments are run
+   RQ 1: Can RDPI demonstrate stronger imputation capa-         for 5 times.
+bilities compared to state-of-the-art methods?
+   RQ 2: How does the imputation performance of RDPI            Training Strategies. In air quality datasets, missing data
+vary under different missing-rate conditions?                   and their corresponding true data are already annotated in
+                                                                the dataset. As in previous works (Cini, Marisca, and Alippi
+   RQ 3: Does the imputation of missing data benefit from
+                                                                2021; Liu et al. 2023), we employed two different training
+conditional observational data and the initial imputation
+                                                                scenarios: (1) In-sample, where model was trained accord-
+model?
+                                                                ing to the specified missing positions in the dataset; (2) Out-
+   RQ 4: Does RDPI exhibit good imputation performance          of-sample, where the training set combined the missing data
+even when the entire node is missing?                           specified with the observed data, and new missing positions
+   RQ 5: Does hyperparameter tuning significantly impact        were randomly generated. In traffic datasets, missing data
+on the model’s performance?                                     is sparse and lacks ground truth values. Therefore, in addi-
+                                                                tion to the actual observed data, we employed a method to
+Datasets and Experimental Settings                              manually design target data imputation using random mask-
+Datasets. We conducted comparative experiments on four          ing. Similar to prior studies, the imputation targets were di-
+real datasets: PEMS-BAY (Li et al. 2017), METR-LA (Li           vided into two scenarios: (1) Point missing, where 25% of
+et al. 2017), AQI (Yi et al. 2016)and AQI36 (Yi et al. 2016).   observed data was randomly masked; (2) Block missing,
+PEMS-BAY contains traffic speed data from 207 nodes on          where initially 5% of observed data was masked, and then
+California highways over four months. METR-LA collected         for each node, data within 1 to 4 hours was randomly masked
+traffic speed data from 325 nodes on Los Angeles highways       at a probability of 0.15%.
+over six months. Both PEMS-BAY and METR-LA are sam-
+pled every 5 minutes. AQI contains hourly sampled air qual-     Baseline
+ity data from 437 observation nodes in 43 Chinese cities        In our study, we conducted a comparative analysis of vari-
+over twelve months. AQI36 contains 36 observation nodes         ous baseline methods, include: (1) MEAN, imputation us-
+from AQI in Beijing over twelve months. Table 1 shows the       ing the node-level average; (2) KNN, imputation by averag-
+number of nodes, time slices, and missing data situations for   ing values of k = 10 highest weight neighboring nodes; (3)
+three datasets.                                                 MICE (White, Royston, and Wood 2011), with 100 maxi-
+                                                                mum iterations and 10 nearest features limitation; (4) VAR,
+    Dataset       nodes    Time Slices     Missing rate(%)      a vector autoregressive single-step predictor; (5) GRIN
+  PEMS-BAY         325        52128               0.023         (Cini, Marisca, and Alippi 2021), a bidirectional GRU based
+  METR-LA          207        34272                8.11         framework with graph neural network for multivariate time
+    AQI36           36         8759               13.24         series; (6) BRITS (Cao et al. 2018) using recurrent dynam-
+     AQI           437        8760                25.67         ics to impute the missing data; (7) rGAIN, GAIN with a
+                                                                bidirectional recurrent encoder and decoder; (8) GP-VAE
+                                                                (Fortuin et al. 2020), a deep probabilistic model by com-
+               Table 1: Statistics of datasets.
+                                                                bining VAE and Gaussian process; (9) CSDI (Tashiro et al.
+                                                                2021), a probability imputation method based on conditional
+                                             In-sample                                        Out-of-sample
+    Dataset    Model
+                               MAE             MSE               MRE(%)          MAE              MSE             MRE(%)
+                MEAN       53.48±0.00     4578.08±00.00         76.77±0.00   53.48±0.00      4578.08±00.00       76.77±0.00
+                 KNN       30.21±0.00     2892.31±00.00         43.36±0.00   30.21±0.00      2892.21±00.00       43.36±0.00
+                 MICE      29.89±0.11     2575.53±07.67         42.90±0.15   30.37±0.09      2594.06 ±07.17      43.59±0.13
+                 VAR       13.16±0.21      513.90±12.39         18.89±0.31   15.64±0.08       833.46±13.85       22.02±0.11
+
+      AQI-36
+                BRITS      12.24±0.26      495.94±43.56         17.57±0.38   14.50±0.35       662.36±65.16       20.41±0.50
+                 GRIN      10.51±0.28      371.47±17.38         15.09±0.40   12.08±0.47       523.14±57.17       17.00±0.67
+                rGAIN      12.23±0.17      393.76±12.66         17.55±0.25   15.37±0.26       641.92±33.89       21.63±0.36
+                GP-VAE     14.11±0.24      483.91±24.36         18.43±0.45   25.71±0.30      2589.53± 59.14           -
+                 CSDI      9.60±0.14       372.49±16.90         15.49±0.37   9.51±0.10         352.46±7.50            -
+                MIDM        9.41±0.20     361.28±21.33          14.87±0.41        -                 -                -
+                RDPI        7.98±0.24     238.25±13.22          11.67±0.35    9.14±0.03       306.40±21.33      13.45 ±0.02
+                MEAN       39.60±0.00     3231.04±00.00         59.25±0.00   39.60±0.00      3231.04±00.00       59.25±0.00
+                 KNN       34.10±0.00     3471.14±00.00         51.02±0.00   34.10±0.00      3471.14±00.00       51.02±0.00
+                 MICE      26.39±0.13     1872.53±15.97         39.49±0.19   26.98±0.10      1930.92±10.08       40.37±0.15
+                 VAR       18.13±0.84      918.68±56.55         27.13±1.26   22.95±0.30      1402.84±52.63       33.99±0.44
+                BRITS      17.24±0.13      924.34±18.26         25.79±0.20   20.21±0.22      1157.89±25.66       29.94±0.33
+      AQI        GRIN      13.10±0.08      615.80±10.09         19.60±0.11   14.73±0.15       775.91±28.49       21.82±0.23
+                rGAIN      17.69±0.17      861.66±17.49         26.48±0.25   21.78±0.50      1274.93±60.28       32.26±0.75
+                GP-VAE     17.84±0.16      893.27±20.39         27.46±0.19        -                 -                 -
+                 CSDI      11.37±0.12      589.31±11.20         18.26±0.24        -                 -                 -
+                MIDM       10.06±0.11     562.84±12.01          16.87±0.19        -                -                  -
+                RDPI       9.10±0.33      266.81±13.65          17.17±0.15   11.22±0.21       388.63±0.22        21.16±0.02
+
+                       Table 3: Imputation results on AQI-36 and AQI. Performance averaged over 5 runs.
+
+
+diffusion models; (10) MIDM (Wang et al. 2023), a diffu-             significantly improves performance compared to the best
+sion based model with noise sampling and denoising mech-             baseline method based on diffusion models. Despite the rel-
+anism for multivariate time series imputation.                       atively sparse spatial correlation between nodes in traffic
+                                                                     scenarios, RDPI still achieves the best performance in three
+Metrics                                                              metrics for PEMS-BAY and METR-LA datasets, indicating
+We apply three evaluation metrics to measure the perfor-             its stronger generalizability in handling varying spatial de-
+mance of spatiotemporal imputation: Mean Absolute Error              pendencies.
+(MAE), Mean Squared Error (MSE), and Mean relative er-                  In Table 3 and Table 4, the MAE and MSE performance
+ror (MRE), which are defined as:                                     consistently shows the best performance, while the MRE
+                                                                     performance does not achieve the same level of effective-
+           M AE(X, X̂) = mean(sum(|X − X̂|))                         ness. We contend that the MRE may not fully capture the
+           M SE(X, X̂) = mean(sum((X − X̂)2 ))           (20)
+                                                                     true performance of the model. This discrepancy arises be-
+                                                                     cause the diffusion model smooths the prediction residuals
+                                    X − X̂                           through probabilistic sampling, thereby reducing the mag-
+           M RE(X, X̂) = mean(sum(|        |))
+                                      X                              nitude of residuals between the true values and the initial
+                                                                     imputed values. Since MSE evaluates the overall discrep-
+Results (RQ1)                                                        ancy between predicted and true values, this smoothing ef-
+We first evaluate the spatiotemporal imputation performance          fect significantly improves it. In contrast, MRE focuses on
+of RDPI compared with other baselines. Table 3 presents              relative error and may not adequately reflect the improve-
+the imputation results on the AQI36 and AQI datasets under           ments resulting from this smoothing. This improvement is
+both In-sample and Out-of-sample modes. Table 4 presents             primarily due to our proposed conditional diffusion model,
+the results of the imputation of missing data in the PEMS-           which leverages an initial model to reduce the computa-
+BAY and METR-LA datasets under different missing pat-                tional cost of the denoising model. The initial model pro-
+terns. Compared to all baseline methods, RDPI exhibits the           vides a quick rough imputation, whereas the conditional dif-
+best imputation performance on all three metrics. Specifi-           fusion model efficiently estimates the residual distribution
+cally, in the In-sample mode, RDPI reduces the MSE per-              between the rough imputation and the true data. This ap-
+formance relative to the nearest baseline by more than 34%           proach demonstrates that the RDPI framework effectively
+in AQI36 and by more than 50% in AQI. Furthermore, RDPI              smooths the residuals between the initial imputation and the
+                                                 Block-missing                                 Point-missing
+         Dataset         Model
+                                       MAE          MSE             MRE(%)         MAE             MSE            MRE(%)
+                          MEAN      5.46±0.00    87.56± 0.00       8.75±0.00    5.42±0.00      86.59±0.00        8.67±0.00
+                           KNN      4.30±0.00    49.90±0.00        6.90±0.00    4.30±0.00      49.80±0.00        6.88±0.00
+                           MICE     2.94±0.02    28.28±0.37        4.71±0.03    3.09±0.02      31.43 ±0.41       4.95±0.02
+                           VAR      2.09±0.10    16.06±0.73        3.35±0.02    1.30±0.00       6.52±0.01        2.07±0.01
+
+
+            PEMS-BAY
+                          BRITS     1.70±0.01    10.50±0.07        2.72±0.01    1.47±0.00       7.94±0.03        2.36±0.00
+                           GRIN     1.14±0.01     6.60±0.10        1.83±0.02    0.67±0.00       1.55±0.01        1.08±0.00
+                          rGAIN     2.18±0.01    13.96±0.20        3.50±0.02    1.88±0.02      10.37±0.20        3.01±0.04
+                          GP-VAE    2.39±0.03    14.81±0.15        4.32±0.02    1.92±0.01      12.43±0.08        3.67±0.02
+                           CSDI     1.16±0.01     7.02±0.09        1.96±0.01    0.83±0.00       1.79±0.00        1.42±0.00
+                          MIDM      1.03±0.01     5.83±0.11        1.77±0.02    0.60±0.00       1.54±0.02        0.93±0.00
+                          RDPI      0.90±0.01     4.76±0.02        1.45 ±0.01   0.59±0.02       1.42±0.01        0.90±0.02
+                          MEAN      7.48±0.00    139.54±0.00       12.96±0.00   7.56±0.00      142.22±0.00      13.10±0.00
+                           KNN      7.79±0.00    124.61±0.00       13.49±0.00   7.88±0.00      129.29±0.00      13.65±0.00
+                           MICE     4.22±0.05     51.07±1.25        7.31±0.09   4.42±0.07       55.07±1.46       7.65±0.12
+                           VAR      3.11±0.08     28.00±0.76        5.38±0.13   2.69±0.00       21.10±0.02       4.66±0.00
+
+            METR-LA
+                          BRITS     2.34±0.01     17.00±0.14        4.05±0.01   2.34±0.00       16.46±0.05       4.05±0.00
+                           GRIN     2.03±0.00     13.26±0.05        3.52±0.01   1.91±0.00      10.41±0.003       3.30±0.00
+                          rGAIN     2.90±0.01     21.67±0.15        5.02±0.02   2.83±0.01       20.03±0.09       4.91±0.01
+                          GP-VAE    6.55±0.09    122.33±2.05            -       6.57±0.10      127.26±3.97           -
+                           CSDI     1.98±0.00    12.62±0.60            -        1.79±0.00       8.96±0.08
+                           RDPI     1.96±0.01    12.55±0.34        3.40±0.02    1.73±0.01       8.45±0.03        3.02±0.02
+
+                       Table 4: Imputation results on PEMS-BAY and METR-LA. Performance averaged over 5 runs.
+
+
+true data, thereby reducing extreme predictions and leading
+to more accurate and reliable results.
+
+Sensitivity Analysis (RQ2)
+For spatiotemporal data, the sparsity of the data signifi-
+cantly affects the performance of models. We use MATR-
+LA to evaluate the robustness of the model under different             (a) MAE on the METR-LA (b) MAE on the METR-LA
+data missing rates. The evaluation methods include BRITS,              (Block)                (Point)
+GRIN, and CSDI. We test the imputation performance of
+different models with data missing rates ranging from 10%               Figure 3: Imputation results under different missing rates.
+to 90% for both patterns. For block-missing patterns, we as-
+sess the imputation performance of different models with
+varying missing rates over time intervals ranging [12, 48];
+                                                                       strategies. We compare our method with the following vari-
+for point-missing patterns, we drop the observed data ac-
+                                                                       ants:
+cording to the missing rate.
+   The MAE results for all methods are shown in Figure 3.               • w/o cond-forw: the observational condition was not used
+As illustrated in the figure, the results generated by diffusion          in forward process.
+models (RDPI and CSDI) significantly outperform those of                • w/o residual: the same denoising network was used for
+deterministic models (BRITS and GRIN). Notably, RDPI                      the true missing data.
+consistently exhibits the best imputation performance even              • w/o joint: the initial model was frozen, and only the de-
+as the missing rate increases. This can be attributed to RDPI             noising model was trained.
+make use of observed data as a condition during the denois-
+                                                                        • w/o pre-train: the initial model was not pretrained.
+ing and diffusion processes, which effectively captures the
+dependencies between observed and missing data.                         • predicting xθ : the training strategy is predicting xθ rather
+                                                                          than ϵθ .
+Abaliation Study (RQ3)                                                  • −fθ (xc0 ): the loss function calculates ∥xm             c
+                                                                                                                        0 − fθ (x0 )∥.
+                                                                                                     m         c
+We design ablation experiments on datasets METR-LA and                    The diffusion target is x0 − fθ (x0 ).
+AQI36 to verify the effectiveness of the conditional diffu-            The result of two datasets are shown in Table 5. As shown
+sion model, the two stage framework, and different training            in the table, we have the following observations: (1) From
+                                                  AQI36                                         METR-LA
+            Method                               In-sample                                    Block-missing
+                                  MAE              MSE              MRE(%)          MAE            MSE           MRE(%)
+            w/o cond-forw      9.25±0.32      310.44±10.22         12.45±4.35    2.05±0.01      14.73±0.03      4.74±0.03
+             w/o residual      8.31±4.35      280.57±10.03         12.23±0.03    1.97±0.01      13.53±0.03      4.02±0.03
+              w/o joint        9.20±0.01       263.25±0.03         12.83±0.03    2.04±0.01      15.01±0.02      4.97±0.01
+             w/o pre-train     8.87±0.44      295.03±26.88         12.52±0.32    2.12±0.01      16.97±0.02      4.21±0.01
+            predicting xθ      8.29±0.32      153.66±15.90         11.69±0.24    1.97±0.04      13.21±0.01      3.97±0.01
+              −fθ (xc0 )       9.13±0.12       274.35±0.32         12.64±0.32    2.63±0.02      18.97±0.01      5.24±0.02
+                 RDPI          7.98±0.24      238.25±13.22         11.67±0.35    1.96±0.01      12.55±0.34      3.40±0.02
+
+                                       Table 5: Ablation studies on AQI36 and METR-LA.
+
+
+the results of w/o cond-forw, it can be observed that the im-           Probabilistic Imputation (RQ4)
+putation performance is the worst when the process is not
+                                                                        We illustrate partial visual imputation examples of RDPI in
+conditioned on the observed values. This phenomenon can
+                                                                        the AQI36 data set in Figure 4. Red crosses denote observed
+be explained by the fact that the lack of observed values as
+                                                                        values, blue circles represent missing ground truths. We con-
+conditions means that the model cannot utilize the relation-
+                                                                        ducted 50 imputations; the solid line indicates the median
+ship between observed and missing data, thus failing to ef-
+                                                                        imputation, while the shaded green area represents the 5th
+fectively capture the internal dependencies in the data. (2)
+                                                                        and 95th percentiles. As shown, the median line generally
+The results of the residual w/o indicate that the conditional
+                                                                        fits the original time series well, with nearly all missing data
+diffusion model itself possesses a strong generative capac-
+                                                                        falling within the shaded region. These results demonstrate
+ity. Even without employing a two-stage framework, rela-
+                                                                        the effectiveness of the proposed model for imputation of
+tively good imputation results can still be achieved. (3) The
+                                                                        missing data.
+results of w/o joint and w/o pre-train show that the impu-
+tation performance of the initial model has a certain impact
+on the final imputation results. Specifically, w/o joint shows
+the worst performance, which we attribute to the overfitting
+of residuals between the initial model and the true values on
+the training set due to the powerful probabilistic modeling
+ability of the diffusion model, leading to the poorest final
+imputation results. In contrast, w/o pre-train demonstrates
+that pretraining the initial model is effective because it helps
+to keep the residuals between the initial model and the true
+values relatively stable, thereby stabilizing the training pro-
+cess of the diffusion model. (4) The prediction results xθ in-
+dicate that the prediction of the data by the diffusion model
+is not the optimal choice. Our explanation is that the input
+to the diffusion model is the residuals. Compared to the ob-
+served values, the mean of the data is already very small,
+leading to a decrease in the signal-to-noise ratio and making           Figure 4: Imputation examples of RDPI on the AQI36
+the noise values relatively larger compared to the residuals,           dataset. The horizontal axis represents time, and the verti-
+which makes predicting the noise more challenging. (5) The              cal axis represents value.
+results of −fθ (xc0 ) indicate a significant decrease in impu-
+tation performance when initial model is used using the loss               Furthermore, we investigated a scenario where a node ex-
+function ∥xm           c
+             0 − fθ (x0 )∥. During the training process, it was         ists but has no data and reconstructed the node’s data us-
+observed that as the denoising model was optimized, the per-            ing imputation methods. In a traffic context, such a situa-
+formance of the initial model’s imputation deteriorated. This           tion might occur at locations in the network, such as entry
+occurs because, with The diffusion target is xm              c
+                                                  0 − fθ (x0 ),         points, where no sensor data is recorded, yet these data are
+the loss of the initial model increases as the denoising loss           crucial for traffic management. This is commonly referred
+decreases, leading to unstable residuals and impairing the              to as the Kriging problem (Zheng et al. 2023), which aims
+diffusion model’s ability to effectively model the residual             to reconstruct the time series at a specified location based on
+distribution.                                                           the node’s geographic position and data from other observed
+                                                                        nodes. We conducted experiments on the AQI36 dataset to
+                                                                        address this issue. According to (Cini, Marisca, and Alippi
+                                                                        2021; Liu et al. 2023), we selected the node with the highest
+                                                                  shown in Table 2.
+
+
+
+
+                                                                   (a) Diffusion steps (b) Loss balancing (c) Accelerate steps
+                                                                                       parameter λ
+
+                                                                     Figure 6: Sensitivity analysis of key hyperparameters.
+
+
+                                                                                          Conclusion
+                                                                  We presented a novel two stage diffusion probability genera-
+                                                                  tion method for spatiotemporal data imputation. In the initial
+                                                                  stage, a deterministic imputation method generates coarse
+Figure 5: The imputation for unobserved sensors in AQI36.         missing data; in the refine stage, a fully conditional diffusion
+The blue dotted line represents the truth of the ground, and      model is used to reduce the gap between the coarse imputa-
+the green solid line represents the deterministic imputation      tion data and the real data. Specifically, we incorporate ob-
+result                                                            servation conditions into the forward process, addressing the
+                                                                  problem of estimating the probability distribution of missing
+                 Node-14                     Node-31              data given the observed values. Based on the defined forward
+                                                                  and backward processes, we derived a new ELBO and pro-
+        MAE MSE MRE(%) MAE                   MSE     MRE(%)       posed corresponding training and imputation methods. Ex-
+GRIN 13.75 658.33          19.57    20.55 1151.35      39.72      tensive experiments validate the superiority and effective-
+RDPI 9.50 316.70           13.52    15.28 705.41       29.53      ness of our method for spatiotemporal data imputation un-
+                                                                  der various settings. In future work, we will focus on decou-
+Table 6: Imputation result for node 14 and node 31 in AQI36.      pling spatiotemporal data and exploring conditional diffu-
+                                                                  sion models for graph structures and multidimensional time
+                                                                  series to enhance the imputation and prediction performance
+connectivity (node 14) and the node with the lowest con-          of the existing framework in extracting spatiotemporal de-
+nectivity (node 31), masked the data for these nodes, and         pendencies.
+then performed imputation across the entire network. The
+imputation results are visualized in Figure 5, where the yel-                             References
+low lines represent the actual values and the green lines         Alcaraz, J. M. L.; and Strodthoff, N. 2022. Diffusion-based
+show the imputation results. The quantitative results are pre-    time series imputation and forecasting with structured state
+sented in Table 6. As shown in Figure 5, the imputed re-          space models. arXiv preprint arXiv:2208.09399.
+sults closely match the true values. Compared to GRIN, the        Appleby, G.; Liu, L.; and Liu, L.-P. 2020. Kriging convolu-
+MAE, MSE, and MRE values for the two nodes are reduced            tional networks. In Proceedings of the AAAI Conference on
+by 31%, 52%, 31% and 26%, 39%, 26%. This indicates                Artificial Intelligence, volume 34, 3187–3194.
+that the proposed two-stage model significantly enhances          Beretta, L.; and Santaniello, A. 2016. Nearest neighbor im-
+imputation performance. The conditional diffusion model           putation algorithms: a critical evaluation. BMC medical in-
+acts as a residual fitting module to further optimize GRIN’s      formatics and decision making, 16: 197–208.
+imputation performance, with GRIN generating the impu-
+tation mean and the diffusion model generating the vari-          Box, G. E.; Jenkins, G. M.; Reinsel, G. C.; and Ljung, G. M.
+ance, thereby effectively combining the strengths of both ap-     2015. Time series analysis: forecasting and control. John
+proaches.                                                         Wiley & Sons.
+                                                                  Cao, W.; Wang, D.; Li, J.; Zhou, H.; Li, L.; and Li, Y. 2018.
+Hyperparameter Analysis (RQ5)                                     Brits: Bidirectional recurrent imputation for time series. Ad-
+                                                                  vances in neural information processing systems, 31.
+In this section, we examine the impact of hyperparameters
+on the imputation performance of the model through exper-         Che, Z.; Purushotham, S.; Cho, K.; Sontag, D.; and Liu, Y.
+iments. Specifically, we tested the imputation results with       2018. Recurrent neural networks for multivariate time series
+different diffusion steps, different λ and different accelerate   with missing values. Scientific reports, 8(1): 6085.
+steps in the AQI36 dataset. The result is shown in Figure         Cini, A.; Marisca, I.; and Alippi, C. 2021. Filling the G ap s:
+6. The result indicates that larger values for all parameters     Multivariate Time Series Imputation by Graph Neural Net-
+are not always better. Based on these findings, we empiri-        works. In International Conference on Learning Represen-
+cally set different hyperparameters for different datasets, as    tations.
+Du, W.; Côté, D.; and Liu, Y. 2023. Saits: Self-attention-     Mulyadi, A. W.; Jun, E.; and Suk, H.-I. 2021. Uncertainty-
+based imputation for time series. Expert Systems with Ap-        aware variational-recurrent imputation network for clini-
+plications, 219: 119619.                                         cal time series. IEEE Transactions on Cybernetics, 52(9):
+Fortuin, V.; Baranchuk, D.; Rätsch, G.; and Mandt, S. 2020.     9684–9694.
+Gp-vae: Deep probabilistic time series imputation. In Inter-     Shan, S.; Li, Y.; and Oliva, J. B. 2023. Nrtsi: Non-recurrent
+national conference on artificial intelligence and statistics,   time series imputation. In ICASSP 2023-2023 IEEE Inter-
+1651–1661. PMLR.                                                 national Conference on Acoustics, Speech and Signal Pro-
+Han, X.; Zheng, H.; and Zhou, M. 2022. Card: Classifica-         cessing (ICASSP), 1–5. IEEE.
+tion and regression diffusion models. Advances in Neural         Song, J.; Meng, C.; and Ermon, S. 2021. Denoising Diffu-
+Information Processing Systems, 35: 18100–18115.                 sion Implicit Models. In International Conference on Learn-
+Hastie, T.; Tibshirani, R.; Friedman, J. H.; and Friedman,       ing Representations.
+J. H. 2009. The elements of statistical learning: data mining,   Tashiro, Y.; Song, J.; Song, Y.; and Ermon, S. 2021. Csdi:
+inference, and prediction, volume 2. Springer.                   Conditional score-based diffusion models for probabilistic
+Ho, J.; Jain, A.; and Abbeel, P. 2020. Denoising diffusion       time series imputation. Advances in Neural Information
+probabilistic models. Advances in neural information pro-        Processing Systems, 34: 24804–24816.
+cessing systems, 33: 6840–6851.                                  Vaswani, A.; Shazeer, N.; Parmar, N.; Uszkoreit, J.; Jones,
+Hu, J.; Liang, Y.; Fan, Z.; Chen, H.; Zheng, Y.; and Zim-        L.; Gomez, A. N.; Kaiser, Ł.; and Polosukhin, I. 2017. At-
+mermann, R. 2023. Graph Neural Processes for Spatio-             tention is all you need. Advances in neural information pro-
+Temporal Extrapolation. In Proceedings of the 29th ACM           cessing systems, 30.
+SIGKDD Conference on Knowledge Discovery and Data                Wang, X.; Zhang, H.; Wang, P.; Zhang, Y.; Wang, B.; Zhou,
+Mining, 752–763.                                                 Z.; and Wang, Y. 2023. An observed value consistent dif-
+Kim, S.; Kim, H.; Yun, E.; Lee, H.; Lee, J.; and Lee, J.         fusion model for imputing missing values in multivariate
+2023. Probabilistic imputation for time-series classification    time series. In Proceedings of the 29th ACM SIGKDD Con-
+with missing data. In International Conference on Machine        ference on Knowledge Discovery and Data Mining, 2409–
+Learning, 16654–16667. PMLR.                                     2418.
+Li, Y.; Chen, W.; Hu, X.; Chen, B.; baolin sun; and Zhou, M.     Whang, J.; Delbracio, M.; Talebi, H.; Saharia, C.; Dimakis,
+2024. Transformer-Modulated Diffusion Models for Proba-          A. G.; and Milanfar, P. 2022. Deblurring via stochastic re-
+bilistic Multivariate Time Series Forecasting. In The Twelfth    finement. In Proceedings of the IEEE/CVF Conference on
+International Conference on Learning Representations.            Computer Vision and Pattern Recognition, 16293–16303.
+Li, Y.; Yu, R.; Shahabi, C.; and Liu, Y. 2017. Diffusion con-    White, I. R.; Royston, P.; and Wood, A. M. 2011. Multiple
+volutional recurrent neural network: Data-driven traffic fore-   imputation using chained equations: issues and guidance for
+casting. arXiv preprint arXiv:1707.01926.                        practice. Statistics in medicine, 30(4): 377–399.
+Liu, M.; Huang, H.; Feng, H.; Sun, L.; Du, B.; and Fu,           Wu, Y.; Zhuang, D.; Labbe, A.; and Sun, L. 2021. Inductive
+Y. 2023. Pristi: A conditional diffusion framework for           graph neural networks for spatiotemporal kriging. In Pro-
+spatiotemporal imputation. In 2023 IEEE 39th Interna-            ceedings of the AAAI Conference on Artificial Intelligence,
+tional Conference on Data Engineering (ICDE), 1927–              volume 35, 4478–4485.
+1939. IEEE.                                                      Yi, X.; Zheng, Y.; Zhang, J.; and Li, T. 2016. ST-MVL:
+Liu, Y.; Yu, R.; Zheng, S.; Zhan, E.; and Yue, Y. 2019.          Filling missing values in geo-sensory time series data. In
+Naomi: Non-autoregressive multiresolution sequence impu-         Proceedings of the 25th International Joint Conference on
+tation. Advances in neural information processing systems,       Artificial Intelligence.
+32.                                                              Yoon, J.; Jordon, J.; and Schaar, M. 2018. Gain: Miss-
+Luo, Y.; Cai, X.; Zhang, Y.; Xu, J.; et al. 2018. Multivariate   ing data imputation using generative adversarial nets. In
+time series imputation with generative adversarial networks.     International conference on machine learning, 5689–5698.
+Advances in neural information processing systems, 31.           PMLR.
+Marisca, I.; Cini, A.; and Alippi, C. 2022. Learning to recon-   Yoon, J.; Zame, W. R.; and van der Schaar, M. 2018. Es-
+struct missing data from spatiotemporal graphs with sparse       timating missing data in temporal data streams using multi-
+observations. Advances in Neural Information Processing          directional recurrent neural networks. IEEE Transactions on
+Systems, 35: 32069–32082.                                        Biomedical Engineering, 66(5): 1477–1490.
+Mattei, P.-A.; and Frellsen, J. 2019. MIWAE: Deep gener-         You, J.; Ma, X.; Ding, Y.; Kochenderfer, M. J.; and
+ative modelling and imputation of incomplete data sets. In       Leskovec, J. 2020. Handling missing data with graph rep-
+International conference on machine learning, 4413–4423.         resentation learning. Advances in Neural Information Pro-
+PMLR.                                                            cessing Systems, 33: 19075–19087.
+Miao, X.; Wu, Y.; Wang, J.; Gao, Y.; Mao, X.; and Yin, J.        Zheng, C.; Fan, X.; Wang, C.; Qi, J.; Chen, C.; and Chen, L.
+2021. Generative semi-supervised learning for multivariate       2023. Increase: Inductive graph representation learning for
+time series imputation. In Proceedings of the AAAI confer-       spatio-temporal kriging. In Proceedings of the ACM Web
+ence on artificial intelligence, volume 35, 8983–8991.           Conference 2023, 673–683.
+Zivot, E.; and Wang, J. 2006. Vector autoregressive models                sion q(zm     m m c
+                                                                                  t−1 |zt , z0 , z0 ) from Eq.(6):
+for multivariate time series. Modeling financial time series
+with S-PLUS®, 385–429.
+                                                                                                                            m     m c
+                                                                                                                 m c q(zt−1 |z0 , z0 )
+                                                                          q(zm     m m c                m m
+                                                                             t−1 |zt , z0 , z0 ) = q(zt |zt−1 , z0 , z0 )
+                                                                                                                          q(zt |z0 , zc0 )
+                                                                                                                             m   m
+                               Appendix                                              √
+                                                                           = N (zm           m         c
+                                                                                  t ; αt (zt−1 + z0 ), βt I)·
+Derivation of ELBO for Forward Process                                              √
+Posteriors                                                                N (zm                m      c
+                                                                              t−1 ; αt−1 (z0 + z0 ), (1 − αt−1 )I)
+                                                                                   m  √       m     c
+In this section, we derive the expressions for the ELBO of                   N (zt ; αt (z0 + z0 ), (1 − αt )I)
+                                                                                                 √
+the conditional distribution p(zm             c
+                                        0 |z0 ) and the posterior prob-              1 (zm t −     αt (zm       c 2
+                                                                                                         t−1 + z0 ))
+ability of the forward process.                                            ∝ exp(− (                                 +
+                                                                                     2                βt
+                                                                                   √
+                                                                          (zm         αt−1 (zm       c 2
+                             Z
+                                                                            t−1 −             0 + z0 ))
+  log p(z0 |z0 ) = log p(zm
+          m c                               c     m
+                                     0:T |z0 )dz1:T                                                        ))
+                                                                                    1 − αt−1
+          Z
+                  p(zm        c
+                       0:T |z0 )
+                                                                                                                                      (22)
+  = log                            q(zm         m c     m
+                                        1:T |z0 , z0 )dz1:T
+               q(z1:T |z0 , zc0 )
+                    m       m
+
+                                  p(zm       c
+                                      0:T |z0 )
+  = log Eq(zm         m c [
+                1:T |z0 ,z0 )
+                                                   ]                                             √                    √
+                                q(z1:T |z0 , zc0 )
+                                   m      m
+                                                                                  1 zm   2
+                                                                                           − 2zm   αt (zm         c         m       c 2
+                                                                                      t        t        t−1 + z0 ) + ( αt (zt−1 + z0 ))
+                                  p(zm       c                            = exp(− (
+                                      0:T |z0 )                                   2                             βt
+  ≥ Eq(zm         m c [log
+           1:T |z0 ,z0 )
+                                                   ]
+                                   m      m
+                                q(z1:T |z0 , zc0 )                              2      m √          m      c       √
+                                                                            zm    − 2z       α   (z
+                                                                                              t−1 0   +  z 0 ) + ( αt−1 (zm    c 2
+                                                                                                                          0 + z0 ))
+                                p(zm    c
+                                           QT          m     m c          + t−1        t−1
+                                                                                                                                    ))
+                                   T |z0 )      t=1 p(zt−1 |zt , z0 )                             1 − αt−1
+  = Eq(zm      |z m ,zc ) [log                                        ]
+           1:T    0   0
+                                     Q  T         m m       c                                                                  (23)
+                                        t=1 q(zt |zt−1 , z0 )
+
+                           m c                 p(zm   m c
+                                                  0 |z1 , z0 )
+  = Eq(zm     m c [log p(z
+                           T |z0 ) + log                                                                        √
+        1:T |z0 ,z0 )                             m   m                                                       2 α t zm          c
+                                               q(z1 |z0 , zc0 )                   1 αt        1        m 2             t − 2αt z0
+                                                                          = exp(− (( +              )zt−1 − (                     +
+      T
+                  p(zm     m c                                                    2 βt    1 − αt−1                      βt
+                     t−1 |zt , z0 )                                        √           √
+      X
+  +         log                      ]                                    2 αt−1 zm           c
+                                                                                  0 + 2 αt−1 z0
+      t=2
+                  q(zt |zt−1 , zc0 )
+                     m    m
+                                                                                                )zm           m m c
+                                                                                                  t−1 )) + C(zt , z0 , z0 )
+                                                                                1 − αt−1
+                           m c                 p(zm   m c
+                                                  0 |z1 , z0 )                                                               (24)
+  = Eq(zm     m c [log p(z
+        1:T |z0 ,z0 )      T |z0 ) + log          m   m
+                                               q(z1 |z0 , zc0 )
+      T
+      X             p(zm     m c
+                       t−1 |zt , z0 )      q(zm     m c
+                                              t−1 |z0 , z0 )
+  +         log                          ·         m c ]
+      t=2
+                  q(zm     m m c
+                     t−1 |zt , z0 , z0 )    q(zm
+                                               t |z0 , z0 )               Mean of Reverse Process
+                                 m c            p(zm   m c
+                                                   0 |z1 , z0 )
+  = Eq(zm    |z m ,zc ) [log p(z
+                                 T |z 0 ) + log
+         1:T    0   0
+                                                q(zm   m c
+                                                   1 |z0 , z0 )           Following the standard Gaussian density function, the mean
+     T
+                  p(zm       m c
+                                                q(zm   m c                in Eq.(7) can be parameterized as follows
+                      t−1 |zt , z0 )               1 |z0 , z0 )
+    X
+  +     log                               + log        m c ]
+    t=2
+              q(zm         m m c
+                   t−1 |zt , z0 , z0 )          q(zm
+                                                   T |z0 , z0 )
+
+                               p(zm       c                               et (zm
+                                                                          µ         c
+                                                                               t , z0 , t)
+                                    T |z0 )                                    √
+  = Eq(zm    |z m ,zc ) [log                  + log p(zm     m c
+                                                        0 |z1 , z0 )
+                                                                                                    √
+                                                                                                      αt−1 (zm    c
+         1:T    0   0
+                             q(zT |z0 , zc0 )
+                                 m    m                                          α t zm         c
+                                                                                       t − α t z0            0 + z0 )    αt        1
+                                                                          =(                      +                   )/( +             )
+     T                                                                                  βt              1 − αt−1         βt    1 − αt−1
+    X             p(zm       m c
+                      t−1 |zt , z0 )                                           √                    √
+  +     log                          c ]                                         α t zm         c
+                                                                                       t − α t z0     αt−1 (zm    c
+                                                                                                             0 + z0 ) 1 − αt−1
+    t=2
+              q(zt−1 |zt , zm
+                   m       m
+                               0 , z0 )                                   =(                      +                   )         βt
+                            m m c            m c
+                                                                                        βt              1 − αt−1        1 − αt
+  = Eq(zm     m c [DKL (q(z
+        1:T |z0 ,z0 )       T |z0 , z0 )||p(zT |z0 ))                                                                              (25)
+      T
+      X
+  +         DKL (q(zm     m m c             m     m c
+                    t−1 |zt , z0 , z0 )||p(zt−1 |zt , z0 ))
+                                                                               √                               √
+                                                                              ( α t zm        c
+                                                                                     t − αt z0 )(1 − αt−1 )   ( αt−1 (zm    c
+                                                                                                                       0 + z0 ))βt
+      i=2                                                                  =                                +
+  + log p(zm   m c                                                                       1 − αt                     1 − αt
+           0 |z1 , z0 )]                                                      √                      √
+                                                                  (21)          αt (1 − αt−1 ) m       αt−1 βt m
+                                                                           =                   zt +           z +
+                                                                                   1 − αt             1 − αt 0
+Probability Distribution of Reverse Process                                √
+                                                                             αt−1 βt − αt (1 − αt−1 ) c
+                                                                                                     z0
+Using Bayes’ theorem and the standard Gaussian distribu-                             1 − αt
+tion probability density function, we can derive the expres-                                                                   (26)
+Representation of Mean                                                 because of
+                                                                                    √         √
+                            √      c
+                                             p            √                           αt−1 = a αt + b
+Using represent zm      m
+                 0 = (zt − αt z0 −          (1 − αt )ϵt )/ αt ,
+                                  m c                                                                                             (32)
+we can get new expression of µ
+                             et (zt , z0 , t) in Eq.(9)
+                                                                                    p              p
+                                                                                      (1 − αt−1 ) = a2 (1 − αt ) + d2
+     m c
+µ
+et (zt , z0 , t)                                                       we can get
+   √                                                                                           s
+    αt (1 − αt−1 ) m                                                                                1 − αt−1 − d2
+=                   zt                                                                    a=
+       1 − αt                                                                                            1 − αt                   (33)
+  √                √            p                                                               √            √
+    αt−1 βt zm t −    αt zc0 − (1 − αt )ϵt                                                  b = αt−1 − a αt
++                          √
+   1 − αt                    αt                                        According to Eq.(5),
+  √                                                                                              √
+    αt−1 βt − αt (1 − αt−1 ) c
+                                                                                                             p
+                                                                                     m     zmt −     αt zc0 − (1 − αt )ϵt
++                               z0                                                  z0 =                  √                       (34)
+             1 − αt                                                                                         αt
+   √
+      αt (1 − αt−1 )         1 − αt                1 − αt              Finally,
+=(                   +             √ )zm − p                   ϵt
+         1 − αt          (1 − αt ) αt t           (1 − αt )αt          zm         m        m      c
+                                                                         t−1 = azt + bz0 + bz0 + dϵt−1
+    √             √
+  βt αt−1 c          αt−1 βt − αt (1 − αt−1 ) c
+                                                                           s
+−            z0 +                              z0                             1 − αt−1 − d2 m          √
+   1 − αt                     1 − αt                                    =                     zt + ( αt−1
+                                                                                 (1 − αt )
+    1             1 − αt            αt (1 − αt−1 ) c
+= √ zm      −p                 ϵt −                z0
+                                                                           s
+    αt t         (1 − αt )αt            1 − αt                               1 − αt−1 − d2 √
+                  √                                                    −                        αt )zm0
+    1           αt αt (1 − αt−1 ) c         1 − αt                              (1 − αt )
+           m
+= √ (zt −                           z0 − p             ϵt )                            s
+    αt                1 − αt                 (1 − αt )                      √             1 − αt−1 − d2 √
+                                                            (27)       + ( αt−1 −                            αt )zc0 + dϵt−1
+                                                                                             (1 − αt )
+Diffusion Loss Function
+                                                                           s                                      s
+                                                                              1 − αt−1 − d2 m          √             1 − αt−1 − d2 √
+                             1                                          =                     zt + ( αt−1 −                          αt )
+  Lt = Ezm
+         0 ,ϵ
+              [
+                    2∥Σθ (zm    c      2 ∥e
+                                          µt − µθ ∥]                             (1 − αt )                              (1 − αt )
+                           t , z0 , t)∥2
+                                                                                √          p
+                 1          1              √                              zm
+                                                                           t −    αt zc0 − (1 − αt )ϵt
+       = Ezm
+           0 ,ϵ
+                [       ∥ √ (zm        + ( αt − 1)zc0                  ·               √
+             2∥Σθ ∥22        αt t                                                        αt
+         1 − αt              1               √                                         s
+       −p          ϵt ) − √ (zm      t + ( αt − 1)z0
+                                                     c
+                                                                            √             1 − αt−1 − d2 √
+         (1 − αt )            αt                                       + ( αt−1 −                            αt )zc0 + dϵt−1
+                                                                                             (1 − αt )
+         1 − αt                                                                                                                   (35)
+       −p          ϵθ (zm     c c
+                         t , z0 , z0 , t))∥]
+         (1 − αt )
+                                                                           √                       s
+                     (1 − αt )2                                              αt−1 m     √            1 − αt−1 − d2 √
+       = Ezm ,ϵ [                   ∥ϵt − ϵθ (zm    c c
+                                               t , z0 , z0 , t)∥]       = √      zt − ( αt−1 −                          αt )zc0 −
+           0
+                  2(1 − αt )∥Σθ ∥22                                           αt                         (1 − αt )
+                                                               (28)              s                        √
+                                                                        √           1 − αt−1 − d2 √         1 − αt
+Accelerated Cnditional Diffusion Model                                 ( αt−1 −                      αt ) √         ϵθ
+                                                                                       (1 − αt )               αt
+                                                              m
+According to Eq.(5), one can generate zm            m
+                                           t−1 and zt from z0                       s
+and zc0 via:                                                               √           1 − αt−1 − d2 √
+           √               √                                            + ( αt−1 −                       αt )zc0 + dϵt−1
+                                                                                          (1 − αt )
+                                        p
+   zm
+    t−1 =    αt−1 zm0 +      αt−1 zc0 + (1 − αt−1 )ϵt−1
+         √           √           p                          (29)           √                       s                        √
+   zm
+    t =     αt zm0 +    αt zc0 + (1 − αt )ϵt                                 αt−1 m     √            1 − αt−1 − d2 √            1 − αt
+                                                                        = √      zt − ( αt−1 −                          αt ) √         ϵθ
+if the alternative inference process is non-Markovian, what                   αt                         (1 − αt )                αt
+we need to do is identify the relationships of changes be-
+                                                                       + dϵt−1
+tween adjacent sampling processes. Therefore, we can let
+                                                                         √            s
+              zm           m      m      c
+                t−1 = azt + bz0 + bz0 + dϵt−1               (30)           αt−1 m       αt−1 (1 − αt ) p
+                                                                       = √      zt − (                − 1 − αt−1 − d2 )ϵθ
+so,                                                                          αt               αt
+zm          m       m        c
+  t−1 = azt + bz0 + bz0 + dϵt−1                                        + dϵt−1
+      √            √           p
+                                                                         √
+ = a( αt zm          αt zc0 + (1 − αt )ϵt ) + bzm         c                                           s
+             0 +                                  0 + bz0 + dϵt−1          αt−1 m    p                  αt−1 (1 − αt )
+      √                    √               p                           = √      z + ( 1 − αt−1 − d2 −                  )ϵθ
+ = (a αt + b)zm                       c
+                   0 + a αt + b)z0 + a (1 − αt )ϵt + dϵt−1                   αt t                             αt
+      √                    √             p
+ = (a αt + b)zm    0 + a αt + b)z0 +
+                                      c
+                                            (a2 (1 − αt ) + d2 )ϵt−1   + dϵt−1
+                                                            (31)                                                                  (36)
+

@@ -1,0 +1,1291 @@
+                                        JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2021                                                                                    1
+
+
+
+
+                                           AllSpark : A Multimodal Spatio-Temporal
+                                        General Intelligence Model with Ten Modalities via
+                                               Language as a Reference Framework
+                                         Run Shao, Cheng Yang, Qiujun Li, LinRui Xu, Xiang Yang, Xian Li, MengYao Li, Qing Zhu, Yongjun Zhang,
+                                                 YanSheng Li, Yu Liu, Yong Tang, Dapeng Liu, Shizhong Yang, Haifeng Li Member, IEEE,
+
+
+
+                                            Abstract—RGB, multispectral, point and other spatio-temporal               the shift in the research paradigm in spatio-temporal intelli-
+
+
+
+
+arXiv:2401.00546v3 [cs.AI] 7 Jan 2025
+                                        modal data fundamentally represent different observational ap-                 gence, transitioning from a modality-specific and task-specific
+                                        proaches for the same geographic object. Therefore, leveraging                 paradigm to a general paradigm. The source code is available at
+                                        multimodal data is an inherent requirement for comprehending                   https://github.com/GeoX-Lab/AllSpark.
+                                        geographic objects. However, due to the high heterogeneity in
+                                                                                                                         Index Terms—Spatio-temporal Data, Multimodal Machine
+                                        structure and semantics among various spatio-temporal modali-
+                                                                                                                       Learning, Large Language Model, General Intelligence Model.
+                                        ties, the joint interpretation of multimodal spatio-temporal data
+                                        has long been an extremely challenging problem. The primary
+                                        challenge resides in striking a trade-off between the cohesion and                                  I. I NTRODUCTION
+                                        autonomy of diverse modalities. This trade-off becomes progres-
+                                        sively nonlinear as the number of modalities expands. Inspired
+                                        by the human cognitive system and linguistic philosophy, where
+                                        perceptual signals from the five senses converge into language,
+                                                                                                                       B     ENEFITING from the increasingly diverse observational
+                                                                                                                             methods available for spatio-temporal scenes, geographic
+                                                                                                                       objects can be described by various spatio-temporal modal-
+                                        we introduce the Language as Reference Framework (LaRF),                       ities, such as RGB, SAR, multispectral, graph, point cloud
+                                        a fundamental principle for constructing a multimodal unified                  and trajectory data [7]–[9]. Each modality provides unique
+                                        model. Building upon this, we propose AllSpark, a multimodal
+                                        spatio-temporal general artificial intelligence model. Our model               information about different aspects of the geographic object.
+                                        integrates ten different modalities into a unified framework, in-              Analogous to the human process of perceiving and understand-
+                                        cluding one-dimensional (language, code, table), two-dimensional               ing the world through multiple modalities, such as vision,
+                                        (RGB, SAR, multispectral, hyperspectral, graph, trajectory), and               hearing, and touch, joint interpretation of multimodal data
+                                        three-dimensional (point cloud) modalities. To achieve modal                   is an inherent requirement for intelligent models to achieve
+                                        cohesion, AllSpark introduces a modal bridge and multimodal
+                                        large language model (LLM) to map diverse modal features into                  cognition of geographic objects.
+                                        the language feature space. To maintain modality autonomy,                        However, due to the inherent differences in the mecha-
+                                        AllSpark uses modality-specific encoders to extract the tokens                 nisms of each modality, various modalities are often highly
+                                        of various spatio-temporal modalities. Finally, observing a gap                heterogeneous in both structure and semantics. For example,
+                                        between the model’s interpretability and downstream tasks, we                  in terms of structure, a table is composed of rows and columns.
+                                        designed modality-specific prompts and task heads, enhancing
+                                        the model’s generalization capability across specific tasks. Ex-               Point clouds are represented by three-dimensional coordinates
+                                        periments indicate that the incorporation of language enables                  along with various feature values. A text is composed of
+                                        AllSpark to excel in few-shot classification tasks for RGB and                 sequences of words. In terms of semantics, RGB imagery
+                                        point cloud modalities without additional training, surpassing                 reflects the electromagnetic characteristics of visible light
+                                        baseline performance by up to 41.82%. Additionally, AllSpark,                  bands emitted and reflected by geographic objects, whereas
+                                        despite lacking expert knowledge in most spatio-temporal modal-
+                                        ities and utilizing a unified structure, demonstrates strong adapt-            SAR imagery reflects the electromagnetic characteristics of
+                                        ability across ten modalities. LaRF and AllSpark contribute to                 microwaves emitted actively by radar for scattering from
+                                                                                                                       geographic objects.
+                                           The work was supported in part by the Major Program Project of Xiangjiang      For a long time, constrained by the high heterogeneity
+                                        Laboratory under Grant 22XJ01010, in part by the National Natural Science      across various modalities mentioned above, researchers have
+                                        Foundation of China under Grant 61973047 and Grant 42171458, and in part
+                                        by using Computing Resources at the High-Performance Computing Platform        often developed specific methods based on prior assumptions
+                                        of Central South University. (Corresponding author: Haifeng Li.)               related to a particular modality or designed multimodal ap-
+                                           Run Shao, Cheng Yang, Qiujun Li, LinRui Xu, Xiang Yang, Xian Li,            proaches for a few low-heterogeneity modalities. For instance,
+                                        MengYao Li and Haifeng Li are with the School of Geosciences and Info-
+                                        Physics, Central South University, Changsha 410083, China, and also with       in single-modal research, C. R. Qi et al. proposed PointNet
+                                        the Xiangjiang Laboratory, Changsha 410205, China.                             [10] for the point cloud modality, emphasizing the invariance
+                                           Qing Zhu is with the Faculty of Geosciences and Environmental Engineer-     of point cloud data ordering and the significance of global
+                                        ing, Southwest Jiaotong University, Chengdu 611756, China.
+                                           Yongjun Zhang and YanSheng Li are with School of Remote Sensing and         and local features. For language modality, Vaswani et al.
+                                        Information Engineering, Wuhan University, Wuhan 430079, China.                introduced the transformer [11], which focuses on the long-
+                                           Yu Liu is with the School of Earth and Space Sciences, Peking University,   range dependencies within word sequences. For the graph
+                                        Beijing 100871, China.
+                                           Yong Tang, Dapeng Liu are Huawei Technologies Co., Ltd, China.              modality, Kipf and Welling proposed the GCN [12], [13] based
+                                           Shizhong Yang is with BDS Micro Chip Inc, Changsha 410071, China.           on the adjacency relationships between nodes in a graph. In
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2021                                                                                              2
+
+
+
+                                                                     TABLE I
+                                             A LL S PARK INTEGRATES TEN SPATIO - TEMPORAL MODALITIES
+
+                                                      1D                                              2D                                 3D
+                  Model
+                                       Language        Code      Table      RGB        MSI      HSI     SAR        Traj      Graph      Point
+            EarthGPT [1]                  Ë                                  Ë                           Ë
+            SkySense [2]                                                     Ë          Ë                Ë
+           PointLLM [3]                    Ë                                                                                              Ë
+          Table-LLaVA [4]                  Ë                       Ë
+            OneLLM [5]                     Ë                                  Ë                                                           Ë
+         Meta-transformer [6]              Ë                       Ë          Ë                  Ë                             Ë          Ë
+              AllSpark                     Ë            Ë          Ë          Ë         Ë        Ë         Ë        Ë          Ë          Ë
+
+
+
+
+Fig. 1. AllSpark demonstrates excellent adaptability across up to 10 heterogeneous modalities and shows outstanding few-shot learning capabilities in RGB
+and point cloud modalities.
+
+
+
+multimodal research, the fusion of optical and SAR imagery                    modalities. For instance, both RGB and SAR images may
+has been widely explored in both traditional and deep learning                describe the contour of the same object. ”Autonomy,” on
+remote sensing [14]. Moreover, visual-language models have                    the other hand, refers to the existence of unique information
+undergone rapid development in recent years [15]–[19]. The                    specific to each modality relative to others. For example, the
+diverse prior assumptions associated with each modality have                  RGB modality can describe an object’s color and texture, while
+resulted in significant gaps between methods designed for                     the SAR modality can capture the object’s scattering properties
+different modalities, making it challenging to perceive and                   in relation to radar waves. Cohesion forms the foundation for
+understand different modalities using a unified model.                        the interrelation between modalities, while autonomy high-
+   We believe that the key challenge in addressing this issue                 lights the value of multimodal joint interpretation—gaining
+lies in striking a trade-off between the cohesion and autonomy                a complete understanding of an object by integrating multiple
+of diverse modalities. In our paper, ”cohesion” refers to the                 modalities.
+presence of mutually correlated shared information among                         If we merely project data from different modalities into
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2021                                                                          3
+
+
+
+a shared representation space to emphasize inter-modality          expert knowledge in most spatio-temporal modalities and
+cohesion, this approach risks losing modality-specific infor-      utilizing a unified structure, achieves competitive accuracy
+mation, ultimately undermining the unique contributions of         in modalities such as RGB and spatio-temporal trajectories
+each modality and weakening the core value of multimodal           compared to state-of-the-art models. Specifically, in the RGB
+collaboration. In contrast, if we excessively stress the au-       modality, the accuracy of AllSpark is only 0.84 lower than
+tonomy between modalities, it may hinder the establishment         that of the SOTA model, and in the trajectory modality, the
+of connections among them, limiting the model’s ability to         average displacement error (ADE) metric differs by only 0.07
+simultaneously perceive multiple modalities. Moreover, as the      compared to that of the SOTA model. Additionally, AllSpark
+number of modalities increases, balancing cohesion and au-         exhibits excellent adaptability in various other modalities, in-
+tonomy becomes progressively more challenging nonlinearly.         cluding point cloud, multispectral, hyperspectral, table, graph,
+   We observe that in the process of comprehending the world,      and code. Theoretically, our proposed model has the potential
+humans integrate information from multiple modalities, such        for seamless extension to an arbitrary number of modalities.
+as hearing, touch, smell, and vision. The concepts formed             In other words, our contributions can be summarized as
+through the parsing of these modalities ultimately converge        follows:
+in language. Humans engage in associating, reasoning, and             • We first propose a unified multimodal spatio-temporal
+expressive behaviours through language. In other words, lan-             general model, AllSpark, that successfully integrates ten
+guage precisely encodes human perception and understanding               spatio-temporal modalities into a single model.
+of the world, providing clear definitions and meanings to             • Inspired by the human cognitive system and linguistic
+abstract concepts from each modality. Inspired by this, we               philosophy, we propose the language as reference frame-
+propose the Language as Reference Framework (LaRF) as a                  work (LaRF), which offers a novel solution to balance
+fundamental principle for constructing multimodal models. It             cohesion and autonomy among multiple modalities.
+means that the abstract concepts derived from each modality           • Experiments indicate that AllSpark demonstrates strong
+should align with language, enabling joint interpretation in the         few-shot learning capabilities and supports ten modalities.
+unified representation space of language.                                Theoretically, our proposed model has the potential for
+   Building upon this, we propose a multimodal spatio-                   seamless extension to an arbitrary number of modalities.
+temporal general intelligence model [20], AllSpark, that
+integrates ten different modalities into a unified frame-                               II. R ELATED W ORK
+work, including one-dimensional (language, code, table), two-
+                                                                      Leveraging multimodal data is an inherent requirement for
+dimensional (RGB, SAR, multispectral, hyperspectral, graph,
+                                                                   achieving cognitive recognition of geospatial objects. An ideal
+trajectory), and three-dimensional (point cloud) modalities.
+                                                                   multimodal model should possess the capability to integrate all
+As shown in Table I and Figure 1, previous work either
+                                                                   the modalities for joint interpretation. Hence, a crucial trend
+overlooked some important spatio-temporal modalities, such
+                                                                   in the research of intelligent methods in the spatio-temporal
+as hyperspectral and trajectory, or focused solely on natural
+                                                                   domain is the continual increase in the number of modalities
+images without considering remote sensing imagery. AllSpark
+                                                                   available for joint interpretation.
+covers a broader range of spatio-temporal modalities, such
+                                                                      Initially, early researchers often constructed single-modal
+as multispectral, hyperspectral, graph, trajectory, and more,
+                                                                   expert models based on prior assumptions about a specific
+while demonstrating excellent few-shot learning capabilities
+                                                                   modality, achieving remarkable success within each respective
+and modality adaptability.
+                                                                   modality. In recent years, with a deeper understanding of
+   To achieve modal cohesion, AllSpark uniformly maps di-
+                                                                   single-modal interpretation methods, numerous researchers
+verse modal features to the language feature space. To main-
+                                                                   have attempted to integrate several low-heterogeneity modal-
+tain the autonomy between modalities, AllSpark introduces
+                                                                   ities to construct multimodal interpretation approaches. How-
+specific modal encoders for each modality to extract indepen-
+                                                                   ever, as the number of modalities increases, the challenge
+dent tokens. Given the high heterogeneity among modality
+                                                                   of balancing cohesion and autonomy among the modalities
+data and modality encoders, a significant dimensional gap
+                                                                   becomes increasingly difficult.
+exists between the tokens of each modality and the language
+                                                                      In the following, we recall the development of intelligent
+modality. To address this issue, we introduce a modality
+                                                                   methods in the spatio-temporal domain from the perspective
+bridge, a mechanism from perceiver [21], to accomplish
+                                                                   of the continually increasing number of modalities, and finally,
+dimensional mapping from each modality’s tokens to the
+                                                                   we present the principles and approach of our proposed model,
+language tokens [22].
+                                                                   AllSpark.
+   Finally, considering the existing gap between the inter-
+pretability of the multimodal large language model and the
+specific downstream tasks, we design task heads and modality-      A. Single-Modal Model
+specific text prompts for each downstream task to enhance             For one-dimensional modalities, we focus on code, language
+the model’s generalization capability. Given the powerful          and table. Given the excellent characteristics of code, such as
+interpretability capabilities of the multimodal large language     strict syntax, unambiguous nature, and ability to interact with
+model, we adhere to a lightweight design principle in task         machines, code is treated as a separate modality.
+heads.                                                                Z. Feng et al. pretrained a model, CodeBERT [23], which
+   Experiments demonstrate that AllSpark, despite lacking          facilitates the mutual transfer of information between code
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2021                                                                           4
+
+
+
+and natural language modalities. For the language modality,        modalities due to their construction based on specific prior
+landmark contributions include a transformer [11], BERT [24],      assumptions. Recognizing the intrinsic requirement for intel-
+and the GPT series [25]–[28], which have inspired subsequent       ligent models to utilize multimodal data for geographic object
+series of works.                                                   cognition, numerous researchers have endeavoured to balance
+   The table is one of the commonly used modalities for            the cohesion and autonomy among modalities to construct
+recording and expressing information. TabNet [29], proposed        multimodal models.
+by S. Ö. Arik et al., employs a sequence attention mechanism         A. Sadeghian et al. extended the social GANs [35] and
+to achieve feature selection in the Table modality, thereby        introduced RGB images to enhance scene data in Sophie
+enabling interpretable and more efficient learning.                [38], achieving better results in trajectory prediction tasks.
+   We categorize RGB, multispectral, hyperspectral, SAR,           Recognizing the high complementarity between RGB and
+graph, trajectory as two-dimensional (2D) modalities.              SAR images, L. H. Hughes et al. proposed a three-step deep
+   Among the two-dimensional modalities, standard three-           neural network framework that utilizes a universal predic-
+channel RGB images are among the most common. For the              tion of matching regions, generates heatmaps, and eliminates
+RGB modality, the ResNet [30] proposed by K. He et al.,            outliers to match RGB and SAR images [39]. X. Li et al.
+which is based on the importance of visual global and local        introduced the DTCDN [40], a model that employs a GAN
+information, and the vision transformer (ViT) [31] introduced      network to migrate RGB and SAR images to the same feature
+by A. Dosovitskiy et al., which leverages a global attention       space, facilitating target detection. J. Yang et al. proposed a
+mechanism, represent two landmark contributions.                   dual-stream convolutional network that uses high-resolution
+   An increase in the number of channels in images leads to        multispectral images to enhance the spatial resolution of
+multispectral and hyperspectral modalities. B. Huang et al.        hyperspectral images [41].
+proposed the STDCNN [32], leveraging the characteristic of            To achieve joint interpretation of multimodal data, tradi-
+a greater number of bands in multispectral images to simul-        tional multimodal models typically design specific architec-
+taneously model the global spatial and spectral properties of      ture based on the priors of certain modalities. For example,
+multispectral images. In comparison to multispectral images,       Hang et al. proposed Coupled CNNs [42], which consist of
+hyperspectral images have even more bands, often reaching          two CNN networks to extract spectral-spatial features from
+hundreds. Based on this, X. Yang et al. introduced the R-3D-       hyperspectral data and elevation information from LiDAR
+CNN [33] to further enhance the extraction of spectral features.   data. They ultimately use both feature-level and decision-level
+   In the case of SAR images formed by active microwave            fusion methods to integrate the heterogeneous features of the
+radar, S. Chen et al. introduced AConvNet [34], a widely used      two modalities. Similarly, Zhang et al. proposed SLA-Net [43],
+fully convolutional neural network for intelligent SAR image       which designs specific network structures to extract and fuse
+interpretation.                                                    spatial information and morphological characteristics from
+   The trajectory modality reflects the temporal changes in        hyperspectral imagery. These methods are typically designed
+the spatial positions of objects. A. Gupta et al. proposed         for specific purposes and modalities, making it difficult to
+the social generative adversarial networks (GAN) [35] based        extend them to more modalities.
+on the characteristic of trajectory multiplicity. This model          Additionally, Gao et al. proposed DFINet [44], which
+combines historical trajectory information with social context     extracts self-correlation and cross-correlation between mul-
+information to predict multiple plausible future outcomes.         timodal data to deeply fuse hyperspectral and multispectral
+   For the graph modality, Kipf and Welling introduced the         modality features. Likewise, Hong et al. introduced S2FL [45],
+classic graph convolutional network (GCN) [12], which is           which extracts Modality-Specific Subspaces for each modality
+based on the adjacency relationships between nodes in the          and a Shared Subspace for all modalities, finally obtaining
+graph. P. Veličković et al. proposed the GAT [36], which         multimodal interpretation results through a unified projection.
+incorporates attention mechanisms into the graph modality.         The issue with such methods is the lack of a unified alignment
+   Finally, we turn our attention to three-dimensional modali-     reference, limiting them to collaboration between a few modal-
+ties: point cloud.                                                 ities. As the number of modalities increases, the complexity
+   The point cloud modality captures information about the         of aligning multiple modalities will grow exponentially.
+position, shape, colour, texture, and other aspects of three-         Notably, CLIP [15], proposed by A. Radford et al., as-
+dimensional objects. C. R. Qi et al. introduced the classic        sociates the RGB modality with the text modality using
+PointNet [10] for the point cloud modality, emphasizing the        contrastive learning [46], [47]. With pretraining guided by
+importance of invariance through point data permutation and        weak supervisory signals from text, CLIP has demonstrated
+the significance of global and local features. W. Wu et al.        outstanding capabilities in both visual single-modal tasks
+extended convolution operations to three-dimensional point         and visual-language multimodal tasks, inspiring a series of
+clouds with the introduction of PointConv [37].                    subsequent works [16]–[19]. Y. Zhang et al. introduced a meta-
+                                                                   transformer [6], leveraging the contrastive learning paradigm
+                                                                   from CLIP to pretrain a universal backbone network under the
+B. Multimodal Model                                                visual-language modality. It exhibits multimodal generaliza-
+   While the single-modal methods in Section 2.1 have demon-       tion abilities across various modalities, such as point cloud, in-
+strated excellent performance within their respective modali-      frared, and hyperspectral data. J. Han et al. directly employed
+ties, they often face challenges in generalizing across multiple   a multimodal large language model as a universal backbone
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2021                                                                                       5
+
+
+
+                                                                              highly heterogeneous spatio-temporal modalities to language
+                                                                              modalities in structure and semantics, enabling multimodal
+                                                                              interpretation in the unified representation space of language.
+                                                                              Additionally, the pivotal role of natural language prompts is a
+                                                                              key factor in the LaRF principle’s ability to achieve cohesion
+                                                                              across modalities.
+                                                                                 In contrast, we can independently encode multiple spatio-
+                                                                              temporal modalities into token sequences under their respec-
+                                                                              tive prior assumptions, so the LaRF principle does not lead to
+                                                                              the loss of modal autonomy. More importantly, LaRF is not
+                                                                              dependent on specific modalities; therefore, theoretically, as
+                                                                              long as token representations of modalities can be obtained,
+                                                                              the multimodal model guided by LaRF can be extended to
+                                                                              arbitrary modalities.
+                                                                                 In summary, the significance of LaRF is as follows:
+                                                                                 1) Alignment Capability: Language can accurately encode
+                                                                                     both cohesion and autonomy information across multiple
+                                                                                     modalities. Aligning each modality with the language
+Fig. 2. Guided by the LaRF principle, multimodal data are transformed into           modality enables a unified representation in the same
+a token-context structure akin to language, based on their respective prior          feature space, addressing the challenge of high hetero-
+assumptions. This approach preserves the autonomy of each modality while             geneity among modalities.
+achieving cohesion between them, enabling the interpretation of multimodal
+data within a unified language representation space.                             2) Reasoning Capability: Language, as a tool for human
+                                                                                     thought and expression, inherently possesses the ability
+                                                                                     to perform complex reasoning. Each modality, when
+network, proposing the One-LLM, which successfully unifies                           represented in a unified space with LaRF, inherits the
+eight modalities, namely, images, audio, videos, and points                          reasoning capability of language, unlocking the potential
+[5]. The success of these approaches implies the unique role                         for multimodal joint reasoning.
+of language modalities in multimodal models.                                     3) Interpretability: Deep learning methods have long been
+   Building upon the aforementioned efforts, we systematically                       characterized as ”black boxes.” However, a multimodal
+propose the fundamental principle of the LaRF. Guided by this                        intelligent system constructed based on the LaRF can
+principle, we balance cohesion and autonomy among diverse                            directly leverage language as a tool. This facilitates the
+modalities and introduce a general intelligent model named                           output of interpretable reasoning chains that humans can
+AllSpark, which unifies ten spatio-temporal modalities and                           understand, thereby achieving true explainable artificial
+possesses the potential to extend to an arbitrary number of                          intelligence.
+modalities.                                                                      4) Interactivity: Language not only aids humans in under-
+                                                                                     standing intelligent models but also facilitates intelligent
+                            III. M ETHOD                                             models in understanding humans. In an intelligent sys-
+                                                                                     tem guided by the LaRF, humans can directly express
+A. Language as Reference Framework
+                                                                                     their needs using natural language. This iterative correc-
+   We observe that in the process of comprehending the world,                        tion of the model’s output based on human interaction
+humans integrate information from multiple modalities, such                          will become a new paradigm for the training and infer-
+as hearing, touch, smell, and vision. The concepts formed                            ence of intelligent models.
+through the parsing of these modalities ultimately converge                      5) Scalability: The multimodal system guided by the LaRF
+in language. Humans engage in associating, reasoning, and                            is agnostic to specific modalities. New modalities need
+expressive behaviours through language. In other words, lan-                         to establish a mapping to the language model only
+guage precisely encodes human perception and understanding                           to participate in joint reasoning with other modalities.
+of the world, providing clear definitions and meanings to                            Therefore, theoretically, a multimodal model based on
+abstract concepts from each modality.                                                LaRF can be extended to an arbitrary number of modal-
+   Inspired by our observation, we introduce the fundamental                         ities.
+principle of Language as Reference Framework (LaRF) to
+balance cohesion and autonomy among multiple modalities.
+   In terms of the cohesion of multimodalities, the high hetero-              B. Overview
+geneity between multiple spatio-temporal modalities is a major                   Guided by the principles mentioned above, AllSpark con-
+challenge, while the LaRF principle defines the alignment                     sists of five modules: the modal encoder, modal bridge, text
+anchor between multimodalities as language explicitly. As                     tokenizer, multimodal large language model, and task head.
+shown in Figure 2, we observe that language is encoded by                     The overall architecture is depicted in Figure 3.
+tokens and their contexts, and this structure can be extended                    To maintain autonomy among modalities, we designed
+to most spatio-temporal modalities. Therefore, we can align                   modality-specific encoders to encode highly heterogeneous
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2021                                                                                               6
+
+
+
+
+Fig. 3. AllSpark Architecture. Multimodal data are extracted by their respective modal encoders into token sequences. Following dimension alignment with
+modality-specific text prompt tokens via a modal bridge, both the text prompt tokens and modality tokens are passed into a large language multimodal model
+for interpretation. The interpretation results are then aligned with downstream tasks through task-specific heads.
+
+                                                                        TABLE II
+                                                                   L IST OF SYMBOLS
+
+                                             Module                                                 Variants
+                       Symbol          Meaning                                Symbol          Meaning
+                       M               AllSpark                               mi              modal i
+                       fi              modal encoder for mi                   q               query vectors of the bridge
+                       Φ               modal bridge                           si              tokens of mi
+                       T               text tokenizer                         pi              text prompt for mi
+                       F               Multimodal LLM                         θ               model parameters
+                       Htask           Task Head                              y               label
+                       L               loss function                          ti              tokens of mi
+                       Encn            n-layer transformer encoders           W               weights of the linear layer
+                       Emb             embedding layer                        wi              word of the code or text
+                       EncResN et      ResNet
+                       Grouper         point grouper of the PointBERT [48]
+                       Conv1d          1D convolution layer
+                       FFN             feedforward network
+                       σ               softmax
+
+
+
+data into modality-independent tokens (for details, see Section               RGB modality, mM SI represents the multispectral modality,
+III-C). However, the dimensions of tokens outputted by modal                  and so on. fi is defined as the modal encoder for the mi modal-
+encoders are still inconsistent. To parse in the unified repre-               ity, Φ represents the modal bridge, and q ∈ RN ∗D represents
+sentational space of language, we introduced the modal bridge                 N learnable vectors of dimension D in the modality bridge,
+from the Lynx [49]. The modal bridge aims to project tokens                   where D is set to 4096, representing the dimensionality of the
+from each modality into the dimension of the multimodal large                 multimodal large language model. The input data mi of each
+language model (Section III-D for details). The formalization                 modality are mapped to a token sequence si ∈ RN ∗D of the
+of this process is as follows:                                                same dimension as the language model. Table II summarizes
+                                                                              the main mathematical symbols and their meanings in the
+                         si = Φ (fi (mi ) , q)                         (1)    model.
+  Here, {mRGB , mM SI , mHSI , . . . , mi , . . .} represents in-              To achieve cohesion among modalities, we employ a unified
+puts from various modalities, where mRGB represents the                       multimodal large language model to parse data from various
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2021                                                                          7
+
+
+
+modalities. The text tokenizer and multimodal large language       on the different degrees of discreteness for each column
+model in AllSpark are based on the visual-language model           attribute, we use independent embedding layers to encode
+Lynx [49]. To extend Lynx to ten spatio-temporal modali-           discrete and continuous values separately. Subsequently, we
+ties, we designed specific text prompts for each modality to       employ a single-layer transformer encoder to further extract
+guide the model in correctly parsing information from each         features. The entire process can be formalized as f (mT able ) =
+modality. Additionally, Lynx incorporates several lightweight      Enc1 (Emb(mT able )).
+multimodal adapter layers internally to accommodate multi-            2) 2D modal:
+modal inputs. We continue this design and do not freeze the           RGB: RGB imagery represents the visible light spectrum
+parameters of the adapter layers during training to enhance        and reflects the electromagnetic characteristics of objects that
+the model’s adaptability to other spatio-temporal modalities.      emit or reflect visible light waves. It is the most common
+Finally, we acknowledge that a gap exists between the parsing      modality in the field of computer vision. RGB imagery is
+results of the model and those of the downstream task.             a standard three-band image, i.e., mRGB ∈ RH∗W ∗3 . For
+Therefore, we design specific task heads for each task to          the modal encoder of this modality, we adopted the visual
+enhance the model’s generalization capability.                     encoder from the Lynx model: EVA [51]. The EVA is a large
+   The entire model M can be formalized as:                        visual model composed of 40 stacked transformer blocks with
+                                                                   a width of 1408. During the experiments, AllSpark loaded
+             M (mi , pi ) = Htask (F (si ⊕ T (pi )))         (2)   the official weights of the EVA model and froze them during
+                                                                   training.
+   where pi represents the text prompt of mi , T denotes the          MSI: Multispectral imagery is a modality extensively stud-
+text tokenizer, ⊕ indicates the concatenation operation of text    ied in the remote sensing field. It incorporate multiple non-
+tokens and modality tokens in the sequence, F represents the       visible light bands, such as near-infrared, shortwave infrared,
+multimodal large language model, and Htask signifies the task      coastal atmospheric aerosol, and cirrus bands. Therefore, the
+head.                                                              number of channels in MSIs is usually greater than the three
+   All the tasks in our experiments are supervised tasks, with     bands in RGB imagery, i.e., mM SI ∈ RH∗W ∗C , where
+y denoting the labels, L representing the loss function, and       C > 3. We extended the PatchEmbed of the standard ViT [31],
+θ representing the learnable parameters in our model. The          modifying its channel count to match the number of bands in
+optimization objective of the model can be formalized as           the input multispectral imagery. This adaptation allows it to
+follows:                                                           serve as the feature encoder for the multispectral modality.
+                                                                      HSI: Hyperspectral imagery increases the number of bands
+               θi = arg min L (y, M (mi , pi ) ; θi )        (3)   compared to multispectral imagery, often reaching hundreds
+                         θ
+                                                                   of bands, with each band containing rich information. Unlike
+                                                                   RGB and multispectral imagery, where an image serves as a
+C. Independent Encoder for Each Modality                           single sample, in hyperspectral imagery, all bands for each
+   The modal encoder aims to encode the raw data of each           pixel are treated as a single sample, i.e., mHSI ∈ R1∗1∗C . In
+modality into a token sequence, formalized as ti = fi (mi ),       the modal encoder for hyperspectral imagery, we first use a
+where ti ∈ Rn∗d . We designed different modal encoders for         linear projection layer to expand the feature dimensions for
+each modality to maintain autonomy among modalities. The           each pixel. This process is formalized as W ∗ mTHSI , where
+following provides individual introductions for each modality:     W ∈ R1∗d is the weight matrix of the linear projection layer.
+   1) 1D modal:                                                    Subsequently, we use a 12-layer standard transformer encoder
+   Code & Language: Code is essentially a specialized form         to extract its features. The entire process
+                                                                                                                can be represented
+of language. But due to its distinct properties such as hav-       as f (mHSI ) = Enc12 W ∗ mTHSI .
+ing a strict syntax, being unambiguous, and being capable             Trajectory: The trajectory modality reflects the changing
+of interacting with machines, we separate it as a distinct         information of an object over time and space and is com-
+modality. Therefore, to avoid ambiguity, we will use ”text”        posed of a series of two-dimensional coordinate points, i.e.,
+and ”language” interchangeably to distinguish between the          mT rajectory ∈ Rl∗2 , where l represents the sequence length
+natural language and code modalities. Exploring intelligent        of trajectory points. The encoder for the trajectory modality
+methods for the code modality is crucial for reliable AI           inherits the design from TUTR [52]: first, a linear layer is used
+reasoning and achieving interaction between intelligent models     to expand the dimensions of the two-dimensional trajectory
+and the real world. Since the Lynx model is a language model,      features. This step can be formalized as W ∗ mT rajectory ,
+we do not design an additional modal encoder for the code          where W ∈ Rd∗(l∗2) is the weight matrix of the linear
+and text modalities. Instead, we  directly utilize Lynx’s
+                                                           text   projection layer. Then, we use a 2-layer transformer encoder
+tokenizer, i.e., f mT ext/Code = T mT ext/Code , where             to extract its features. The entire process can be formalized as
+mT ext/Code = {w1 , w2 , w3 , . . .} represents the sequence of    f (mT rajectory ) = Enc2 (W ∗ mT rajectory ).
+words in the text or code.                                            SAR: The synthetic aperture radar (SAR) modality is a type
+   Table: A table can be viewed as a sequence of rows,             of active remote sensing that reflects the electromagnetic char-
+with each row containing several fields, or columns, i.e.,         acteristics of objects with respect to microwave backscatter.
+mT able ∈ Rrow∗col . The modal encoder for the table modal-        Due to differences in polarization modes, the final product of
+ity inherits the design from TabFormer [50]: first, based          SAR imagery is typically a two-band or single-band image,
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2021                                                                           8
+
+
+
+i.e., mSAR ∈ RH∗W ∗2 . Therefore, we designed a simple three-        The entire process can be formalized as follows:
+layer convolutional network as the modal encoder.
+   Graph: A graph is constructed from a series of nodes                                                       T !            !
+                                                                                                QWqT si WkT
+and edges, where the attributes of the nodes and the ad-              Φ (Q, si ) = F F N    σ       √                si WvT       (4)
+jacency attributes of the nodes reflect the majority of the                                           D
+features of the graph, i.e., mGraph ∈ RK∗d , where K is
+                                                                     Here, Wq ∈ RD∗hidden , Wk ∈ Rd∗hidden , and Wv ∈
+the number of nodes and d is the node feature dimension.            d∗hidden
+                                                                   R         are the linear projection layer weights defined inside
+In AllSpark, the modality encoder of a graph is based on
+                                                                   the cross-attention layer for Q, K and V , respectively. σ
+the STAEformer [53], [54], whose main design idea is to
+                                                                   denotes the softmax operation.
+first use a linear layer to extend its feature dimension and
+then use several embedding layers to separately encode fea-
+tures such as the node’s characteristics, spatial character-       E. Task-Guided Text Prompts and Task Heads
+istics, and temporal characteristics. The entire process can         To extend the visual-language multimodal model to ten
+be formalized as f (mGraph     ) = Embnode W ∗ mTGraph        ⊕    spatio-temporal modalities without intervention from modality
+Embspatial W ∗ mTGraph ⊕ Embtime W ∗ mTGraph , where
+                                                      
+                                                                   expert knowledge, we designed specific text prompts and task
+W ∈ Rhidden∗d is the weight of the linear layer.                   heads for each modality and task. Text prompts are used to
+   3) 3D modal:                                                    guide the multimodal language model in correctly interpreting
+   Point Cloud: A point cloud is typically composed of three-      each modality’s data, while task heads are employed to match
+dimensional coordinates and feature values mP ointCloud ∈          the model’s parsing results with specific downstream tasks.
+RK∗(d+3) , where K represents the number of three-                    We manually designed one to four specific text prompts
+dimensional points and d represents the dimensionality of the      for each modality. During the training process, to enhance
+point cloud features, reflecting information such as the spatial   model performance, we employed a strategy of diversifying
+position, shape, colour, and texture of objects. The encoder for   prompts, randomly selecting one prompt for each forward
+the point cloud modality inherits the design from PointBERT        pass. However, during testing, for the sake of result stability
+[48]: first, point cloud data are grouped and encoded to unify     and reproducibility, the prompt was fixed to be the first prompt
+the number of points simultaneously inputted. This step can        among all prompts. Table XVII provides a list of all the text
+be represented as P ointGroup = Grouper (mP ointCloud ) ∈          prompts.
+RG∗N ∗3 , where G represents the number of groups and N               To ensure the transferability of modalities across different
+represents the number of points in each group. Next, the           tasks, the design principle for task heads is to be as simple
+grouped results are input into a one-dimensional convolutional     and lightweight as possible.
+layer to extract feature vectors for each group:fGroup =              For classification tasks or downstream tasks that can be
+Conv1d (P ointGroup) ∈ RG∗d . Finally, the feature vec-            formalized as classification tasks, we uniformly use a simple
+tors for each group are input into a standard 12-layer             single-layer linear layer as the task head. For instance, we
+transformer encoder to extract their global features. The          implemented standard classification tasks on the RGB, MSI,
+entire process can be formalized as f (mP ointCloud ) =            SAR, and point cloud modalities. Although the task involving
+Enc12 (Conv1d(Grouper(mP ointCloud ))).                            the HSI modality is segmentation, it can be formalized as a
+                                                                   per-pixel classification task. Therefore, a single-layer linear
+                                                                   layer is used as the task head for the mentioned modalities.
+D. Modal2Language Bridge
+                                                                      For regression tasks on the table, trajectory, and graph
+   Although the modal encoders have transformed data from          modalities, we also use a linear layer to perform regression
+various heterogeneous modalities into a unified token se-          predictions. The only difference from classification tasks is
+quence, there are still differences in dimensions between          the addition of an unscaled operation without learnable pa-
+different modal tokens, making it difficult to perceive by a       rameters. Since the Lynx itself is a language model, the code
+multimodal large language model. The modal bridge, based           and text modalities directly use its native text decoder.
+on the Perceiver [21], aims to perform dimensional projection
+from tokens of various modalities to tokens of the language
+                                                                                           IV. E XPERIMENT
+modality. In its implementation, the modal bridge consists of
+stacked cross-attention layers and feedforward neural network      A. Setup
+layers.                                                               Our experiments aim to demonstrate: (1) the distinct advan-
+   In the cross-attention layer, we predefine a learnable query    tages of AllSpark over traditional models, and (2) AllSpark’s
+vector Q ∈ RN ∗D , where D is the internal dimensionality of       ability to understand 10 spatio-temporal modalities simultane-
+the language model and N serves as a hyperparameter that           ously.
+can be flexibly adjusted to accommodate inputs from different         For the former, we believe that since language as reference
+modalities. The keys and values in the cross-attention layer       framework, AllSpark’s advantage over traditional models lies
+are the features outputted by the modal encoders.                  in the richer semantic meaning of its features. In large lan-
+   The feedforward neural network inherits the classic design      guage models [26], [27], [55], [56], a common way to measure
+from the original transformer and consists of two linear layers    this property is through few-shot learning. Therefore, we
+with an inserted activation layer.                                 evaluated AllSpark’s performance on few-shot classification
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2021                                                                             9
+
+
+
+                            TABLE III                                 and wind direction). The task was to predict the concentration
+                  S UMMARY OF HYPERPARAMETERS                         of PM2.5. We split the data into training (40%) and testing
+                                                                      sets.
+  Dimension    Modal          Max Lr      Max Epochs        Warm-up
+                                                            Epochs       RGB: NWPU-RESISC45 [66] is a large-scale open dataset
+                                                                      for visible light remote sensing image scene classification.
+               Language       9.0 × 106   5                 1
+                                                                      The dataset included 45 land use categories, such as airplanes,
+      1D       Code           1.0 × 105   4                 1
+                                                                      baseball diamonds, beaches, and commercial areas. Each cate-
+               Table          2.0 × 105   30                3         gory included 700 remote sensing images, for a total of 31,500
+               RGB            5.0 × 105   50                5         images. The image size is 256*256 pixels, and we selected a
+               MSI            2.0 × 105   50                5         version of the dataset split by the official release using 20%
+                                                                      of the data for training.
+               HSI            1.0 × 104   30                3
+      2D                                                                 MSI: The EuroSAT [67] dataset is a multispectral dataset for
+               SAR            9.0 × 106   30                3         land use and land cover (LULC) classification. The samples
+               Trajectory     1.0 × 105   30                5         are sourced from the Sentinel-2 optical satellite and include all
+               Graph          8.0 × 105   10                2         13 bands. The data are categorized into 10 classes for a total
+      3D       Point Cloud    3.0 × 105   100               10        of 27,000 images. We adopted a random 9:1 split for training
+                                                                      and testing.
+                                                                         HSI: The Pavia University dataset is a high-spatial-
+tasks in the RGB and point cloud modalities without any               resolution hyperspectral dataset acquired by the ROSIS sensor.
+extra training steps. The experimental results can be found           It comprises 103 bands with a size of 610*340 pixels. The
+in Section IV-C.                                                      dataset includes nine land cover categories, such as asphalt,
+   For the latter, we select a task for each modality to conduct      meadows, and gravel. We used a 4:6 split for training and
+the evaluation. Following the principles of simplicity and            testing.
+reproducibility, we choose the widely studied datasets in each           Trajectory: The ETH-UCY [68], [69] dataset is a widely
+modality’s respective field and employ similar experimental           used benchmark for pedestrian trajectory prediction and is
+settings across all modalities. Specifically, we use the AdamW        divided into five subsets: ETH, HOTEL, UNIV, ZARA1, and
+optimizer with a learning rate schedule based on cosine               ZARA2. In our experiments, we utilized the ETH subset.
+annealing. The hyperparameters are adjusted slightly in terms            SAR: The MSTAR [70] dataset is a synthetic aperture radar
+of training epochs and learning rates for different experiments.      dataset designed for military stationary target recognition that
+The specific details on dataset selection can be found in Sec-        comprises ten categories of military targets. We employed the
+tion IV-B. Table III summarizes the hyperparameter settings           standard operating conditions (SOCs) dataset preprocessing
+for the experiments on each modality. The experimental results        method proposed by S. Chen et al. [34], ensuring that the serial
+can be found in Section IV-D.                                         numbers and target configurations are consistent between the
+                                                                      test and training sets while the aspects and depression angles
+                                                                      differ.
+B. Dataset                                                               Graph: METR-LA is a traffic dataset collected from loop
+   Below, we will provide detailed explanations of datasets in        detectors on the Los Angeles highways spanning from March
+order:                                                                1, 2012, to June 30, 2012. The task is traffic flow prediction.
+   Language: The IMDB [57] dataset is a binary sentiment                 Point cloud: ModelNet40 [71] is a synthetic point cloud
+analysis dataset consisting of 50,000 reviews from the Internet       dataset consisting of 40 object categories and a total of 12,311
+Movie Database (IMDb) labelled as positive or negative.               point cloud objects. We follow the official dataset split, with
+Additionally, the dataset includes some unlabelled data. In our       9,843 objects used for training and 2,468 for testing.
+experiments, only the labelled data from the IMDB dataset
+were utilized for supervised sentiment classification tasks.          C. Few-shot learning
+   Code: CodeSearchNet [58] is a large-scale dataset of func-            To demonstrate AllSpark’s unique advantages over tradi-
+tion code and its documentation from GitHub that covers six           tional models, we tested its few-shot performance on the RGB
+programming languages: Go, Java, JavaScript, PHP, Python,             and point cloud modalities. It is worth noting that traditional
+and Ruby. The task performed on the code modality is code             few-shot learning methods typically require additional training
+document generation, and we tested it on the Ruby and                 steps. For instance, common approaches like ProtoNet [61]
+JavaScript.                                                           and MatchingNet [59] involve randomly splitting support and
+   Table: The PRSA [65] dataset is a collection of air quality        query sets on the training set for supervised training, a step
+data from multiple stations in Beijing that contains hourly           known as meta-learning. Thanks to the integration of natural
+measurements of air pollutants. The data spans from March 1,          language, AllSpark requires no extra training step and can
+2013, to February 28, 2017, across 12 monitoring stations. In         directly evaluate few-shot classification accuracy on the test
+our experiments, we used various features, including time, sta-       set, significantly outperforming baseline models.
+tion information, 4 air pollutant variables (SO2, NO2, CO, and           1) RGB: We evaluated AllSpark’s RGB image few-shot
+O3), and 6 meteorological variables (temperature, pressure,           classification performance on the UC-Merced [72] and WHU-
+dew point temperature, amount of precipitation, wind speed,           RS19 [73], [74] datasets, following the dataset splits from [62].
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2021                                                                            10
+
+
+
+                                                                 TABLE IV
+                                       T HE FEW- SHOT CLASSIFICATION RESULTS FOR THE RGB MODALITY
+
+                                                                    UC Merced                       RS19
+                         Model             Training-free
+                                                              5way-1shot 5way-5shot        5way-1shot  5way-5shot
+                  MatchingNet [59]                ✗             48.18       67.39            67.68       85.01
+                  RelationNet [60]                ✗             50.07       65.22            65.01       79.75
+                   ProtoNet [61]                  ✗             53.85       71.23            76.36       85.00
+                 DLA-MatchNet [62]                ✗             53.76       63.01            68.27       79.89
+                    SPNet [63]                    ✗             57.64       73.52            81.06       88.04
+                      AllSpark                    ✔             95.58       97.64            97.16       98.94
+
+                                                                 TABLE V
+                                      T HE FEW- SHOT CLASSIFICATION RESULTS FOR THE POINT MODALITY
+
+                                                                    ShapeNet                     ScanObject
+                      Model             Training-free
+                                                            5way-1shot   5way-5shot        5way-1shot  5way-5shot
+                 FSLGNN [64]                  ✗               64.98          76.14           29.91        32.77
+                RelationNet [60]              ✗               65.88          76.25           45.32        55.43
+                 ProtoNet [61]                ✗               65.96          78.77           44.75        59.81
+                    AllSpark                  ✔               67.20          82.12           35.70        53.33
+
+
+Specifically, the UC-Merced dataset uses six classes—Beach,                                      TABLE VI
+Golf course, Mobile home park, River, Sparse residential, and                      RGB IMAGE CLASSIFICATION WITH ALLSPARK
+Tennis court—as the test set, while the WHU-RS19 dataset
+                                                                          Method                            Publication     Acc(%)
+uses five classes—Commercial, Meadow, Pond, River, and
+                                                                          CNN-CapsNet [78]                  RS2019          89.03
+Viaduct—as the test set. AllSpark does not require meta-                  DFAGCN [79]                       TNNLS2021       89.29
+learning on the training set and is evaluated on 600 episodes             D-CNN with GoogleNet [80]         TGRS2018        90.49
+directly on the test set, with 15 query samples per episode. As           D-CNN with VGGNet [80]            TGRS2018        91.89
+                                                                          SCCov [81]                        TNNLS2019        92.1
+shown in the Table IV, we report the results for both 5-way               SeCo-ResNet-50 [82]               ICCV2021        92.91
+1-shot and 5-way 5-shot settings. The experiments demon-                  MG-CAP [83]                       TIP2020         92.95
+strate that AllSpark significantly outperforms baseline models            LSENet [84]                       TIP2021         93.34
+                                                                          MSANet [85]                       JSTARS2021      93.52
+without requiring any training, highlighting the advantage of             IDCCP [86]                        TGRS2021        93.76
+LaRF.                                                                     MBLANet [87]                      TIP2021         94.66
+   2) Point: We evaluated AllSpark’s point cloud few-shot                 GRMANet-ResNet-50 [88]            TGRS2021        94.72
+                                                                          EMSNet [89]                       TGRS2023        95.37
+classification performance on the ShapeNet [75] and ScanOb-               ViTAE-B + RVSA [90]               TGRS2022        95.69
+jectNN [76] datasets, following the dataset settings from [77].
+                                                                          AllSpark                          ours            94.85
+Similar to the RGB modality, AllSpark does not require meta-
+learning on the training set and is evaluated on 700 episodes
+directly on the test set, with 15 query samples per episode.
+As shown in the Table V, we report the results for both                 2) MSI: We evaluated the performance of AllSpark on the
+5-way 1-shot and 5-way 5-shot settings. The experiments              MSI scene classification task using the EuroSAT dataset. In
+demonstrate that AllSpark surpasses most baseline models             the experiment, all 13 spectral bands of the images were
+even on previously unseen point cloud datasets, showcasing its       simultaneously input into the model. The model’s objective
+outstanding semantic richness and generalization capabilities.       was to correctly classify the images into one of the 10 specified
+                                                                     categories, and the evaluation metric chosen was the top-1
+                                                                     accuracy. AllSpark does not possess expert knowledge in the
+                                                                     multispectral modality, so we categorize the baseline models
+D. Ability to understand 10 spatio-temporal modalities
+                                                                     into two groups, as shown in Table VII: those with expert
+   1) RGB: We evaluated the performance of AllSpark on               knowledge intervention and those without. Expert knowledge
+the RGB image scene classification task using the NWPU-              intervention refers to baseline models pretraining on large
+RESISC45 dataset, with the top-1 accuracy as the evaluation          datasets such as BigEarthNet and then fine-tuning on the Eu-
+metric. AllSpark leverages expert knowledge from Lynx by             roSAT dataset, while no expert knowledge indicates baseline
+loading its pretrained weights. Therefore, in Table VI, we           models trained directly from scratch on the EuroSAT dataset.
+compare AllSpark with the state-of-the-art models. The results       The results show that our model outperforms most models
+indicate that AllSpark outperforms most baseline models,             in the no expert knowledge group, with a margin of only
+with a margin of only 0.84 compared to that of the SOTA              2.60 compared to the state-of-the-art model (ResNet-152).
+(95.69). This highlights AllSpark’s exceptional perception and       Furthermore, AllSpark lags behind the best result in the expert
+interpretation capabilities in the RGB modality.                     knowledge group by only 4.75, demonstrating its excellent
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2021                                                                                      11
+
+
+
+adaptability to the multispectral modality.                                                       TABLE IX
+                                                                                        PM2.5 PREDICTION WITH ALLSPARK
+
+                          TABLE VII
+                                                                                                                          PM2.5
+          MSI LAND COVER CLASSIFICATION WITH ALLSPARK
+                                                                          Expert Arch. Method                     RMSE     MAE          R2
+    Expert Know.    Method                Publication       Acc(%)                     GWO [97]                   62.2      40.8          -
+                    ResNet-18 [82]        ICCV2021              63.21         ✗        TabBERT [50]                32.8      -            -
+                    ResNet-50 [91]        IGARSS2023            91.13                  AllSpark                   29.03    18.04        0.87
+                    InceptionNet [92]     ICIP2020              93.07                  Stacked ResNet-LSTM [98]   40.68    23.75         0.8
+          ✗         EfficientNet [93]     IJSTARS2021           93.94         ✔        CBAM-CNN-Bi-LSTM [99]       18.9    11.2         0.94
+                    AllSpark              ours                  94.03
+                    ResNet-152 [91]       IGARSS2023            96.63
+                    MoCoV2 [82]           ICCV2021              89.51
+                    SeCo [82]             ICCV2021              93.14   X. Cheng et al. [98] employs a stacking LSTM strategy to
+          ✔         SEER [94]             Arxiv2022              97.6   enhance the extraction of temporal features in PM2.5 data.
+                    DINO-MC [95]          Arxiv2023             98.78   Therefore, we categorize baseline methods into two types:
+                                                                        those with an expert architecture and those without an expert
+   3) HSI: We conducted a pixel classification task on the              architecture. Among the models without expert architecture,
+Pavia University dataset for the hyperspectral modality. The            our approach achieves the best performance among the base-
+model treats all spectral bands of a single pixel as one                lines and is slightly inferior to the state-of-the-art method
+sample and predicts the land cover category of that pixel.              for models with expert architecture (CBAM-CNN-Bi-LSTM).
+The reported metrics include overall accuracy (OA), average             This reflects the excellent adaptability of AllSpark to the table
+accuracy (AA), and kappa. Since AllSpark does not possess               modality.
+expert knowledge of the hyperspectral modality, we compared                5) Code: For the code modality, we evaluated the perfor-
+it with the semisupervised baselines summarized by D. Uchaev            mance of AllSpark on the code document generation task using
+and D. Uchaev [96]. The results in Table VIII demonstrate that          the CodeSearchNet dataset. This task involves generating
+AllSpark outperforms many hyperspectral image classification            corresponding documents based on the provided function code.
+methods, such as IFRF and S-DMM, by a factor of 6.42                    We conducted tests for both the Ruby and JavaScript languages
+compared to the best result in terms of OA, highlighting                using the mean reciprocal rank (MRR) [100] as the evaluation
+AllSpark’s superior adaptability to the hyperspectral modality.         metric.
+
+                            TABLE VIII                                                                TABLE X
+              HSI PIXEL CLASSIFICATION WITH ALLSPARK                               CODE DOCUMENT GENERATION WITH ALLSPARK
+
+
+        Method            OA            AA              Kappa                                                             MRR
+        3D-CNN            75.24         80.26           68.34                 Expert Know.   Method               Ruby     Javascript
+        CA-GAN            76.81         76.94           71.02
+        3D VS-CNN         81.63         83.86           76.46                                BIRNN[68]            0.084      0.153
+        RPNet             84.92         83.26           80.52                                1D-CNN[68]           0.245      0.352
+        S-DMM              88.3         93.76            84.9                                selfAtt[68]          0.365      0.451
+                                                                                   ✗         NBoW[68]             0.429      0.461
+        IFRF              88.38         85.99           84.97
+        AllSpark          89.18         86.65           85.32                                RoBERTa[67]          0.625      0.606
+                                                                                             AllSpark             0.627      0.635
+        DCFSL             90.71          90.2           87.73
+        TC-GAN             93.2          91.6             91                                 RoBERTa(Code)[67]    0.661       0.64
+        PRNet-RF           95.6         94.96           94.27                      ✔         CodeBERT[67]         0.693      0.706
+                                                                                             GraphCodeBERT[67]    0.732      0.711
+
+   4) Table: For the table modality, we evaluated AllSpark on
+the regression prediction task using the PRSA [65] dataset.                Like in the previous modalities, since MSI-AGI does not
+The task involves predicting the concentration of PM2.5 in              possess expert knowledge of the code modality, we categorized
+the air using features such as time, site, 4 air pollutants,            the baselines into two groups: those with and without expert
+and 6 meteorological variables (as detailed in Section IV-B).           knowledge. As shown in Table X, AllSpark achieved SOTA
+The performance metrics include the root mean squared error             results in the group without expert knowledge, and the results
+(RMSE), mean absolute error (MAE), and R-squared (R2).                  were comparable to those of models trained with expert
+   Table IX presents the comparative results between AllSpark           knowledge. This finding demonstrates the strong adaptability
+and the baselines. It is worth noting that some works specif-           of AllSpark to the code modality.
+ically focus on the prediction task on the PRSA dataset                    6) Point Cloud: For the point cloud modality, we evaluated
+and design expert models with specific architectures based              the performance of AllSpark on the ModelNet40 dataset for
+on dataset characteristics. For example, the CBAM-CNN-                  the classification task, with the top-1 accuracy as the metric.
+Bi-LSTM proposed by D. Li et al. [99] used a CNN to                     In the context of single-modal studies focused on point clouds,
+extract spatial dependencies between air monitoring stations            we observed that due to the unique three-dimensional structure
+and Bi-LSTM to capture the temporal dependencies of PM2.5               of point cloud data, most works concentrate on designing
+data. Similarly, the stacked ResNet-LSTM model proposed by              specific structures to maintain properties such as permutation
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2021                                                                                   12
+
+
+
+invariance and symmetry in 3D point clouds. However, these                                                TABLE XII
+structures designed for the unique priors of the modality are                              TRAJECTORY PREDICTION WITH ALLSPARK
+
+challenging to transfer across modalities. Additionally, some
+                                                                                               Method                  ADE/FDE
+methods tend to pretrain on large point cloud datasets to
+                                                                                               Social GAN              0.87/1.62
+acquire general modal expert knowledge before generalizing                                     SoPhie                  0.70/1.43
+to specific downstream tasks to improve performance.                                           STAR                    0.36/0.64
+                                                                                               SGCN                    0.63/1.03
+                                                                                               CAGN                    0.41/0.65
+                                 TABLE XI                                                      SIT                     0.39/0.62
+            POINTCLOUD CLASSIFICATION WITH ALLSPARK                                            SocialVAE               0.47/0.76
+                                                                                               PCENet                  0.54/0.87
+                                 Expert         Expert                                         AgentFormer             0.45/0.75
+       Method                                               Acc(%)
+                               Architecture    Knowledge                                       MemoNet                 0.40/0.61
+                                                                                               SocialVAE+FPC           0.41/0.58
+       PointNet [10]               ✔               ✗           89.2                            TUTR                    0.40/0.61
+       Kd-net [101]                ✔               ✗           90.6
+       SPH3D-GCN                   ✔               ✗           91.4                            AllSpark                0.43/0.69
+       [102]
+       PointNet++ [103]            ✔              ✗            91.9
+       SO-Net [104]                ✔              ✗            92.5
+       PointVGG [105]              ✔              ✗            93.6              8) SAR: For the SAR modality, the adaptability of AllSpark
+       PointBERT [48]              ✗              ✔            93.8
+       PointGPT [106]              ✔              ✔            94.9           was tested on the MSTAR dataset, where the model is required
+                                                                              to identify SAR images of ten military targets, and the metric
+       AllSpark                     ✗              ✗           91.2
+                                                                              used is the top-1 accuracy. In the experiment, the preprocess-
+                                                                              ing of the MSTAR dataset followed the SOC settings from
+   The AllSpark module is designed based on a general                         AConvNets [34]. Table XIII presents the comparison results
+sequence-to-sequence architecture. As shown in Table XI, in                   between AllSpark and the state-of-the-art model under these
+the absence of both modality expert architectural designs and                 settings. AllSpark achieves 97.24% top1-accuracy, only 1.89%
+modal expert knowledge, AllSpark still outperforms classical                  lower than the SOTA model. The experiments demonstrate that
+networks with point cloud-specific structures (PointNet, Kd-                  AllSpark is capable of effectively understanding SAR imagery.
+Net). This approach maintains comparability with the state-
+of-the-art PointGPT model, which has both a modal expert
+                                                                                                          TABLE XIII
+structure and modal expert knowledge. This finding suggested                                 SAR CLASSIFICATION WITH ALLSPARK
+that AllSpark has significant potential for applications in the
+point cloud modality.                                                                       Method                       Acc(%)
+   7) Trajectory: For the trajectory modality, we evaluated                                 EMACH [107]                    88
+the performance of AllSpark on the ETH dataset in the                                       SVM [107]                      90
+                                                                                            AdaBoost [107]                 92
+trajectory prediction task. This task involves predicting pos-                              MSRC [108]                    93.6
+sible two-dimensional trajectories based on a set of two-                                   IGT [107]                      95
+dimensional coordinate points within a certain time period. We                              MSS [109]                     96.6
+                                                                                            Cond Gauss [110]               97
+report accuracy using the average displacement error (ADE)                                  M-PMC [111]                   98.8
+and final displacement error (FDE) [52]. Given the future                                   AConvNets [34]                99.13
+trajectory{xt , yt }Tt=Tbos +1 (ground truth) and the predicted                             AllSpark                      97.24
+trajectory {xbt , ybt }Tt=Tbos +1 , the ADE and FDE are used to
+measure their L2 distances, calculated as follows:
+                                                                                 9) Graph: For the graph modality, the performance of
+                                                                              AllSpark was evaluated on the traffic flow prediction task
+                              T
+                    1         X q
+                                                  2                 2
+                                                                              using the METR-LA dataset. The evaluation metrics include
+       ADE =                            (xt − xbt ) + (yt − ybt )       (5)   the RMSE, MAE, and R2. Table XIV compares AllSpark
+                  Tpred
+                          t=Tbos                                              and the state-of-the-art methods on the METR-LA dataset,
+                          q                                                   with the baseline derived from [53]. The results show that
+                                           2               2                  AllSpark, without the intervention of modal expert knowledge,
+             F DE =           (xT − xc
+                                     T ) + (yT − y
+                                                 c T)                   (6)
+                                                                              is only 0.47 away from the best result in terms of the RMSE,
+   In Table XII, AllSpark is compared with the state-of-the-                  demonstrating its excellent adaptability to the graph modality.
+art trajectory prediction models. The results indicate that                      10) Language: We tested AllSpark’s natural language pro-
+AllSpark, which uses a unified structure without trajectory                   cessing capabilities on the IMDB dataset [57] with the task of
+modality expert knowledge, outperforms most expert models.                    binary sentiment classification (positive or negative). AllSpark
+It achieves a prediction accuracy close to that of the SOTA                   loads weights from the Lynx; therefore, it can be considered
+model (STAR), with a difference of only 0.07 in the ADE                       to possess expert knowledge in the natural language modality.
+metric and 0.11 in the FDE metric. This finding suggested that                Compared with the SOTA models on the IMDB dataset, as
+AllSpark demonstrated excellent adaptability to the trajectory                shown in Table XV, AllSpark outperformed most language
+modality.                                                                     models, trailing the SOTA result by only 0.32. This highlights
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2021                                                                      13
+
+
+
+AllSpark’s powerful understanding and analysis capabilities in         to constraints such as the lack of multimodal paired
+natural language.                                                      data. However, collecting large-scale paired data for ten
+                                                                       modalities is nearly impossible, so we attempt to use
+                            TABLE XIV                                  language as the alignment reference for each modality,
+                 TRAFFIC PREDICTION WITH ALLSPARK                      achieving indirect alignment between modalities using
+                                                                       unpaired data. AllSpark represents the initial effort in
+               Method          RMSE     MAE          R2
+                                                                       this approach and has demonstrated strong adaptability
+               HI                6.8     14.2       10.15              across various modalities. Also, the adversarial examples
+               GWNet            3.51     7.28        9.96
+               DCRNN            3.54     7.47       10.32              also affect the robustness of the proposed model [120].
+               AGCRN            3.59     7.45       10.47              In the future, we plan to explore and expand our efforts
+               STGCN             3.6     7.43       10.35              in these directions in the further.
+               GTS              3.59     7.44       10.25
+               MTGNN            3.47     7.21         9.7           2) Initial work. Our current work is still in its initial
+               STNorm           3.57     7.51       10.24              exploratory phase, and we have not carefully refined
+               GMAN             3.44     7.35       10.07              AllSpark’s adaptability and performance on each modal-
+               PDFormer         3.62     7.47       10.91
+               STID             3.55     7.55       10.95              ity. As a result, the model exhibits suboptimal perfor-
+               STAEformer       3.34     7.02        9.7               mance on certain modalities, such as oblique photogra-
+               AllSpark         3.81     7.52       11.24              phy, and video. The experimental results can be found
+                                                                       in Table XIX and Table XVIII. In the future, we plan to
+                                                                       conduct more refined and targeted adjustments for each
+                             TABLE XV                                  modality to enhance overall performance.
+               TEXT UNDERSTANDING WITH ALLSPARK                     3) Expensive cost: Multimodal large language models,
+                                                                       due to prolonged pretraining, typically possess universal
+               Method                      Acc(%)                      reasoning capabilities in certain modalities. We general-
+               RoBERTa [112]                 95.3                      ize their applicability to other modalities by utilizing
+               ULMFiT [113]                  95.4                      modality bridges to project other modalities onto the
+               BERT [114]                   95.49
+               Mixed VAT [115],             95.68                      language modality. As shown in Section IV-E, although
+               [116]                                                   we freeze most of the parameters, fine-tuning even once
+               LongFormer [117]              95.7                      on 2 A6000 GPUs often requires more than a day. Given
+               XLNet [118]                   96.8
+               ERNIE-Doc-Large               97.1                      the increasing training costs for large models, exploring
+               [119]                                                   methods to generalize their universal reasoning abilities
+               AllSpark                     96.78                      is one of our future research directions.
+                                                                    4) Interesting phenomenon. During our exploratory ex-
+                                                                       periments, we discovered several interesting properties
+                                                                       of large models. For instance, spatial information tends
+E. Training and Inference Costs                                        to degrade in large models, leading to collapse when
+   As the scale of model parameters grows, the training and            performing dense prediction tasks such as segmenta-
+inference costs of large language models have been rapidly             tion and detection. Additionally, these models struggle
+increasing. In this section, we provide detailed the training          to optimize when transferred to a small quantity of
+and inference costs of AllSpark for reference. All experiments         downstream data. Large models often require smaller
+are conducted on two NVIDIA A6000 48G GPUs, using                      hyperparameters and are sensitive to them. These obser-
+a numerical precision of torch.float32. The hyperparameter             vations might partially reveal the working mechanisms
+settings are detailed in Section IV-A.                                 of large models, and we plan to conduct additional in-
+   Due to the presence of modality-specific encoders, the acti-        depth investigations into these phenomena in the future.
+vated parameters in AllSpark varies when processing different
+modalities. Table XVI summarizes the total parameters, train-
+                                                                  B. Potential of the LaRF
+able parameters, training time, and inference computational
+cost (measured in MACs) for each modality.                          Inspired by the human cognitive system and linguistic
+                                                                  philosophy, we propose the ”LaRF” as the first principle for
+                          V. D ISCUSSION                          constructing our unified multimodal model. Its foreseeable
+                                                                  potential includes at least the following three points:
+A. Limitations
+                                                                    1) Efficient Generalization of Large Models. Currently,
+  Certainly, our work has several limitations, which will guide         the computational power and data scale required for
+our future research directions:                                         training large models are rapidly expanding, and even
+  1) Lack of interaction between different modalities.                  the cost of fine-tuning large models is becoming pro-
+      AllSpark only facilitates interactions between the lan-           hibitive. Therefore, in the future, training large models
+      guage and other modalities, without involving more                for every domain will be almost impossible. Language,
+      interactions, such as RGB and point cloud, or hy-                 however, holds the potential for achieving efficient gen-
+      perspectral and multispectral. This is primarily due              eralization of large models, expanding them from their
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2021                                                                           14
+
+
+
+                                                               TABLE XVI
+                                                       TRAINING AND INFERENCE COSTS
+
+
+            Modality         Total params.(M)         Trainable params.(M)       Training time      Inference MACs(G)
+              RGB                 8176.02                    689.80               ∼18 hours               1695.98
+               MSI                7455.14                    978.87               ∼30 hours                363.02
+               HSI                7450.58                    974.31               ∼21 hours                374.61
+              Table               7486.67                   1010.40               ∼44 hours                410.00
+              Code                6876.02                    268.66               ∼59 hours               3606.88
+              Point               7594.81                   1118.54               ∼49 hours                557.38
+            Trajectory            7381.00                    904.73               ∼39 hours                538.58
+              SAR                 7452.58                    976.31               ∼87 hours                373.63
+              Graph               7223.91                    747.64               ∼53 hours               1846.28
+            Language              6876.02                    268.66               ∼34 hours               3606.88
+
+
+     native domains to additional domains at minimal cost.                                  VI. C ONCLUSION
+     With our proposed AllSpark, we designed simple text                 Leveraging multimodal data is an inherent requirement for
+     prompts and task heads for each modality, demonstrating          intelligent models to achieve geographic object cognition.
+     significant potential for multimodal expansion. In theory,       Inspired by human cognitive systems and linguistic philos-
+     AllSpark, built on the LaRF principle, can be extended           ophy, we propose that the construction of multimodal models
+     to arbitrary modalities. In the future, we will conduct          follow the fundamental principle of Language as Reference
+     more in-depth research on the impact of text prompts             Framework (LaRF). Guided by this principle, we use language
+     and lightweight parameter modules on the generalization          to balance the cohesion and autonomy of modalities, present-
+     of large models.                                                 ing a unified intelligent model, AllSpark, encompassing ten
+  2) Interpretable Reasoning. Deep learning models have               spatio-temporal modalities. The experimental results demon-
+     often been referred to as ”black boxes,” indicating that         strated that AllSpark exhibited excellent adaptability and
+     the reasoning process of these models is invisible and           application potential across various spatio-temporal modali-
+     challenging to interpret. Research on the interpretability       ties, highlighting the feasibility and potential of constructing
+     of deep learning models often relies on complex mathe-           multimodal models with LaRF. AllSpark remains an initial
+     matical models and numerous assumptions, greatly lim-            exploratory work, and in the future, we aim to delve deeper
+     iting the practical application of deep learning methods         into the mechanisms guided by natural language, the efficient
+     in fields such as clinical medicine, military, and national      generalization of large models, and the transition to an inter-
+     resources where low fault tolerance or high confidential-        active paradigm.
+     ity are crucial. However, language, as a tool for human
+     thought and communication, provides models based on
+                                                                                                 A PPENDIX
+     LaRF with the potential to use natural language directly
+     for outputting reasoning chains and justifications.              A. List of prompts
+  3) Transition from an end-to-end to an interactive                    The text prompts we used are listed in Table XVII.
+     paradigm. The end-to-end paradigm refers to the learn-
+     ing approach where the model takes input and directly            B. Video
+     outputs results. In recent years, the end-to-end paradigm
+     has become increasingly popular due to its simple and               For the video modality, we evaluated AllSpark’s perfor-
+     clear architecture and excellent performance. However,           mance on action recognition tasks using the UCF101 [121]
+     this approach also has clear disadvantages, such as un-          dataset. The UCF101 dataset is a human action recognition
+     controllable internal operations, the need to optimize the       dataset comprising 101 action classes with a total of 13,320
+     whole for certain problems, and difficulty in pinpointing        video clips. The videos have a combined duration of 27 hours
+     the cause of issues. A LaRF-based architecture has the           and a resolution of 320*240 pixels and were sourced from
+     potential to achieve an interactive paradigm in which            YouTube.
+     users input raw data and corresponding text prompts and             The model is tasked with understanding videos and accu-
+     the model automatically performs relevant operations             rately classifying them into one of the 101 classes, with the
+     based on the prompts. Users can even iteratively adjust          evaluation metric being the top-1 accuracy. In Table XVIII,
+     the text prompts based on the results. Therefore, in terms       we compare AllSpark with the current state-of-the-art models.
+     of both performance and controllability, the interactive            Currently, AllSpark’s adaptation to the video modality is not
+     paradigm has advantages that are incomparable to those           optimal, as it shows a significant difference from the baseline
+     of the end-to-end paradigm.                                      model results. We attribute this to two main reasons: 1. The
+                                                                      high redundancy in video information increases the training
+                                                                      cost for AllSpark. We trained it for only 3 epochs on the
+                                                                      dataset. 2. AllSpark’s model architecture lacks flexibility for
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2021                                                                       15
+
+
+
+                                                               TABLE XVII
+                                                            L IST OF PROMPTS
+
+            Dimension           Modal                                           Prompts
+                               Language         1.Please determine if this movie review is positive or negative?
+                                 Code           -
+                 1D                             1.Please utilize the provided air quality indicators to accurately
+                                                predict the concentrations of PM2.5 in the atmosphere
+                                 Table
+                                                2.Given the air quality indicators, please provide a prediction
+                                                for the PM2.5 levels at this particular moment
+                                                1.This remote sensing image belongs to which of the following
+                                                categories: [Category list of the NWPU dataset]
+                                                2.Describe this remote sensing image briefly3.Find a word that
+                                 RGB
+                                                is most relevant to this remote sensing image
+                                                3.Find a word that is most relevant to this remote sensing image
+                                                4.Describe the key elements in this remote sensing image
+                                                1.Based on the multi-spectral imagery feature description, please
+                                                classify this object
+                                  MSI
+                                                2.Given the following multi-spectral imagery characteristics, please
+                                                output the most fitting scene label
+                                                1.Given the spectral information, can you help determine which
+                                                class this pixel belongs to?
+                                                2.Here is the spectral data for a pixel. Considering the typical
+                                                characteristics of land cover classes, could you provide a detailed
+                                  HSI
+                                                analysis and suggest the most likely class for this pixel?
+                 2D                             3.The spectral information for a pixel is given, but the data is
+                                                noisy. Given the potential variability, which land cover classes
+                                                should be considered as possible candidates for this pixel?
+                                                1.Based on their past positions and movements in a crowded
+                                                environment, predict the future trajectory of a selected pedestrian
+                                                2.Using the pedestrian trajectory data, along with additional
+                              Trajectory        information about the surrounding environment, predict the
+                                                future path of the pedestrian
+                                                3.Given the current and past positions of a pedestrian and their
+                                                neighboring pedestrians, predict the main pedestrian’s trajectory
+                                                1.Based on the SAR imagery feature description, please classify
+                                                this object
+                                  SAR
+                                                2.Given the following SAR imagery characteristics, please output
+                                                the most fitting scene label
+                                                1.Given the current traffic data including vehicle flow rate, average
+                                                speed, and time of day from the METRLA dataset, predict the
+                                                traffic flow
+                                 Graph
+                                                2.Analyze the historical data on vehicle speeds and flow rates from
+                                                the METRLA dataset for the past week. Identify any patterns or
+                                                trends and predict the traffic conditions
+                                                1.Classify the provided point cloud sample into the correct category
+                                                2.Look at the point cloud data characteristics and classify the object
+                 3D          Point Cloud        3.Please analyze the given point cloud dataset and determine which
+                                                category it belongs to. Focus on the shape and structure evident in
+                                                the point cloud
+
+
+three-dimensional data, making it less effective at capturing        dataset designed for 3D reconstruction tasks. The dataset
+temporal information.                                                provides imagery from five different viewpoints, along with
+                                                                     camera parameters and other relevant information. It consists
+C. Oblique Photography                                               of six areas, and in our experiments, area 1 is used as the
+                                                                     training set, and area 2 is used as the test set.
+  For the oblique photography modality, we tested AllSpark’s
+performance on the 3D reconstruction task using the WHU-                The model takes five-view images as input, and the goal
+OMVS [122] dataset. WHU-OMVS is an oblique photography               is to output depth maps for reconstructing 3D models. The
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2021                                                                                                  16
+
+
+
+                              TABLE XVIII                                        [4] L. Chen, C. Huang, X. Zheng, J. Lin, and X. Huang, “TableVLM:
+                 VIDEO CLASSIFICATION WITH ALLSPARK                                  Multi-modal pre-training for table structure recognition,” in
+                                                                                     Proceedings of the 61st Annual Meeting of the Association for
+                        Method                Acc(%)                                 Computational Linguistics (Volume 1: Long Papers), A. Rogers,
+                                                                                     J. Boyd-Graber, and N. Okazaki, Eds. Toronto, Canada: Association
+                        OPN                    59.6                                  for Computational Linguistics, Jul. 2023, pp. 2437–2449. [Online].
+                        VCOP                   72.4                                  Available: https://aclanthology.org/2023.acl-long.137
+                        SpeedNet               81.1                              [5] J. Han, K. Gong, Y. Zhang, J. Wang, K. Zhang, D. Lin, Y. Qiao,
+                        VTHCL                  82.1                                  P. Gao, and X. Yue, “Onellm: One framework to align all modalities
+                        CVRL                   94.4                                  with language,” arXiv preprint arXiv:2312.03700, 2023.
+                        VideoMAE v1            96.1                              [6] Y. Zhang, K. Gong, K. Zhang, H. Li, Y. Qiao, W. Ouyang, and X. Yue,
+                        VideoMAE v2            99.6                                  “Meta-transformer: A unified framework for multimodal learning,”
+                                                                                     arXiv preprint arXiv:2307.10802, 2023.
+                        AllSpark               27.5
+                                                                                 [7] S. He, Q. Luo, R. Du, L. Zhao, G. He, H. Fu, and H. Li, “Stgc-gnns: A
+                                                                                     gnn-based traffic prediction framework with a spatial–temporal granger
+                                                                                     causality graph,” Physica A: Statistical Mechanics and its Applications,
+                                                                                     vol. 623, p. 128913, 2023.
+evaluation metric used was the percentage of accurate grids in                   [8] Q. Luo, S. He, X. Han, Y. Wang, and H. Li, “Lsttn: A long-short
+total (PAG) [122], calculated by the following formula:                              term transformer-based spatiotemporal neural network for traffic flow
+                                                                                     forecasting,” Knowledge-Based Systems, vol. 293, p. 111637, 2024.
+                                    m                                          [9] H. Li, J. Cao, J. Zhu, Q. Luo, S. He, and X. Wang, “Augmentation-free
+                                         a
+                       P AGa =                ∗ 100                      (7)         graph contrastive learning of invariant-discriminative representations,”
+                                       m                                             IEEE Transactions on Neural Networks and Learning Systems, vol. 35,
+                                                                                     no. 8, pp. 11 157 – 11 167, 2024.
+   The suffixes in the PAG represent different accuracy stan-                   [10] C. R. Qi, H. Su, K. Mo, and L. J. Guibas, “Pointnet: Deep learning
+dards, where P AG6 signifies an error within 0.6 metres and                          on point sets for 3d classification and segmentation,” in Proceedings
+                                                                                     of the IEEE conference on computer vision and pattern recognition,
+P AG10 indicates an error within 1 metre. Table XIX compares                         2017, pp. 652–660.
+AllSpark with popular multiview 3D reconstruction models on                     [11] A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N.
+the WHU-OMVS dataset.                                                                Gomez, Ł. Kaiser, and I. Polosukhin, “Attention is all you need,”
+                                                                                     Advances in neural information processing systems, vol. 30, 2017.
+   AllSpark falls short in terms of accuracy compared to                        [12] T. N. Kipf and M. Welling, “Semi-supervised classification with graph
+modality-specific expert models. We speculate two possible                           convolutional networks,” arXiv preprint arXiv:1609.02907, 2016.
+reasons: 1. Dense spatial information gradually diminishes in                   [13] H. Li, J. Cao, J. Zhu, Y. Liu, Q. Zhu, and G. Wu, “Curvature graph
+                                                                                     neural network,” Information Sciences, vol. 592, pp. 50–66, 2022.
+the deep structure of large models, a point verified in our                     [14] S. C. Kulkarni and P. P. Rege, “Pixel level fusion techniques for sar
+exploratory experiments involving segmentation, detection,                           and optical images: A review,” Information Fusion, vol. 59, pp. 13–29,
+etc.; 2. The model architecture lacks flexibility and cannot                         2020.
+                                                                                [15] A. Radford, J. W. Kim, C. Hallacy, A. Ramesh, G. Goh, S. Agarwal,
+connect gradual features like expert 3D reconstruction models                        G. Sastry, A. Askell, P. Mishkin, J. Clark et al., “Learning transferable
+such as Ada-MVS. Additionally, these methods lack the ability                        visual models from natural language supervision,” in International
+to design specific model structures for processing, severely re-                     conference on machine learning. PMLR, 2021, pp. 8748–8763.
+                                                                                [16] J. Lu, D. Batra, D. Parikh, and S. Lee, “Vilbert: Pretraining task-
+stricting their performance. Adapting multimodal large models                        agnostic visiolinguistic representations for vision-and-language tasks,”
+to dense prediction tasks and optimizing the architecture are                        Advances in neural information processing systems, vol. 32, 2019.
+future research directions.                                                     [17] W. Kim, B. Son, and I. Kim, “Vilt: Vision-and-language transformer
+                                                                                     without convolution or region supervision,” in International Conference
+                                                                                     on Machine Learning. PMLR, 2021, pp. 5583–5594.
+                           TABLE XIX                                            [18] J.-B. Alayrac, J. Donahue, P. Luc, A. Miech, I. Barr, Y. Hasson,
+                 3D RECONSTRUCTION WITH ALLSPARK                                     K. Lenc, A. Mensch, K. Millican, M. Reynolds et al., “Flamingo:
+                                                                                     a visual language model for few-shot learning,” Advances in Neural
+                Method               P AG6        P AG10                             Information Processing Systems, vol. 35, pp. 23 716–23 736, 2022.
+                                                                                [19] J. Li, D. Li, C. Xiong, and S. Hoi, “Blip: Bootstrapping language-image
+                MVSNet                81.15           91.44                          pre-training for unified vision-language understanding and generation,”
+                CasMVSNet             95.45           98.02                          in International Conference on Machine Learning. PMLR, 2022, pp.
+                Ada-MVS               96.14           98.1                           12 888–12 900.
+                UCSNet                96.25           98.45                     [20] C. Tao, J. Qi, G. Zhang, Q. Zhu, W. Lu, and H. Li, “Tov: The original
+                AllSpark               6.4             10.4                          vision model for optical remote sensing image understanding via self-
+                                                                                     supervised learning,” IEEE Journal of Selected Topics in Applied Earth
+                                                                                     Observations and Remote Sensing, vol. 16, pp. 4916–4930, 2023.
+                                                                                [21] A. Jaegle, F. Gimeno, A. Brock, O. Vinyals, A. Zisserman, and
+                                                                                     J. Carreira, “Perceiver: General perception with iterative attention,”
+                                                                                     in International conference on machine learning. PMLR, 2021, pp.
+                             R EFERENCES                                             4651–4664.
+                                                                                [22] R. Shao, Z. Zhang, C. Tao, Y. Zhang, C. Peng, and H. Li, “Homo-
+  [1] W. Zhang, M. Cai, T. Zhang, Y. Zhuang, and X. Mao, “Earthgpt: A                geneous tokenizer matters: Homogeneous visual tokenizer for remote
+      universal multi-modal large language model for multi-sensor image              sensing image understanding,” ISPRS Journal of Photogrammetry and
+      comprehension in remote sensing domain,” IEEE Transactions on                  Remote Sensing, vol. 18, pp. 294–310, 2024.
+      Geoscience and Remote Sensing, 2024.                                      [23] Z. Feng, D. Guo, D. Tang, N. Duan, X. Feng, M. Gong, L. Shou,
+  [2] X. Guo, J. Lao, B. Dang, Y. Zhang, L. Yu, L. Ru, L. Zhong, Z. Huang,           B. Qin, T. Liu, D. Jiang et al., “Codebert: A pre-trained model for
+      K. Wu, D. Hu et al., “Skysense: A multi-modal remote sensing                   programming and natural languages,” arXiv preprint arXiv:2002.08155,
+      foundation model towards universal interpretation for earth observation        2020.
+      imagery,” in Proceedings of the IEEE/CVF Conference on Computer           [24] J. D. M.-W. C. Kenton and L. K. Toutanova, “Bert: Pre-training of deep
+      Vision and Pattern Recognition, 2024, pp. 27 672–27 683.                       bidirectional transformers for language understanding,” in Proceedings
+  [3] R. Xu, X. Wang, T. Wang, Y. Chen, J. Pang, and D. Lin, “Pointllm:              of naacL-HLT, vol. 1, 2019, p. 2.
+      Empowering large language models to understand point clouds,” arXiv       [25] A. Radford, K. Narasimhan, T. Salimans, I. Sutskever et al., “Improving
+      preprint arXiv:2308.16911, 2023.                                               language understanding by generative pre-training,” 2018.
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2021                                                                                                     17
+
+
+
+ [26] A. Radford, J. Wu, R. Child, D. Luan, D. Amodei, I. Sutskever et al.,         [47] J. Peng, D. Ye, B. Tang, Y. Lei, Y. Liu, and H. Li, “Lifelong learning
+      “Language models are unsupervised multitask learners,” OpenAI blog,                with cycle memory networks,” IEEE Transactions on Neural Networks
+      vol. 1, no. 8, p. 9, 2019.                                                         and Learning Systems, pp. 1–14, 2023.
+ [27] T. Brown, B. Mann, N. Ryder, M. Subbiah, J. D. Kaplan, P. Dhariwal,           [48] X. Yu, L. Tang, Y. Rao, T. Huang, J. Zhou, and J. Lu, “Point-bert:
+      A. Neelakantan, P. Shyam, G. Sastry, A. Askell et al., “Language mod-              Pre-training 3d point cloud transformers with masked point modeling,”
+      els are few-shot learners,” Advances in neural information processing              in Proceedings of the IEEE/CVF Conference on Computer Vision and
+      systems, vol. 33, pp. 1877–1901, 2020.                                             Pattern Recognition, 2022, pp. 19 313–19 322.
+ [28] J. Achiam, S. Adler, S. Agarwal, L. Ahmad, I. Akkaya, F. L. Aleman,           [49] Y. Zeng, H. Zhang, J. Zheng, J. Xia, G. Wei, Y. Wei, Y. Zhang, and
+      D. Almeida, J. Altenschmidt, S. Altman, S. Anadkat et al., “Gpt-4                  T. Kong, “What matters in training a gpt4-style language model with
+      technical report,” arXiv preprint arXiv:2303.08774, 2023.                          multimodal inputs?” arXiv preprint arXiv:2307.02469, 2023.
+ [29] S. Ö. Arik and T. Pfister, “Tabnet: Attentive interpretable tabular learn-   [50] I. Padhi, Y. Schiff, I. Melnyk, M. Rigotti, Y. Mroueh, P. Dognin,
+      ing,” in Proceedings of the AAAI conference on artificial intelligence,            J. Ross, R. Nair, and E. Altman, “Tabular transformers for modeling
+      vol. 35, no. 8, 2021, pp. 6679–6687.                                               multivariate time series,” in ICASSP 2021-2021 IEEE International
+ [30] K. He, X. Zhang, S. Ren, and J. Sun, “Deep residual learning for image             Conference on Acoustics, Speech and Signal Processing (ICASSP).
+      recognition,” in Proceedings of the IEEE conference on computer vision             IEEE, 2021, pp. 3565–3569.
+      and pattern recognition, 2016, pp. 770–778.                                   [51] Y. Fang, W. Wang, B. Xie, Q. Sun, L. Wu, X. Wang, T. Huang,
+ [31] A. Dosovitskiy, L. Beyer, A. Kolesnikov, D. Weissenborn, X. Zhai,                  X. Wang, and Y. Cao, “Eva: Exploring the limits of masked visual
+      T. Unterthiner, M. Dehghani, M. Minderer, G. Heigold, S. Gelly et al.,             representation learning at scale,” in Proceedings of the IEEE/CVF
+      “An image is worth 16x16 words: Transformers for image recognition                 Conference on Computer Vision and Pattern Recognition, 2023, pp.
+      at scale,” arXiv preprint arXiv:2010.11929, 2020.                                  19 358–19 369.
+ [32] B. Huang, B. Zhao, and Y. Song, “Urban land-use mapping using                 [52] L. Shi, L. Wang, S. Zhou, and G. Hua, “Trajectory unified transformer
+      a deep convolutional neural network with high spatial resolution                   for pedestrian trajectory prediction,” in Proceedings of the IEEE/CVF
+      multispectral remote sensing imagery,” Remote Sensing of Environment,              International Conference on Computer Vision, 2023, pp. 9675–9684.
+      vol. 214, pp. 73–86, 2018.                                                    [53] H. Liu, Z. Dong, R. Jiang, J. Deng, J. Deng, Q. Chen, and X. Song,
+ [33] X. Yang, Y. Ye, X. Li, R. Y. Lau, X. Zhang, and X. Huang, “Hyperspec-              “Spatio-temporal adaptive embedding makes vanilla transformer sota
+      tral image classification with deep learning models,” IEEE Transactions            for traffic forecasting,” in Proceedings of the 32nd ACM International
+      on Geoscience and Remote Sensing, vol. 56, no. 9, pp. 5408–5423,                   Conference on Information and Knowledge Management, 2023, pp.
+      2018.                                                                              4125–4129.
+ [34] S. Chen, H. Wang, F. Xu, and Y.-Q. Jin, “Target classification using          [54] J. Zhu, X. Han, H. Deng, C. Tao, L. Zhao, P. Wang, L. Tao, and H. Li,
+      the deep convolutional networks for sar images,” IEEE transactions on              “Kst-gcn: A knowledge-driven spatial-temporal graph convolutional
+      geoscience and remote sensing, vol. 54, no. 8, pp. 4806–4817, 2016.                network for traffic forecasting,” IEEE Transactions on Intelligent
+ [35] A. Gupta, J. Johnson, L. Fei-Fei, S. Savarese, and A. Alahi, “Social gan:          Transportation Systems, vol. 23, no. 9, pp. 15 055–15 065, 2022.
+      Socially acceptable trajectories with generative adversarial networks,”       [55] J. Devlin, “Bert: Pre-training of deep bidirectional transformers for
+      in Proceedings of the IEEE conference on computer vision and pattern               language understanding,” arXiv preprint arXiv:1810.04805, 2018.
+      recognition, 2018, pp. 2255–2264.                                             [56] H. Touvron, L. Martin, K. Stone, P. Albert, A. Almahairi, Y. Babaei,
+ [36] P. Veličković, G. Cucurull, A. Casanova, A. Romero, P. Lio,                      N. Bashlykov, S. Batra, P. Bhargava, S. Bhosale et al., “Llama
+      and Y. Bengio, “Graph attention networks,” arXiv preprint                          2: Open foundation and fine-tuned chat models,” arXiv preprint
+      arXiv:1710.10903, 2017.                                                            arXiv:2307.09288, 2023.
+ [37] W. Wu, Z. Qi, and L. Fuxin, “Pointconv: Deep convolutional networks           [57] A. Maas, R. E. Daly, P. T. Pham, D. Huang, A. Y. Ng, and C. Potts,
+      on 3d point clouds,” in Proceedings of the IEEE/CVF Conference on                  “Learning word vectors for sentiment analysis,” in Proceedings of the
+      computer vision and pattern recognition, 2019, pp. 9621–9630.                      49th annual meeting of the association for computational linguistics:
+ [38] A. Sadeghian, V. Kosaraju, A. Sadeghian, N. Hirose, H. Rezatofighi,                Human language technologies, 2011, pp. 142–150.
+      and S. Savarese, “Sophie: An attentive gan for predicting paths               [58] H. Husain, H.-H. Wu, T. Gazit, M. Allamanis, and M. Brockschmidt,
+      compliant to social and physical constraints,” in Proceedings of the               “Codesearchnet challenge: Evaluating the state of semantic code
+      IEEE/CVF conference on computer vision and pattern recognition,                    search,” arXiv preprint arXiv:1909.09436, 2019.
+      2019, pp. 1349–1358.                                                          [59] O. Vinyals, C. Blundell, T. Lillicrap, D. Wierstra et al., “Matching
+ [39] L. H. Hughes, D. Marcos, S. Lobry, D. Tuia, and M. Schmitt, “A deep                networks for one shot learning,” Advances in neural information
+      learning framework for matching of sar and optical imagery,” ISPRS                 processing systems, vol. 29, 2016.
+      Journal of Photogrammetry and Remote Sensing, vol. 169, pp. 166–              [60] F. Sung, Y. Yang, L. Zhang, T. Xiang, P. H. Torr, and T. M. Hospedales,
+      179, 2020.                                                                         “Learning to compare: Relation network for few-shot learning,” in
+ [40] X. Li, Z. Du, Y. Huang, and Z. Tan, “A deep translation (gan) based                Proceedings of the IEEE conference on computer vision and pattern
+      change detection network for optical and sar remote sensing images,”               recognition, 2018, pp. 1199–1208.
+      ISPRS Journal of Photogrammetry and Remote Sensing, vol. 179, pp.             [61] J. Snell, K. Swersky, and R. Zemel, “Prototypical networks for few-shot
+      14–34, 2021.                                                                       learning,” Advances in neural information processing systems, vol. 30,
+ [41] J. Yang, Y.-Q. Zhao, and J. C.-W. Chan, “Hyperspectral and multispec-              2017.
+      tral image fusion via deep two-branches convolutional neural network,”        [62] L. Li, J. Han, X. Yao, G. Cheng, and L. Guo, “Dla-matchnet for few-
+      Remote Sensing, vol. 10, no. 5, p. 800, 2018.                                      shot remote sensing image scene classification,” IEEE Transactions on
+ [42] R. Hang, Z. Li, P. Ghamisi, D. Hong, G. Xia, and Q. Liu, “Clas-                    Geoscience and Remote Sensing, vol. 59, no. 9, pp. 7844–7853, 2020.
+      sification of hyperspectral and lidar data using coupled cnns,” IEEE          [63] G. Cheng, L. Cai, C. Lang, X. Yao, J. Chen, L. Guo, and J. Han,
+      Transactions on Geoscience and Remote Sensing, vol. 58, no. 7, pp.                 “Spnet: Siamese-prototype network for few-shot remote sensing image
+      4939–4950, 2020.                                                                   scene classification,” IEEE Transactions on Geoscience and Remote
+ [43] M. Zhang, W. Li, X. Zhao, H. Liu, R. Tao, and Q. Du, “Morphological                Sensing, vol. 60, pp. 1–11, 2021.
+      transformation and spatial-logical aggregation for tree species classifi-     [64] V. Garcia and J. Bruna, “Few-shot learning with graph neural net-
+      cation using hyperspectral imagery,” IEEE Transactions on Geoscience               works,” arXiv preprint arXiv:1711.04043, 2017.
+      and Remote Sensing, vol. 61, pp. 1–12, 2023.                                  [65] S. Zhang, B. Guo, A. Dong, J. He, Z. Xu, and S. X. Chen, “Cautionary
+ [44] Y. Gao, W. Li, M. Zhang, J. Wang, W. Sun, R. Tao, and Q. Du,                       tales on air-quality improvement in beijing,” Proceedings of the Royal
+      “Hyperspectral and multispectral classification for coastal wetland                Society A: Mathematical, Physical and Engineering Sciences, vol. 473,
+      using depthwise feature interaction network,” IEEE Transactions on                 no. 2205, p. 20170457, 2017.
+      Geoscience and Remote Sensing, vol. 60, pp. 1–15, 2021.                       [66] G. Cheng, J. Han, and X. Lu, “Remote sensing image scene classifi-
+ [45] D. Hong, J. Hu, J. Yao, J. Chanussot, and X. X. Zhu, “Multimodal                   cation: Benchmark and state of the art,” Proceedings of the IEEE, vol.
+      remote sensing benchmark datasets for land cover classification with               105, no. 10, pp. 1865–1883, 2017.
+      a shared and specific feature learning model,” ISPRS Journal of               [67] P. Helber, B. Bischke, A. Dengel, and D. Borth, “Eurosat: A novel
+      Photogrammetry and Remote Sensing, vol. 178, pp. 68–80, 2021.                      dataset and deep learning benchmark for land use and land cover
+ [46] Z. Zhang, Z. Ren, C. Tao, Y. Zhang, C. Peng, and H. Li, “Grass:                    classification,” IEEE Journal of Selected Topics in Applied Earth
+      Contrastive learning with gradient-guided sampling strategy for remote             Observations and Remote Sensing, vol. 12, no. 7, pp. 2217–2226, 2019.
+      sensing image semantic segmentation,” IEEE Transactions on Geo-               [68] S. Pellegrini, A. Ess, K. Schindler, and L. Van Gool, “You’ll never
+      science and Remote Sensing, vol. 61, pp. 1–14, 2023.                               walk alone: Modeling social behavior for multi-target tracking,” in 2009
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2021                                                                                                   18
+
+
+
+      IEEE 12th international conference on computer vision. IEEE, 2009,              IEEE Transactions on Geoscience and Remote Sensing, vol. 61, pp.
+      pp. 261–268.                                                                    1–14, 2023.
+ [69] A. Lerner, Y. Chrysanthou, and D. Lischinski, “Crowds by example,”         [90] D. Wang, Q. Zhang, Y. Xu, J. Zhang, B. Du, D. Tao, and L. Zhang,
+      in Computer graphics forum, vol. 26, no. 3. Wiley Online Library,               “Advancing plain vision transformer toward remote sensing founda-
+      2007, pp. 655–664.                                                              tion model,” IEEE Transactions on Geoscience and Remote Sensing,
+ [70] E. R. Keydel, S. W. Lee, and J. T. Moore, “Mstar extended operat-               vol. 61, pp. 1–15, 2022.
+      ing conditions: A tutorial,” Algorithms for Synthetic Aperture Radar       [91] T. Nampally, J. Wu, and S. Dev, “Performance comparison of mul-
+      Imagery III, vol. 2757, pp. 228–242, 1996.                                      tispectral channels for land use classification,” in IGARSS 2023-
+ [71] Z. Wu, S. Song, A. Khosla, F. Yu, L. Zhang, X. Tang, and J. Xiao,               2023 IEEE International Geoscience and Remote Sensing Symposium.
+      “3d shapenets: A deep representation for volumetric shapes,” in Pro-            IEEE, 2023, pp. 6178–6181.
+      ceedings of the IEEE conference on computer vision and pattern             [92] K. Zhang and H. Yang, “Semi-supervised multi-spectral land cover
+      recognition, 2015, pp. 1912–1920.                                               classification with multi-attention and adaptive kernel,” in 2020 IEEE
+ [72] Y. Yang and S. Newsam, “Bag-of-visual-words and spatial extensions              International Conference on Image Processing (ICIP). IEEE, 2020,
+      for land-use classification,” in Proceedings of the 18th SIGSPATIAL in-         pp. 1881–1885.
+      ternational conference on advances in geographic information systems,      [93] P. Gómez and G. Meoni, “Msmatch: semisupervised multispectral
+      2010, pp. 270–279.                                                              scene classification with few labels,” IEEE Journal of Selected Topics in
+ [73] D. Dai and W. Yang, “Satellite image classification via two-layer               Applied Earth Observations and Remote Sensing, vol. 14, pp. 11 643–
+      sparse coding with biased image representation,” IEEE Transactions              11 654, 2021.
+      on Geoscience and Remote Sensing, vol. 8, no. 1, pp. 173–176, 2011.        [94] P. Goyal, Q. Duval, I. Seessel, M. Caron, I. Misra, L. Sagun, A. Joulin,
+ [74] G.-S. Xia, W. Yang, J. Delon, Y. Gousseau, H. Sun, and H. MaÎtre,              and P. Bojanowski, “Vision models are more robust and fair when
+      “Structural high-resolution satellite image indexing,” Vienna, Austria,         pretrained on uncurated images without supervision,” arXiv preprint
+      2010.                                                                           arXiv:2202.08360, 2022.
+ [75] A. X. Chang, T. Funkhouser, L. Guibas, P. Hanrahan, Q. Huang,              [95] X. Wanyan, S. Seneviratne, S. Shen, and M. Kirley, “Dino-mc: Self-
+      Z. Li, S. Savarese, M. Savva, S. Song, H. Su et al., “Shapenet:                 supervised contrastive learning for remote sensing imagery with multi-
+      An information-rich 3d model repository,” arXiv preprint                        sized local crops,” arXiv preprint arXiv:2303.06670, 2023.
+      arXiv:1512.03012, 2015.                                                    [96] D. Uchaev and D. Uchaev, “Small sample hyperspectral image classi-
+ [76] M. A. Uy, Q.-H. Pham, B.-S. Hua, D. T. Nguyen, and S.-K. Yeung,                 fication based on the random patches network and recursive filtering,”
+      “Revisiting point cloud classification: A new benchmark dataset and             Sensors, vol. 23, no. 5, p. 2499, 2023.
+      classification model on real-world data,” in International Conference      [97] H. Xie, L. Zhang, and C. P. Lim, “Evolving cnn-lstm models for time
+      on Computer Vision (ICCV), 2019.                                                series prediction using enhanced grey wolf optimizer,” IEEE access,
+ [77] C. Ye, H. Zhu, B. Zhang, and T. Chen, “A closer look at few-shot 3d             vol. 8, pp. 161 519–161 541, 2020.
+      point cloud classification,” International Journal of Computer Vision,     [98] X. Cheng, W. Zhang, A. Wenzel, and J. Chen, “Stacked resnet-lstm and
+      vol. 131, no. 3, pp. 772–795, 2023.                                             coral model for multi-site air quality prediction,” Neural Computing
+                                                                                      and Applications, vol. 34, no. 16, pp. 13 849–13 866, 2022.
+ [78] W. Zhang, P. Tang, and L. Zhao, “Remote sensing image scene
+                                                                                 [99] D. Li, J. Liu, and Y. Zhao, “Prediction of multi-site pm2. 5 concen-
+      classification using cnn-capsnet,” Remote Sensing, vol. 11, no. 5, p.
+                                                                                      trations in beijing using cnn-bi lstm with cbam,” Atmosphere, vol. 13,
+      494, 2019.
+                                                                                      no. 10, p. 1719, 2022.
+ [79] K. Xu, H. Huang, P. Deng, and Y. Li, “Deep feature aggregation frame-
+                                                                                [100] D. Guo, S. Ren, S. Lu, Z. Feng, D. Tang, S. Liu, L. Zhou, N. Duan,
+      work driven by graph convolutional network for scene classification in
+                                                                                      A. Svyatkovskiy, S. Fu et al., “Graphcodebert: Pre-training code
+      remote sensing,” IEEE Transactions on Neural Networks and Learning
+                                                                                      representations with data flow,” arXiv preprint arXiv:2009.08366, 2020.
+      Systems, vol. 33, no. 10, pp. 5751–5765, 2021.
+                                                                                [101] R. Klokov and V. Lempitsky, “Escape from cells: Deep kd-networks
+ [80] G. Cheng, C. Yang, X. Yao, L. Guo, and J. Han, “When deep learning              for the recognition of 3d point cloud models,” in Proceedings of the
+      meets metric learning: Remote sensing image scene classification via            IEEE international conference on computer vision, 2017, pp. 863–872.
+      learning discriminative cnns,” IEEE transactions on geoscience and        [102] H. Lei, N. Akhtar, and A. Mian, “Spherical kernel for efficient graph
+      remote sensing, vol. 56, no. 5, pp. 2811–2821, 2018.                            convolution on 3d point clouds,” IEEE transactions on pattern analysis
+ [81] N. He, L. Fang, S. Li, J. Plaza, and A. Plaza, “Skip-connected                  and machine intelligence, vol. 43, no. 10, pp. 3664–3680, 2020.
+      covariance network for remote sensing scene classification,” IEEE         [103] C. R. Qi, L. Yi, H. Su, and L. J. Guibas, “Pointnet++: Deep hierarchical
+      transactions on neural networks and learning systems, vol. 31, no. 5,           feature learning on point sets in a metric space,” Advances in neural
+      pp. 1461–1474, 2019.                                                            information processing systems, vol. 30, 2017.
+ [82] O. Manas, A. Lacoste, X. Giró-i Nieto, D. Vazquez, and P. Rodriguez,     [104] J. Li, B. M. Chen, and G. H. Lee, “So-net: Self-organizing network
+      “Seasonal contrast: Unsupervised pre-training from uncurated remote             for point cloud analysis,” in Proceedings of the IEEE conference on
+      sensing data,” in Proceedings of the IEEE/CVF International Confer-             computer vision and pattern recognition, 2018, pp. 9397–9406.
+      ence on Computer Vision, 2021, pp. 9414–9423.                             [105] R. Li, Y. Zhang, D. Niu, G. Yang, N. Zafar, C. Zhang, and X. Zhao,
+ [83] S. Wang, Y. Guan, and L. Shao, “Multi-granularity canonical appear-             “Pointvgg: Graph convolutional network with progressive aggregating
+      ance pooling for remote sensing scene classification,” IEEE Transac-            features on point clouds,” Neurocomputing, vol. 429, pp. 187–198,
+      tions on Image Processing, vol. 29, pp. 5396–5407, 2020.                        2021.
+ [84] Q. Bi, K. Qin, H. Zhang, and G.-S. Xia, “Local semantic enhanced          [106] G. Chen, M. Wang, Y. Yang, K. Yu, L. Yuan, and Y. Yue, “Pointgpt:
+      convnet for aerial scene recognition,” IEEE Transactions on Image               Auto-regressively generative pre-training from point clouds,” arXiv
+      Processing, vol. 30, pp. 6498–6511, 2021.                                       preprint arXiv:2305.11487, 2023.
+ [85] G. Zhang, W. Xu, W. Zhao, C. Huang, E. N. Yk, Y. Chen, and                [107] U. Srinivas, V. Monga, and R. G. Raj, “Sar automatic target recog-
+      J. Su, “A multiscale attention network for remote sensing scene images          nition using discriminative graphical models,” IEEE transactions on
+      classification,” IEEE Journal of Selected Topics in Applied Earth               aerospace and electronic systems, vol. 50, no. 1, pp. 591–606, 2014.
+      Observations and Remote Sensing, vol. 14, pp. 9530–9545, 2021.            [108] G. Dong, N. Wang, and G. Kuang, “Sparse representation of monogenic
+ [86] S. Wang, Y. Ren, G. Parr, Y. Guan, and L. Shao, “Invariant deep                 signal: With application to target recognition in sar images,” IEEE
+      compressible covariance pooling for aerial scene categorization,” IEEE          signal processing letters, vol. 21, no. 8, pp. 952–956, 2014.
+      Transactions on Geoscience and Remote Sensing, vol. 59, no. 8, pp.        [109] G. Dong and G. Kuang, “Classification on the monogenic scale space:
+      6549–6561, 2020.                                                                Application to target recognition in sar image,” IEEE Transactions on
+ [87] S.-B. Chen, Q.-S. Wei, W.-Z. Wang, J. Tang, B. Luo, and Z.-Y. Wang,             Image Processing, vol. 24, no. 8, pp. 2527–2539, 2015.
+      “Remote sensing scene classification via multi-branch local attention     [110] J. A. O’Sullivan, M. D. DeVore, V. Kedia, and M. I. Miller, “Sar atr
+      network,” IEEE Transactions on Image Processing, vol. 31, pp. 99–               performance using a conditionally gaussian model,” IEEE Transactions
+      109, 2021.                                                                      on Aerospace and Electronic Systems, vol. 37, no. 1, pp. 91–108, 2001.
+ [88] B. Li, Y. Guo, J. Yang, L. Wang, Y. Wang, and W. An, “Gated recurrent     [111] J.-I. Park and K.-T. Kim, “Modified polar mapping classifier for sar
+      multiattention network for vhr remote sensing image classification,”            automatic target recognition,” IEEE Transactions on Aerospace and
+      IEEE Transactions on Geoscience and Remote Sensing, vol. 60, pp.                Electronic Systems, vol. 50, no. 2, pp. 1092–1107, 2014.
+      1–13, 2021.                                                               [112] Y. Liu, M. Ott, N. Goyal, J. Du, M. Joshi, D. Chen, O. Levy, M. Lewis,
+ [89] Y. Zhao, J. Liu, J. Yang, and Z. Wu, “Emscnet: Efficient multisample            L. Zettlemoyer, and V. Stoyanov, “Roberta: A robustly optimized bert
+      contrastive network for remote sensing image scene classification,”             pretraining approach,” arXiv preprint arXiv:1907.11692, 2019.
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2021                       19
+
+
+
+[113] J. Howard and S. Ruder, “Universal language model fine-tuning for
+      text classification,” arXiv preprint arXiv:1801.06146, 2018.
+[114] Q. Xie, Z. Dai, E. Hovy, T. Luong, and Q. Le, “Unsupervised data
+      augmentation for consistency training,” Advances in neural information
+      processing systems, vol. 33, pp. 6256–6268, 2020.
+[115] D. S. Sachan, M. Zaheer, and R. Salakhutdinov, “Revisiting lstm
+      networks for semi-supervised text classification via mixed objective
+      function,” in Proceedings of the AAAI Conference on Artificial Intelli-
+      gence, vol. 33, no. 01, 2019, pp. 6940–6948.
+[116] T. Miyato, A. M. Dai, and I. Goodfellow, “Adversarial train-
+      ing methods for semi-supervised text classification,” arXiv preprint
+      arXiv:1605.07725, 2016.
+[117] I. Beltagy, M. E. Peters, and A. Cohan, “Longformer: The long-
+      document transformer,” arXiv preprint arXiv:2004.05150, 2020.
+[118] Z. Yang, Z. Dai, Y. Yang, J. Carbonell, R. R. Salakhutdinov, and
+      Q. V. Le, “Xlnet: Generalized autoregressive pretraining for language
+      understanding,” Advances in neural information processing systems,
+      vol. 32, 2019.
+[119] S. Ding, J. Shang, S. Wang, Y. Sun, H. Tian, H. Wu, and H. Wang,
+      “Ernie-doc: A retrospective long-document modeling transformer,”
+      arXiv preprint arXiv:2012.15688, 2020.
+[120] J. Cui, W. Guo, H. Huang, X. Lv, H. Cao, and H. Li, “Adversarial
+      examples for vehicle detection with projection transformation,” IEEE
+      Transactions on Geoscience and Remote Sensing, vol. 62, p. 5632418,
+      2024.
+[121] K. Soomro, A. R. Zamir, and M. Shah, “Ucf101: A dataset of
+      101 human actions classes from videos in the wild,” arXiv preprint
+      arXiv:1212.0402, 2012.
+[122] J. Liu, J. Gao, S. Ji, C. Zeng, S. Zhang, and J. Gong, “Deep learning
+      based multi-view stereo matching and 3d scene reconstruction from
+      oblique aerial images,” ISPRS Journal of Photogrammetry and Remote
+      Sensing, vol. 204, pp. 42–60, 2023.
+

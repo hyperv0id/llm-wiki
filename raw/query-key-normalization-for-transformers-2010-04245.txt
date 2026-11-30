@@ -1,0 +1,455 @@
+                                                                 Query-Key Normalization for Transformers
+
+
+                                                Alex Henry, Prudhvi Raj Dachapally, Shubham Pawar, Yuxuan Chen
+                                                                       Cyndx Technologies
+                                        {alex.henry,prudhvi.dachapally,shubham.pawar,ethan.chen}@cyndx.com
+
+
+
+
+                                                               Abstract                                low-resource language pairs, introducing a normal-
+                                                                                                       ization technique that tries to keep the input to
+                                             Low-resource language translation is a chal-              softmax attention within an appropriate range.
+                                             lenging but socially valuable NLP task. Build-
+
+
+
+
+arXiv:2010.04245v1 [cs.CL] 8 Oct 2020
+                                             ing on recent work adapting the Transformer’s             Layer normalization. For Transformers and
+                                             normalization to this setting, we propose                 other NLP models, layer normalization (Ba et al.,
+                                             QKN ORM, a normalization technique that                   2016) yields significantly better performance than
+                                             modifies the attention mechanism to make the              batch normalization (Ioffe and Szegedy, 2015), in
+                                             softmax function less prone to arbitrary satu-
+                                                                                                       part because NLP models tend to exhibit greater
+                                             ration without sacrificing expressivity. Specif-
+                                             ically, we apply `2 normalization along the               variance in batch statistics during training, for ex-
+                                             head dimension of each query and key ma-                  ample compared to computer vision (Shen et al.,
+                                             trix prior to multiplying them and then scale             2020). Layer normalization boosts performance in
+                                             up by a learnable parameter instead of di-                deeper networks chiefly by controlling their gradi-
+                                             viding by the square root of the embedding                ents (Xu et al., 2019). It re-scales and re-centers
+                                             dimension. We show improvements averag-                   activation distributions (though re-centering may
+                                             ing 0.928 BLEU over state-of-the-art bilin-
+                                                                                                       be unnecessary, see Zhang and Sennrich 2019).
+                                             gual benchmarks for 5 low-resource transla-
+                                             tion pairs from the TED Talks corpus and
+                                                                                                       The type of normalization used and the placement
+                                             IWSLT’15.1                                                of that normalization within the Transformer are
+                                                                                                       both crucial to Transformer performance (Nguyen
+                                         1   Introduction                                              and Salazar, 2019).
+
+                                         The Transformer (Vaswani et al., 2017) remains                Softmax attention. Given a matrix X embed-
+                                         the architecture of choice for machine translation.           ding a sequence of tokens, attention transforms
+                                         Since its introduction, various architectural and             each embedding into a mixture of itself and other
+                                         functional modifications have been made to im-                elements of the sequence according to the impor-
+                                         prove its performance on NMT datasets (Ahmed                  tance of their connections for the modeling task at
+                                         et al., 2017; Zhang et al., 2018; Wang et al., 2019;          hand. In the case of multihead self-attention, the
+                                         Dai et al., 2019; Zhao et al., 2019). Translating             vectors of X are projected linearly into Query, Key
+                                         low-resource languages presents special challenges.           and Value matrices. The operation
+                                         Recent strategies for adapting Transformers to this
+                                                                                                                         softmax(QK T )                   (1)
+                                         socially valuable task include exploiting transfer
+                                         learning with many-to-many multilingual models                defines a distribution for each token over all the oth-
+                                         (Aharoni et al., 2019), reducing model depth (van             ers in its sequence that sums to 1. Multiplying by
+                                         Biljon et al., 2020), and adding a regularization             V then yields a new matrix where the embedding
+                                         penalty for diverging from the predictions of a               of each token is a weighted average of the vectors
+                                         monolingual language model pretrained on the tar-             in V .
+                                         get language (Baziotis et al., 2020). This paper
+                                                                                                          Richter and Wattenhofer (2020) propose replac-
+                                         builds on recent work on layer normalization for
+                                                                                                       ing the softmax function in attention because it con-
+                                          1
+                                            Code to reproduce our experiments is available at https:   strains attention’s output to the convex hull spanned
+                                        //github.com/CyndxAI/QKNorm                                    by the vectors in V , limiting model flexibility. For
+the softmax over the vocabulary in next word pre-       product attention (Vaswani et al., 2017)).
+diction, Demeter et al. (2020) find that the norms         In other words, S CALE N ORM applies `2 normal-
+of word embeddings drown out their angular dis-         ization along the embedding dimension of Q, K
+placements, with the consequence that words with        and V , and it does so before the input to multihead
+smaller norms are systematically less likely to be      attention gets split into heads.
+predicted.                                                 Building on their work, we combine F IX N ORM,
+   In this work, we replace the dot product inside      P RE N ORM, and vanilla layer normalization
+of softmax attention with cosine similarity scaled      (L AYER N ORM) with a new technique we call
+up by a learnable parameter. This technique yields      query-key normalization (QKN ORM), surpassing
+improved performance in low-resource bilingual          their model’s performance on each of the same 5
+translation, which we conjecture is because it binds    translation pairs by an average of 0.928 test BLEU.
+QK T to a narrower range in a way that makes               QKN ORM applies `2 normalization to Q and
+it easier to learn more diffuse attention patterns      K only, and it does so along the head dimension
+wherever these prove valuable.                          (which is the same dimension as the embedding di-
+                                                        mension, but after multihead attention has split its
+2   Background                                          input into separate heads). Q and K thus become
+                                                        Q̂ and K̂, where the ith row vector of Q̂ (the ith
+Nguyen and Salazar (2019) achieve state-of-the-art      embedding in the sequence) is given by:
+bilingual performance on 5 low-resource transla-
+                                                                                      qi
+tion pairs from the TED Talks (Qi et al., 2018)                             q̂i =                        (2)
+and IWSLT’15 (Cettolo et al., 2015) corpora. This                                   ||qi ||
+work builds directly on theirs, applying our tech-      The effect is to make each element of QK T the co-
+nique to the same 5 benchmarks. Their model             sine similarity of the corresponding pair of contex-
+combines three normalization techniques that we         tual token representations instead of their dot prod-
+describe below: F IX N ORM (Nguyen and Chiang,          uct. This is similar to Luo et al. (2018), who pro-
+2018), P RE N ORM (Klein et al., 2017; Domhan,          pose replacing the dot product in fully-connected
+2018; Vaswani et al., 2018; Chen et al., 2018), and     networks between layer weights and previous layer
+S CALE N ORM, which they introduce as a replace-        outputs with cosine similarity.
+ment for layer normalization. They report that each        Like S CALE N ORM, we also multiply by a learn-
+technique contributes about 0.3 BLEU for an aver-       able parameter that we initialize according to a rule
+age improvement of 1.1 BLEU across the test sets        of thumb we describe below. Unlike S CALE N ORM,
+for their 5 language pairs.                             QKN ORM complements L AYER N ORM rather than
+   F IX N ORM sets word embeddings to unit length,      replacing it.
+which aids rare word translation (Nguyen and Chi-
+ang, 2018). P RE N ORM simply changes the location      3   Dot Products and the Softmax
+of layer normalization within the Transformer ar-           Function
+chitecture, applying it to the input to each sublayer
+                                                        Softmax attends only to the differences between
+instead of after the residual connection. Moving
+                                                        values. For example,
+layer normalization ahead of the residual connec-
+tion enhances stability because the residual path                     softmax([760, 752, 750])
+is allowed to stay an identity map, instead of con-            =         softmax([12, 4, 2])
+tributing terms to the gradient that could cause it
+                                                               = [0.99962, 0.00034, 0.00005].
+to explode or vanish (Wang et al., 2019; Nguyen
+and Salazar, 2019). Interestingly, Nguyen and           Since the dot product is unbounded, differences
+Salazar (2019) find P RE N ORM to be superior in        between elements that may be insignificantly small
+low-resource but not high-resource translation set-     on a relative basis can silence all other signals in
+tings.                                                  the attention weights applied to V . We conjecture
+   Lastly, S CALE N ORM replaces layer normaliza-       that this limits the complexity of the patterns that
+tion with `2 normalization along the embedding          attention heads can learn.
+dimension, multiplied by a learnable scalar param-         The impact is more obvious in less sophisticated
+eter initialized with √1d (where d is the embedding     Transformer implementations (perhaps in part be-
+dimension; the same term is used in scaled dot          cause subsequent advances have mitigated the same
+Figure 1: Scaled Dot Product Attention. Self-attention heatmaps for 4 heads from one encoder layer displaying
+more “concentrated” attention, consistent with the conjecture that unnormalized dot products in QK T saturate the
+softmax and limit the attention patterns that can be learned.
+
+
+
+
+Figure 2: Query-Key Normalized Attention. Self-attention heatmaps of the same 4 heads in Figure 1. QKN ORM
+enables more diffuse attention patterns.
+
+
+issue in different ways). Figures 1 and 2 show a          between values are too small for softmax to let
+heatmap comparison of encoder weights trained             the model effectively ignore connections between
+using the code for The Annotated Transformer2 ,           words
+                                                          √      it should not attend to. Instead of dividing by
+the first with scaled dot product attention and the         d as in scaled dot product attention we scale up
+second with QKN ORM.                                      using a learnable parameter that we initialize with
+   The models containing these encoders were              a value that depends on the length of the sequences
+trained for 10 epochs on IWSLT 2016 de→en                 in the training data (and hence on the number of
+(Cettolo et al., 2016) using the Annotated Trans-         elements in QK T ):
+former implementation, with the baseline model
+scoring 19.4 BLEU and the QKN ORM model scor-                              g0 = log2 (L2 − L)                (3)
+ing 24.33 BLEU on the test set, computed with the
+                                                          where L is the 97.5th percentile sequence length
+SacreBLEU Python package (Post, 2018).
+                                                          across all training data sequences for source and
+   Though this heatmap comparison is obviously
+                                                          target.
+not systematic, we think the visual at least pro-
+                                                             The attention operation thus changes from
+vides a plausible intuition for the incremental gain
+this technique achieves, with scaled dot product                                   QK T
+attention exhibiting the kind of “winner-take-all”                         softmax( √ )V                     (4)
+                                                                                     d
+behavior we would expect from a softmax near
+saturation.                                               to
+   In comparison to dot products, cosine similari-                        softmax(g ∗ Q̂K̂ T )V              (5)
+ties are bounded by [−1, 1] which creates the oppo-       where Q̂ and K̂ are Q and K with `2 -normalization
+site problem as input to softmax – the differences        applied along their head dimensions and g is a
+  2
+    https://nlp.seas.harvard.edu/2018/04/                 learnable scalar parameter initialized with g0 as
+03/attention.html                                         computed in (3).
+         Examples   Source + Target Tokens   Number of Parameters   Training Time (in hours)    Development BLEU   GPU    L
+ gl→en     10k              0.37M                31,051,880                    6                       23.45        T4    79
+ sk→en     61k              2.32M                48,356,907                    11                      31.34        T4    75
+ en→vi     133k             5.99M                48,431,538                    19                      28.77        T4    72
+ en→he     212k             7.88M                48,401,538                    38                      31.16        T4    72
+ ar→en     214k             8.09M                48,499,512                    26                      37.94       P100   75
+
+Table 1: Summary of data and model training information. Number of examples and number of tokens taken
+directly from Nguyen and Salazar (2019). L is the 97.5th percentile sequence length across all training data
+sequences.
+
+                                                     en→vi    ar→en       en→he    gl→en       sk→en
+                        Nguyen and Salazar (2019)     32.79    36.09       28.28    22.01       32.58
+                        QKN ORM + L AYER N ORM        33.24    36.75       28.96    24.21       33.23
+
+Table 2: Comparison of test BLEU (Papineni et al., 2002), scored using the Moses toolkit scripts provided in the
+repo for Nguyen and Salazar (2019). p < 0.01 using bootstrap resampling (Koehn, 2004). Both architectures use
+P RE N ORM and F IX N ORM. The Nguyen and Salazar (2019) architecture uses S CALE N ORM where we instead use
+vanilla layer normalization (Ba et al., 2016), and scaled dot product attention where we use QKN ORM.
+
+
+4   Experiments and Results                                    when there are differences in tokenization, unlike
+                                                               multi-bleu-detok.perl (Post, 2018). We
+We follow the implementation in the repository
+                                                               use multi-bleu.perl to score en→vi (since
+for Nguyen and Salazar (2019), both in replicating
+                                                               we have their preprocessed text for this pair) and
+their performance and as a starting point for our
+                                                               multi-bleu-detok.perl to score the 4
+version (and also for computing BLEU as reported
+                                                               TED Talks pairs.
+in Table 2).3 We train on the same 5 low-resource
+                                                                  For additional confirmation, we also
+translation pairs as Nguyen and Salazar (2019):
+                                                               score all models using SacreBLEU (Post,
+4 from the TED Talks corpus (Qi et al., 2018)4 –
+                                                               2018) after detokenizing with NLTK’s
+Arabic, Slovak, and Galician translated to English,
+                                                               TreebankWordDetokenizer (Bird and
+and English translated to Hebrew – and 1 from the
+                                                               Loper, 2004). These scores are reported in Table 3.
+IWSLT’15 corpus (Cettolo et al., 2015), English
+                                                               All the detokenized BLEU scores from Table
+to Vietnamese. The repository for Nguyen and
+                                                               2 are basically unchanged in Table 3, with the
+Salazar (2019) provides the tokenized text they
+                                                               exception of en→vi. The best scores for the
+used for English to Vietnamese.
+                                                               baseline model we could get on en→vi were 32.48
+Tokenization and BLEU. Apart from BPE (Sen-                    for Moses multi-bleu.perl and 32.41 for
+nrich et al., 2016), their repository does not include         SacreBLEU, though in Table 2 we report the
+the code they used for tokenization, so for the other          multi-bleu.perl score from Nguyen and
+4 language pairs we used the tokenization script               Salazar (2019), 32.79. Our model’s score for the
+from the repository for Qi et al. (2018).5                     same pair comes in 0.06 BLEU lower as well.
+   The repository for Nguyen and Salazar                          Following the Nguyen and Salazar (2019) repos-
+(2019) includes two Moses6 scripts for                         itory, we perform BPE using fastBPE7 . We also
+scoring BLEU, multi-bleu.perl and                              use the same Moses code for bootstrap resampling
+multi-bleu-detok.perl. We can’t use                            (Koehn, 2004).
+multi-bleu.perl for the 4 TED Talks pairs
+without being able to replicate their tokenization             Model hyperparameters. Although P RE N ORM
+because scores from that script are not comparable             has been shown to make warmup less important
+  3
+                                                               for Transformers using scaled dot product attention
+    https://github.com/tnq177/
+Transformers_without_tears                                     (Nguyen and Salazar, 2019; Xiong et al., 2020), we
+  4
+    http://phontron.com/data/ted_talks.                        obtained our best results using 8,000 steps of linear
+tar.gz                                                         warmup. How much linear warmup matters for
+  5
+    https://github.com/neulab/
+word-embeddings-for-nmt/blob/master/
+                                                               QKN ORM and why it matters are both subjects for
+ted_reader.py                                                  further investigation. We used the same validation-
+  6
+    https://github.com/moses-smt/
+                                                                    7
+mosesdecoder                                                            https://github.com/glample/fastBPE
+                                                  en→vi    ar→en    en→he    gl→en    sk→en
+                      Nguyen and Salazar (2019)    32.41    36.09    28.28    22.01    32.58
+                      QKN ORM + L AYER N ORM       33.18    36.75    28.96    24.21    33.22
+
+      Table 3: Comparison of test BLEU (Papineni et al., 2002), scored using S ACRE BLEU (Post, 2018).
+
+
+based decay scheme as Nguyen and Salazar (2019)            Acknowledgments
+and allowed models to train until they had reached
+                                                           The authors would like to thank the reviewers for
+the minimum learning rate. For all other model
+                                                           their valuable and insightful comments, and Toan
+hyperparameters and preprocessing settings we fol-
+                                                           Q. Nguyen for helpful clarifications and sugges-
+lowed Nguyen and Salazar (2019) and the code in
+                                                           tions along the way.
+the lead author’s GitHub repository. As in their
+repository, we calculate test BLEU on the trans-
+lation from the epoch with the highest validation          References
+BLEU.                                                      Roee Aharoni, Melvin Johnson, and Orhan Firat. 2019.
+                                                             Massively multilingual neural machine translation.
+Results. Incorporating QKN ORM and using                     In Proceedings of the 2019 Conference of the North
+layer normalization instead of S CALE N ORM                  American Chapter of the Association for Compu-
+                                                             tational Linguistics: Human Language Technolo-
+boosted performance by an average of 0.928 BLEU
+                                                             gies, Volume 1 (Long and Short Papers), pages
+across the test sets for the 5 translation pairs. On         3874–3884, Minneapolis, Minnesota. Association
+IWSLT’15 en→vi, our SacreBLEU test score of                  for Computational Linguistics.
+33.18 is only 0.09 BLEU lower than Provilkov et al.        Karim Ahmed, Nitish Shirish Keskar, and Richard
+(2020), who use BPE-dropout to increase BLEU                 Socher. 2017. Weighted transformer network for
+1.49 over the same model with vanilla BPE.                   machine translation.
+                                                           Jimmy Lei Ba, Jamie Ryan Kiros, and Geoffrey E. Hin-
+5   Conclusion                                                ton. 2016. Layer normalization.
+                                                           Christos Baziotis, Barry Haddow, and Alexandra Birch.
+In this paper, we introduced a normalization tech-           2020. Language model prior for low-resource neu-
+nique that modifies the attention mechanism in               ral machine translation.
+Transformers and demonstrated its utility for low-
+                                                           Elan van Biljon, Arnu Pretorius, and Julia Kreutzer.
+resource bilingual translation by building it into           2020.    On optimal transformer depth for low-
+an existing Transformer implementation with state-           resource language translation.
+of-the-art performance on 5 low-resource language          Steven Bird and Edward Loper. 2004. NLTK: The nat-
+pairs. QKN ORM improves performance for each of               ural language toolkit. In Proceedings of the ACL In-
+the 5 pairs, with an average test BLEU increase of            teractive Poster and Demonstration Sessions, pages
+0.928. We pointed to possible explanations for its            214–217, Barcelona, Spain. Association for Compu-
+effectiveness but identifying exactly where it helps          tational Linguistics.
+and why requires further research. First, we plan to       M. Cettolo, Niehues Jan, Stüker Sebastian, L. Ben-
+combine our approach with the fairseq Transformer            tivogli, R. Cattoni, and M. Federico. 2016. The iwslt
+                                                             2016 evaluation campaign.
+implementation (Ott et al., 2019) and apply it to the
+FL O R ES dataset (Guzmán et al., 2019), investigat-      M. Cettolo, J. Niehues, S. Stüker, L. Bentivogli, R. Cat-
+ing the effect of QKN ORM on the optimal depth,              toni, and M. Federico. 2015. The iwslt 2015 evalua-
+                                                             tion campaign.
+number of attention heads, and warmup schedule
+for low-resource translation, in combination with          Mia Xu Chen, Orhan Firat, Ankur Bapna, Melvin
+recent advances like BPE-dropout (Provilkov et al.,          Johnson, Wolfgang Macherey, George Foster, Llion
+                                                             Jones, Mike Schuster, Noam Shazeer, Niki Parmar,
+2020). Next, we plan to look at high-resource set-           Ashish Vaswani, Jakob Uszkoreit, Lukasz Kaiser,
+tings to see whether the benefits of query-key nor-          Zhifeng Chen, Yonghui Wu, and Macduff Hughes.
+malization dissipate with access to more training            2018. The best of both worlds: Combining recent
+data. Lastly, we intend to study how QKN ORM                 advances in neural machine translation. In Proceed-
+                                                             ings of the 56th Annual Meeting of the Association
+impacts what attention heads actually learn, adapt-          for Computational Linguistics (Volume 1: Long Pa-
+ing methods from BERT attention studies such as              pers), pages 76–86, Melbourne, Australia. Associa-
+Clark et al. (2019).                                         tion for Computational Linguistics.
+Kevin Clark, Urvashi Khandelwal, Omer Levy, and             Cosine Similarity Instead of Dot Product in Neural
+  Christopher D. Manning. 2019. What does BERT              Networks: 27th International Conference on Artifi-
+  look at? an analysis of BERT’s attention. In Pro-         cial Neural Networks, Rhodes, Greece, October 4-7,
+  ceedings of the 2019 ACL Workshop BlackboxNLP:            2018, Proceedings, Part I, pages 382–391.
+  Analyzing and Interpreting Neural Networks for
+  NLP, pages 276–286, Florence, Italy. Association        Toan Nguyen and David Chiang. 2018. Improving lex-
+  for Computational Linguistics.                            ical choice in neural machine translation. In Pro-
+                                                            ceedings of the 2018 Conference of the North Amer-
+Zihang Dai, Zhilin Yang, Yiming Yang, Jaime Car-            ican Chapter of the Association for Computational
+  bonell, Quoc Le, and Ruslan Salakhutdinov. 2019.          Linguistics: Human Language Technologies, Vol-
+  Transformer-XL: Attentive language models beyond          ume 1 (Long Papers), pages 334–343, New Orleans,
+  a fixed-length context. In Proceedings of the 57th        Louisiana. Association for Computational Linguis-
+  Annual Meeting of the Association for Computa-            tics.
+  tional Linguistics, pages 2978–2988, Florence, Italy.
+  Association for Computational Linguistics.              Toan Q. Nguyen and Julian Salazar. 2019. Transform-
+                                                            ers without tears: Improving the normalization of
+David Demeter, Gregory Kimmel, and Doug Downey.             self-attention. In Proc. Workshop on Spoken Lan-
+  2020. Stolen probability: A structural weakness           guage Translation. To appear.
+  of neural language models. In Proceedings of the
+  58th Annual Meeting of the Association for Compu-       Myle Ott, Sergey Edunov, Alexei Baevski, Angela
+  tational Linguistics, pages 2191–2197, Online. As-       Fan, Sam Gross, Nathan Ng, David Grangier, and
+  sociation for Computational Linguistics.                 Michael Auli. 2019. fairseq: A fast, extensible
+                                                           toolkit for sequence modeling. In Proceedings of
+Tobias Domhan. 2018. How much attention do you             NAACL-HLT 2019: Demonstrations.
+  need? a granular analysis of neural machine trans-
+                                                          Kishore Papineni, Salim Roukos, Todd Ward, and Wei-
+  lation architectures. In Proceedings of the 56th An-
+                                                            Jing Zhu. 2002. Bleu: a method for automatic eval-
+  nual Meeting of the Association for Computational
+                                                            uation of machine translation. In Proceedings of
+  Linguistics (Volume 1: Long Papers), pages 1799–
+                                                            the 40th Annual Meeting of the Association for Com-
+  1808, Melbourne, Australia. Association for Compu-
+                                                            putational Linguistics, pages 311–318, Philadelphia,
+  tational Linguistics.
+                                                            Pennsylvania, USA. Association for Computational
+Francisco Guzmán, Peng-Jen Chen, Myle Ott, Juan            Linguistics.
+  Pino, Guillaume Lample, Philipp Koehn, Vishrav          Matt Post. 2018. A call for clarity in reporting BLEU
+  Chaudhary, and Marc’Aurelio Ranzato. 2019. The           scores. In Proceedings of the Third Conference on
+  FLORES evaluation datasets for low-resource ma-          Machine Translation: Research Papers, pages 186–
+  chine translation: Nepali–English and Sinhala–           191, Brussels, Belgium. Association for Computa-
+  English. In Proceedings of the 2019 Conference on        tional Linguistics.
+  Empirical Methods in Natural Language Processing
+  and the 9th International Joint Conference on Natu-     Ivan Provilkov, Dmitrii Emelianenko, and Elena Voita.
+  ral Language Processing (EMNLP-IJCNLP), pages              2020. BPE-dropout: Simple and effective subword
+  6098–6111, Hong Kong, China. Association for               regularization. In Proceedings of the 58th Annual
+  Computational Linguistics.                                 Meeting of the Association for Computational Lin-
+                                                             guistics, pages 1882–1892, Online. Association for
+Sergey Ioffe and Christian Szegedy. 2015. Batch nor-         Computational Linguistics.
+  malization: Accelerating deep network training by
+  reducing internal covariate shift. volume 37 of Pro-    Ye Qi, Devendra Sachan, Matthieu Felix, Sarguna Pad-
+  ceedings of Machine Learning Research, pages 448–         manabhan, and Graham Neubig. 2018. When and
+  456, Lille, France. PMLR.                                 why are pre-trained word embeddings useful for neu-
+                                                            ral machine translation? In Proceedings of the 2018
+Guillaume Klein, Yoon Kim, Yuntian Deng, Jean Senel-        Conference of the North American Chapter of the
+  lart, and Alexander Rush. 2017. OpenNMT: Open-            Association for Computational Linguistics: Human
+  source toolkit for neural machine translation. In         Language Technologies, Volume 2 (Short Papers),
+  Proceedings of ACL 2017, System Demonstrations,           pages 529–535, New Orleans, Louisiana. Associa-
+  pages 67–72, Vancouver, Canada. Association for           tion for Computational Linguistics.
+  Computational Linguistics.
+                                                          Oliver Richter and Roger Wattenhofer. 2020. Normal-
+Philipp Koehn. 2004. Statistical significance tests         ized attention without probability cage.
+  for machine translation evaluation. In Proceed-
+  ings of the 2004 Conference on Empirical Meth-          Rico Sennrich, Barry Haddow, and Alexandra Birch.
+  ods in Natural Language Processing, pages 388–            2016. Neural machine translation of rare words
+  395, Barcelona, Spain. Association for Computa-           with subword units. In Proceedings of the 54th An-
+  tional Linguistics.                                       nual Meeting of the Association for Computational
+                                                            Linguistics (Volume 1: Long Papers), pages 1715–
+Chunjie Luo, Jianfeng Zhan, Xiaohe Xue, Lei Wang,           1725, Berlin, Germany. Association for Computa-
+  and Rui Ren. 2018. Cosine Normalization: Using            tional Linguistics.
+Sheng Shen, Zhewei Yao, Amir Gholami, Michael Ma-                    Number of Heads      Test BLEU
+  honey, and Kurt Keutzer. 2020. Powernorm: Re-                      2                    32.40
+  thinking batch normalization in transformers. In                   4                    33.16
+  ICML.
+                                                                     8                    33.24
+Ashish Vaswani, Samy Bengio, Eugene Brevdo, Fran-                    16                   32.42
+  cois Chollet, Aidan Gomez, Stephan Gouws, Llion                    32                   32.30
+  Jones, Łukasz Kaiser, Nal Kalchbrenner, Niki Par-
+  mar, Ryan Sepassi, Noam Shazeer, and Jakob Uszko-        Table 4: IWSLT’15 en→vi test BLEU for QKN ORM
+  reit. 2018. Tensor2Tensor for neural machine trans-      varying the number of attention heads.
+  lation. In Proceedings of the 13th Conference of the
+  Association for Machine Translation in the Ameri-
+  cas (Volume 1: Research Papers), pages 193–199,                  Percentile               Test BLEU
+  Boston, MA. Association for Machine Translation                  75th                     32.58
+  in the Americas.                                                 90th                     32.89
+                                                                   92.5th                   32.64
+Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob                   95th                     33.13
+  Uszkoreit, Llion Jones, Aidan N Gomez, Ł ukasz                   97.5th                   33.24
+  Kaiser, and Illia Polosukhin. 2017. Attention is all
+                                                                   99th                     32.64
+  you need. In I. Guyon, U. V. Luxburg, S. Bengio,
+  H. Wallach, R. Fergus, S. Vishwanathan, and R. Gar-              Maximum Word Count       33.10
+  nett, editors, Advances in Neural Information Pro-
+  cessing Systems 30, pages 5998–6008. Curran Asso-        Table 5: IWSLT’15 en→vi test BLEU for QKN ORM
+  ciates, Inc.                                             varying the training set word count percentile used to
+                                                           initialize the learnable scaling factor g.
+Qiang Wang, Bei Li, Tong Xiao, Jingbo Zhu,
+  Changliang Li, Derek F. Wong, and Lidia S. Chao.
+  2019. Learning deep transformer models for ma-           Appendix
+  chine translation. In Proceedings of the 57th Annual
+  Meeting of the Association for Computational Lin-        A    Varying the Number of Heads
+  guistics, pages 1810–1822, Florence, Italy. Associa-
+  tion for Computational Linguistics.
+                                                           In Table 4, we show the performance of QKN ORM
+Ruibin Xiong, Yunchang Yang, Di He, Kai Zheng,             on the en→vi test set varying the number of heads.
+  Shuxin Zheng, Chen Xing, Huishuai Zhang, Yanyan          Even when the number of heads is 32 (with head
+  Lan, Liwei Wang, and Tie-Yan Liu. 2020. On layer         dimension 16), the performance remains stable.
+  normalization in the transformer architecture.
+
+Jingjing Xu, Xu Sun, Zhiyuan Zhang, Guangxiang             B   Equation 3
+   Zhao, and Junyang Lin. 2019. Understanding
+   and improving layer normalization. In H. Wal-           Intuitively, longer sequences require more scaling
+   lach, H. Larochelle, A. Beygelzimer, F. d'Alché-Buc,   to make it at least possible for the maximum values
+   E. Fox, and R. Garnett, editors, Advances in Neu-       in QK T to softmax to 1. We arrived at Equation
+   ral Information Processing Systems 32, pages 4381–
+   4391. Curran Associates, Inc.
+                                                           3 empirically by applying softmax to similarity
+                                                           matrices of word   √ vectors scaled up with various
+Biao Zhang and Rico Sennrich. 2019. Root mean              heuristics. Like d in scaled dot product attention
+  square layer normalization.        In H. Wallach,        (Vaswani et al., 2017), Equation 3 is a rule of thumb
+  H. Larochelle, A. Beygelzimer, F. d'Alché-Buc,
+                                                           but it initializes a learnable parameter.
+  E. Fox, and R. Garnett, editors, Advances in Neural
+  Information Processing Systems 32, pages 12381–             We determined the best value of L in Equation 3
+  12392. Curran Associates, Inc.                           by running the en→vi translation task with different
+                                                           percentile values. Table 5 shows the results from
+Biao Zhang, Deyi Xiong, and Jinsong Su. 2018. Accel-
+  erating neural transformer via an average attention
+                                                           those experiments.
+  network. In Proceedings of the 56th Annual Meet-
+  ing of the Association for Computational Linguis-        C    Ablation Experiments
+  tics, Melbourne, Australia. Association for Compu-
+  tational Linguistics.                                    Table 6 shares test performance on en→vi when
+                                                           we ablate specific components of QKN ORM. The
+Guangxiang Zhao, Junyang Lin, Zhiyuan Zhang, Xu-
+  ancheng Ren, Qi Su, and Xu Sun. 2019. Explicit
+                                                           biggest performance drop in these experiments
+  sparse transformer: Concentrated attention through       comes from omitting g, the learnable scaling factor.
+  explicit selection.                                      This is unsurprising because if we don’t scale up
+ Experiment                             Test BLEU
+ Without g                              24.53
+ Without L AYER N ORM                   31.56
+ Without F IX N ORM                     32.63
+ Without F IX N ORM or P RE N ORM       32.20
+ `2 -normalizing V along with Q and K   32.34
+
+          Table 6: Ablation Experiments.
+
+
+Q̂K̂ T its values are all within [−1, 1] and softmax
+is a function of the differences between values.
+
