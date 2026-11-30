@@ -2,7 +2,7 @@
 title: Index
 type: concept
 created: 2026-04-26
-last_updated: 2026-11-24
+last_updated: 2026-11-30
 tags:
   - meta
 source_count: 0
@@ -31,6 +31,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[source-2510-25760]] — Multimodal Spatial Reasoning in the Large Model Era: A Survey and Benchmarks, Zheng et al. (arXiv 2025)
 - [[source-2512-02556-deepseek-v3-2]] — DeepSeek-V3.2 技术报告：DSA（FP8 lightning indexer + 逐 query 取 top-k 个 MLA latent，MQA 模式实例化）、GRPO 四项工程改动、8.5 万条 agentic 任务合成（DeepSeek-AI, arXiv:2512.02556, 2025-12）
 - [[source-2511-16426]] — FrèqFlow/SpectFlow: Long-term forecasting using lightweight flow matching (NeurIPS 2025)
+- [[source-2602-00297-latenttsf]] — LatentTSF: From Observations to States — 预训练并冻结逐时刻 MLP 自编码器构建静态潜流形，再纯潜空间用 MSE 与矩阵余弦对齐训练既有骨干（35/36 组降错，主驱动力在冻结潜流形预测；Traffic+DLinear 略逊）（Yang, Hu et al., ICML 2026 / PMLR 306, arXiv:2602.00297）
 - [[source-2602-01219-mita]] — MiTA: Mixture of Top-k Attention，把 attention 读成宽度 N 的 fast-weight MLP，按压缩/路由两条路缩放，用 landmark query 取 top-k KV 作形变专家 + 窄共享专家（BUPT，arXiv 2026；PDF 转换全文 raw/2602.01219-mita.md）
 - [[source-2602-16681-vetime]] — VETime: 跨模态补丁级时序对齐（TIC+PTA）与多尺度对比融合，TSB-AD 26 数据集零样本均排单变量 2.05/多变量 1.58、推理较 VLM 快约 100 倍（清华 & 华为 2012 & Datadog, arXiv:2602.16681, NeurIPS 2026 投稿格式）
 - [[source-2605-07319]] — Generative Modeling with Flux Matching：全新生成建模范式，推广得分函数为任意生成向量场 (Pao-Huang et al., Stanford, arXiv 2026)
@@ -1209,7 +1210,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[knowledge-guided-conditioning]] — Knowledge-Guided Conditioning，统计先验双线性调制内生–外生注意力
 - [[langevin-dynamics]] — 朗之万动力学 (Langevin Dynamics)，基于分数函数的 MCMC 采样方法
 - [[laplacian-kernel-temporal-regularization]] — Laplacian 核时域正则：度 2τ 无向 circulant 图 Laplacian 第一列 + circular convolution，Parseval 频域等价，QV 正则为其有向度 2 特例 (LCR, arXiv 2022/2024)
-- [[latent-space-future-state-prediction]] — 潜空间未来状态预测：编码真值未来观测作预测目标 + stop-gradient state matching（L1+cosine）+ 防塌缩正则，两阶段解耦动力学学习与解码（TimeAlign/LatentTSF/WorldTS）
+- [[latent-space-future-state-prediction]] — 潜空间未来状态预测：编码真值未来观测作预测目标并在潜空间预测未来状态，分「先冻逐时刻 AE 再纯潜空间训预测器」（LatentTSF）与「先联合学动力学配 VICReg 再训解码器」（WorldTS）两支（TimeAlign/LatentTSF/WorldTS）
 - [[lcr]] — LCR，非深度低秩 + Laplacian 正则凸优化插补：全局 circulant nuclear norm + 局部 Laplacian 核 circular convolution 正则，O(T log T) FFT 求解，PeMS-4W（11160×8064、约 9000 万观测）大规模验证 (arXiv 2022/2024)
 - [[leaf-kdtree]] — variant of KDTree ensuring all points in leaf nodes for spatial partitioning + BFS-based spatial locality (PatchSTG, KDD 2025)
 - [[learnable-frequency-scaling]] — learnable per-dimension frequency scaling in RoPE
