@@ -4826,8 +4826,15 @@ Tier 1 入库（arXiv:2611.13228v1，Amazon Forecasting Science / UC Berkeley / 
 ingest 报告：[[ingest-reports/2026-11-30-continuous-horizon-forecasting|WHY 报告]]
 
 
+## [2026-11-30] ingest | LatentTSF: From Observations to States — Latent Time Series Forecasting
+Tier 2 轻量化入库（ICML 2026 / PMLR 306，arXiv:2602.00297；模型无关的两阶段冻结自编码潜空间训练包装，未新建独立 `entity`/`technique` 页，汇总至 [[latent-space-future-state-prediction]]）。针对观测空间点态回归诱发内部隐表征时间跳变与频谱失真（Latent Chaos）的问题，LatentTSF 首阶段预训练并冻结逐时刻两层编码/一层解码 MLP 自编码器构建静态潜流形，次阶段将既有预测骨干通道维换为潜维并仅在潜空间以 MSE 与矩阵级 Frobenius 余弦对齐联合监督（关闭训练期观测域解码损失）。6 基准 × 6 骨干共 36 组对照中 35 组平均误差优于观测空间原版且有效秩与时间连续性同步提升；消融证实主涨点来自冻结潜流形预测本身而非观测域余弦对齐，端到端联合训练或开启观测域解码损失均恶化精度；负结果与缺口为 Traffic+DLinear 略逊原版、高维集受显存限未测 $D>C$ 扩展，及未系统对比两阶段训练耗时。
+创建的页面：[[source-2602-00297-latenttsf]]
+更新的页面：[[latent-space-future-state-prediction]]（升为双源页并建 LatentTSF vs WorldTS 二维对照表，source_count 1→2）, [[worldts]]（补同槽位阶段顺序对照与证据三行判词收口，source_count 1→2）, [[world-model]]（补 LatentTSF 迁移条目，source_count 2→3）, [[direct-forecast]]（补跨槽位正交包装与非似然方法二维矩阵，source_count 10→11）, [[jepa]]（补冻结 AE 防塌缩关联，source_count 5→6）, [[ltsf-linear]]（补 DLinear 包装结果与演进对照矩阵，source_count 7→8）, [[index]]
+ingest 报告：[[ingest-reports/2026-11-30-latenttsf|WHY 报告]]
+
+
 ## [2026-11-30] ingest | Bridging Past and Future: Distribution-Aware Alignment for Time Series Forecasting (TimeAlign)
 Tier 2 轻量化入库（ICLR 2026，arXiv:2509.14181v4，Tsinghua / UIC / DAMO Academy / Dartmouth；基于实例归一化 + 分块线性嵌入 + 残差 MLP + 反归一化，训练期增设参数独立的未来自重构分支作截断梯度锚点，以线性投影、`GELU` 平滑边距局部余弦与特征协方差外积 $L_1$ 矩阵及逆比例动态加权对齐中间隐态，推理期丢弃重构支路零开销，未为其内部积木新建独立 `technique` 页）。作者报告低开销下在 6/8 标准长程基准上优于强基线（较次优 MSE/MAE 均降约 3%/5%），接入 DLinear 与 iTransformer 作插件多数设定降幅约 1%–4%；消融显示全去对齐退化最大、全局特征协方差对齐贡献大于局部余弦对齐，但无对齐主干本身已接近强基线且主实验搜索了回看窗口长度，ETTh1/ETTh2 未超越强基线，iTransformer 插件在 Weather/Solar 退化。
 创建的页面：[[source-timealign]]
-更新的页面：[[latent-space-future-state-prediction]]（补单阶段独立重构 vs 两阶段共享潜动力学二维矩阵对比，source_count 1→2）, [[instance-normalization]]（重构为 4 轴二维对照矩阵并补入 TimeAlign 瓶颈接力 $\Delta$，source_count 12→13）, [[direct-forecast]]（将 DF 训练目标与表示校准收拢为二维矩阵并清理解释性链接，source_count 10→11）, [[distdf]]（矩阵化并补入 ICLR 2026 零推理开销分布感知跨槽位正交对照，source_count 5→6）, [[worldts]], [[world-model]], [[jepa]]（将原有纯文本 TimeAlign 补全为内链）, [[index]]
+更新的页面：[[latent-space-future-state-prediction]]（并入 TimeAlign 单阶段独立重构 vs LatentTSF/WorldTS 二维矩阵对比，source_count 2→3）, [[instance-normalization]]（重构为 4 轴二维对照矩阵并补入 TimeAlign 瓶颈接力 $\Delta$，source_count 12→13）, [[direct-forecast]]（合并训练目标与表示校准二维矩阵，source_count 11→12）, [[distdf]]（矩阵化并补入 ICLR 2026 零推理开销分布感知跨槽位正交对照，source_count 5→6）, [[worldts]], [[world-model]], [[jepa]]（将原有纯文本 TimeAlign 补全为内链）, [[index]]
 ingest 报告：[[ingest-reports/2026-11-30-timealign|WHY 报告]]

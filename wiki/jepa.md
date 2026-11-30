@@ -8,9 +8,9 @@ tags:
   - representation-learning
   - joint-embedding
 created: 2026-10-13
-last_updated: 2026-10-13
-source_count: 5
-confidence: medium
+last_updated: 2026-11-30
+source_count: 6
+confidence: high
 status: active
 ---
 
@@ -39,13 +39,13 @@ $$F_w(x,y) = \min_{z \in Z} E_w(x,y,z) = D(s_y,\ \mathrm{Pred}(s_x,\check{z})) \
 JEPA 通过两种机制建模一对多（多模态）依赖关系，避免直接在像素空间生成 $y$[^src-autonomous-machine-intelligence]：
 
 - **编码器不变性**：多个不同 $y$ 映射到同一 $s_y$ 时能量相同，消除不可预测的细节变异。
-- **隐变量 z**：$z$ 在集合 $Z$ 内变化时，$\mathrm{Pred}(s_x,Z)$ 给出多个合理解。
+- **隐变量 $z$**：$z$ 在集合 $Z$ 内变化时，$\mathrm{Pred}(s_x,Z)$ 给出多个合理解。
 
 JEPA 结合了 Joint Embedding Architecture 与 Latent-Variable Generative Architecture，区别在于预测目标为表征 $s_y$ 而非原始输入 $y$[^src-autonomous-machine-intelligence]。
 
 ## 训练
 
-JEPA 可使用对比方法训练，但在高维空间样本效率低（见 [[non-contrastive-ssl]]）。非对比（正则化）路线包含四项信息准则（Figure 13）[^src-autonomous-machine-intelligence]：
+JEPA 可使用对比方法训练，但在高维空间样本效率低（见 [[non-contrastive-ssl]]）。非对比（正则化）路线包含四项信息准则[^src-autonomous-machine-intelligence]：
 
 1. 最大化 $s_x$ 关于 $x$ 的信息量
 2. 最大化 $s_y$ 关于 $y$ 的信息量
@@ -68,17 +68,17 @@ Sobal 等人针对 JEPA 在固定干扰噪声下的表征行为展开实证检�
 
 **对照**：JEPA+[[vicreg|VICReg]]、JEPA+SimCLR（InfoNCE）、重建、逆动力学建模（IDM），外加 Supervised（误差下界）与 Center（误差上界）[^src-jepa-focus-on-slow-features]。
 
-**结果**（Figure 3）：无干扰时各方法均有效；重建在 $\alpha \le 1.5$ 各设置下保持有效；JEPA 在 fixed 噪声下失效（structured 与 uniform 均失效），原因为模型聚焦背景噪声而忽略移动点；changing 噪声下各方法均有效；未重新调参时 JEPA 仍能适应更强 changing 噪声，而重建在 changing uniform 噪声下性能显著退化（附录 A.5）。IDM 在各情形均有效，但 3 点实验显示其仅捕捉与 agent 动作相关的点[^src-jepa-focus-on-slow-features]。
+**结果**：无干扰时各方法均有效；重建在 $\alpha \le 1.5$ 各设置下保持有效；JEPA 在 fixed 噪声下失效（structured 与 uniform 均失效），原因为模型聚焦背景噪声而忽略移动点；changing 噪声下各方法均有效；未重新调参时 JEPA 仍能适应更强 changing 噪声，而重建在 changing uniform 噪声下性能显著退化。IDM 在各情形均有效，但 3 点实验显示其仅捕捉与 agent 动作相关的点[^src-jepa-focus-on-slow-features]。
 
-**理论解释**（§2.1）：VICReg 与 SimCLR 目标可被平凡解最小化：编码器直接提取时间不变的噪声作为表征，predictor 收敛为恒等映射。此时 VICReg 的三项准则同时达到全局最优：不变性预测项（均方误差）因表征时间恒定为 0（Eq 1）；方差项（hinge loss）在噪声跨 episode 标准差达到阈值 $\sigma$ 时为 0（Eq 3）；协方差项因噪声分量跨 episode 统计独立、非对角协方差为 0 而降为 0（Eq 4）。SimCLR 依据 Wang & Isola 定理 1，在正对完全对齐且编码在单位超球面上均匀分布时 InfoNCE 取极小值，平凡解同时满足两条件。该失效源于伪相关（spurious correlation）：训练目标促使模型捕捉时间维度的慢特征，当固定背景噪声为输入中最慢特征时，表征会完全被噪声占据[^src-jepa-focus-on-slow-features]。
+**理论解释**：VICReg 与 SimCLR 目标可被平凡解最小化：编码器直接提取时间不变的噪声作为表征，predictor 收敛为恒等映射。此时 VICReg 的不变性预测项因表征时间恒定为 0，方差项在噪声跨 episode 标准差达到阈值 $\sigma$ 时为 0，协方差项因噪声分量跨 episode 统计独立而降为 0。SimCLR 在正对完全对齐且编码在单位超球面上均匀分布时 InfoNCE 取极小值，平凡解同时满足两条件。该失效源于伪相关（spurious correlation）：训练目标促使模型捕捉时间维度的慢特征，当固定背景噪声为输入中最慢特征时，表征会完全被噪声占据[^src-jepa-focus-on-slow-features]。
 
-**3 点数据集**（附录 A.6，Table 1，17 步 RMSE，3 seeds）：三个图像通道分别对应动作控制点、动作未知的随机点与静止点。VICReg 仅捕捉静止点（静止 0.066±0.026，动作控制点 0.277±0.041，随机点 0.273±0.044）；SimCLR 表现类似（0.025±0.001 / 0.193±0.001 / 0.193±0.002）；IDM 仅捕捉动作控制点（0.035±0.000）而忽略静止点（0.272±0.000）；重建对两类点均有捕捉（0.021±0.001 / 0.026±0.002），Supervised 为 0.010±0.001 / 0.005±0.000[^src-jepa-focus-on-slow-features]。
+**3 点数据集（17 步 RMSE，3 seeds）**：三个图像通道分别对应动作控制点、动作未知的随机点与静止点。VICReg 仅捕捉静止点（静止 $0.066\pm 0.026$，动作控制点 $0.277\pm 0.041$，随机点 $0.273\pm 0.044$）；SimCLR 表现类似（$0.025\pm 0.001$ / $0.193\pm 0.001$ / $0.193\pm 0.002$）；IDM 仅捕捉动作控制点（$0.035\pm 0.000$）而忽略静止点（$0.272\pm 0.000$）；重建对两类点均有捕捉（$0.021\pm 0.001$ / $0.026\pm 0.002$），Supervised 为 $0.010\pm 0.001$ / $0.005\pm 0.000$[^src-jepa-focus-on-slow-features]。
 
-**局限**（附录 A.8）：实验基于 toy dataset，结论外推至复杂视频与大模型尚待检验，且仅覆盖 VICReg 与 SimCLR 两种 JEPA 目标。改进方案包括：输入采用图像差分或光流；引入层级架构（[[hierarchical-jepa|H-JEPA]]）；修改目标函数以惩罚表征在时间维度的恒定性[^src-jepa-focus-on-slow-features]。
+**局限**：实验基于 toy dataset，结论外推至复杂视频与大模型尚待检验，且仅覆盖 VICReg 与 SimCLR 两种 JEPA 目标。改进方案包括：输入采用图像差分或光流；引入层级架构（[[hierarchical-jepa|H-JEPA]]）；修改目标函数以惩罚表征在时间维度的恒定性[^src-jepa-focus-on-slow-features]。
 
 ## 范围
 
-失效实证基于单点 toy 环境与线性探针，复杂场景下的表现仍待验证。层级扩展见 [[hierarchical-jepa]]，作为世界模型的定位见 [[world-model]]，能量模型背景见 [[energy-based-model]]。「编码未来观测、在表征空间预测」的思想也已落地到时序预测（[[source-timealign|TimeAlign]]、LatentTSF、WorldTS），见 [[latent-space-future-state-prediction]][^src-worldts]。
+失效实证基于单点 toy 环境与线性探针，复杂场景下的表现仍待验证。层级扩展见 [[hierarchical-jepa]]，作为世界模型的定位见 [[world-model]]，能量模型背景见 [[energy-based-model]]。「编码未来观测、在表征空间预测」的思想也已落地到时序预测（[[source-timealign|TimeAlign]]、[[source-2602-00297-latenttsf|LatentTSF]]、[[worldts|WorldTS]]），其中 LatentTSF 通过首阶段预训练并冻结自编码器来规避联合训练中的表征塌缩[^src-2602-00297-latenttsf]，见 [[latent-space-future-state-prediction]][^src-worldts]。
 
 ## Related Pages
 
@@ -97,3 +97,4 @@ Sobal 等人针对 JEPA 在固定干扰噪声下的表征行为展开实证检�
 [^src-worldts]: [[source-worldts]]
 [^src-visreg]: [[source-visreg]]
 [^src-lejepa]: [[source-lejepa]]
+[^src-2602-00297-latenttsf]: [[source-2602-00297-latenttsf]]

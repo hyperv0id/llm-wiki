@@ -6,9 +6,9 @@
 - `wiki/source-timealign.md` — WHY：源文件轻量化摘要（`source_count: 1`），记录分布偏移导致低频偏置的矛盾、去黑话双支路与双粒度隐态对齐配方、三行实验判词（6/8 胜出但无对齐主干已近强基线、ETTh1/ETTh2 未赢、iTransformer 插件在 Weather/Solar 退化）及论文自述局限
 
 ## 修改
-- `wiki/latent-space-future-state-prediction.md` — WHY：该技术页原有未建链的 `TimeAlign` 谱系占位，现补充正交设计决策轴二维对照矩阵与单阶段独立自重构 vs 两阶段共享潜动力学机制对比，`source_count` 1→2
+- `wiki/latent-space-future-state-prediction.md` — WHY：该技术页合并 LatentTSF 后已为双源，现将 TimeAlign 补入正交设计决策轴二维对照矩阵，呈现单阶段独立自重构 vs 冻结潜流形 vs 两阶段共享潜动力学三支机制对比，`source_count` 2→3
 - `wiki/instance-normalization.md` — WHY：将 12+ 篇源的对照整理为「作用位置 × 统计作用域 × 分布偏移应对机制 × 推理开销」二维决策矩阵，并补入 TimeAlign 保留前端历史 RevIN、以训练期未来自重构隐态锚点校准高频与分布特征的瓶颈接力 $\Delta$，`source_count` 12→13
-- `wiki/direct-forecast.md` — WHY：将 DF 训练目标与表示校准升级收拢为二维正交对照矩阵并补入 TimeAlign（中间隐态对齐槽位），清理 `## Related` 裸链接逗号拼接，`source_count` 10→11
+- `wiki/direct-forecast.md` — WHY：合并 DF 训练目标与表示校准二维正交对照矩阵并补入 TimeAlign（中间隐态对齐槽位），`source_count` 11→12
 - `wiki/distdf.md` — WHY：将 `FreDF/DistDF/QDF/AliO/TimeAlign/ReNF` 收拢为作用槽位二维对照矩阵，明确两者同为 ICLR 2026 零推理开销分布感知方案的跨槽位正交关系（输出端联合分布 BW vs 隐层未来自重构锚点），`source_count` 5→6
 - `wiki/worldts.md`、`wiki/world-model.md`、`wiki/jepa.md` — WHY：将正文中原有纯文本 `TimeAlign` 升级为 `[[source-timealign|TimeAlign]]` 双向链接，未改动既有论断与 `source_count`
 - `wiki/index.md` — WHY：在 `## Sources` 按字母序插入 `[[source-timealign]]`，并同步更新 `[[latent-space-future-state-prediction]]` 一行摘要
