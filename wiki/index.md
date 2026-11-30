@@ -89,6 +89,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[source-conformer]] — ConFormer: Conditional Transformer for accident-informed traffic forecasting (KDD 2026)
 - [[source-consistency-models]] — Consistency Models: one-step generation (ICML 2023)
 - [[source-constrained-text-fusion]] — Constrained Text Fusion / CFA: naive add/concat often hurts vs unimodal; low-rank plug-in (KDD ’26 MILETS, arXiv:2603.22372)
+- [[source-continuous-horizon-forecasting]] — Continuous Horizon Forecasting (CH)：以步长测度积分统一递归/直接/多步策略，并用 DeepONet 式可分离双线性算子实现 $O(1)$ 单点查询与理论方差压低，M-series 约三分之二组合略优于多步向量法但 M4 Daily 全落后（Wolff, Olivares 等, Amazon, arXiv:2611.13228）
 - [[source-cora]] — CoRA: Covariate-Aware Adaptation of Time Series Foundation Models (ICLR 2026)
 - [[source-core-context-repetition]] — CoRe：重复上下文以包含所需文档顺序的有序子序列；与 Trace as State 的位置干预区别（Findings NAACL 2025）
 - [[source-costi]] — CoSTI: Consistency models for (a faster) spatio-temporal imputation, 一致性训练直接适配 MTSI，1–2 步采样替代扩散插补 50–100 步去噪，作者报告插补时间最多降低 98%（KBS 327 (2025) 114117, Elsevier 正式排版）
@@ -1035,6 +1036,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[content-condenser-reconstruction]] — MindTS's IB-based redundancy filtering and cross-modal reconstruction (ICLR 2026)
 - [[context-aware-units]] — ConAU, K≪N learnable shared context vectors forming STOP's centralized interaction hub for OOD robustness + inductive learning (ICML 2025)
 - [[contextual-pattern-bank]] — incrementally expandable parametric memory with prompt-based gating and dual-stream attention keys for CSTF (STBP, ICLR 2026)
+- [[continuous-horizon-forecasting]] — Continuous Horizon Forecasting (CH)：步长测度统一 REC/DIR/MS + DeepONet 式可分离双线性连续算子 $\theta(y_{:t})^\top\phi(h)$，实现 $O(1)$ 单点查询、通用算子逼近与凸核假设下估计方差占优（Amazon, arXiv:2611.13228）
 - [[continuous-prompt-parameter-pool]] — node-level dynamically expandable learnable parameters for CSTF, expand (heterogeneity) + compress (low-rank), from EAC (ICLR 2025)
 - [[contract-and-broadcast-mechanism]] — CBSA's core two-stage operation: contraction + broadcast
 - [[contrastive-diffusion-alignment]] — InfoNCE-equivalent contrastive fine-tuning aligning mobile traffic with urban context features (UoMo, KDD 2025)

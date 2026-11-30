@@ -1,0 +1,2487 @@
+                                                            Continuous Horizon Forecasting
+                                                      Malcolm Wolffa,∗, Elliott Zackronea , Souhaib Ben Taiebc ,
+                                                            Michael W. Mahoneya,b , Kin G. Olivaresa
+                                                               a
+                                                               Forecasting Science, Amazon, New York, NY
+                                                                 b
+                                                                   University of California, Berkeley, CA
+arXiv:2611.13228v1 [stat.ML] 9 Nov 2026
+
+
+
+
+                                                       c
+                                                         Mohamed bin Zayed University of Artificial Intelligence, UAE
+
+
+
+
+                                          Abstract
+                                          Multi-horizon forecasting has been dominated by discrete forecast strategies
+                                          that treat model outputs as fixed-vectors or recurrently create them. In this
+                                          paper, we introduce the Continuous Horizon (CH) strategy that generalizes
+                                          upon recursive, direct, and multi-step strategies by redefining forecasts as
+                                          a continuous operator and the forecast horizon as a query variable rather
+                                          than an index. We present the theoretical foundations for the CH strategy,
+                                          a Universal Operator Approximation Theorem, and a continuous-horizon
+                                          bias-variance decomposition that formally proves the estimation variance
+                                          improvements of CH over the discrete strategies. We validate the CH strategy
+                                          empirically through a simulation study, and on 16 large-scale datasets from the
+                                          M-series benchmark, showing how CH achieves competitive RMSE accuracy,
+                                          while uniquely enabling parallel inference, targeted horizon querying, and
+                                          interpolation and extrapolation across unseen horizons.
+
+
+                                          1. Introduction
+                                              Multi-horizon forecasting has been dominated by discrete strategies: multi-
+                                          step (MS; [7, 4]), direct (DIR; [15]) and recurrent (REC) [6]. Although
+                                          tree-based machine learning models [35], neural architectures [49, 10, 44], and
+                                          foundation models [20, 18, 2, 64, 26] have advanced rapidly, multi-horizon
+                                          forecast strategies have remained fixed for nearly a decade: multi-step fixed-
+                                          grid outputs or recurrent rollouts [54, 57], with their known trade-offs in error
+                                          accumulation, output dimension, and inability to query arbitrary horizons [5].
+
+                                            ∗
+                                                Corresponding Author
+                                                Email address: wolfmalc@amazon.com (Malcolm Wolff)
+                 Table 1: Desirable properties of forecasting strategies.
+
+   Property                             Recursive   Direct   Multi-Step   Continuous Horizon
+   Low Bias                                ✗          ✓          ✓                ✓
+   Low Variance                            ✗          ✗          ✗                ✓
+   Inference parallelism                   ✗          ✓          ✓                ✓
+   Targeted horizon querying               ✗          ✓          ✗                ✓
+   Unseen Horizon inter/extrapolation      ✗          ✗          ✗                ✓
+   Joint horizon modeling                  ✗          ✗          ✓                ✓
+
+
+
+    We argue that this discrete view of multi-horizon strategies is a historical
+artifact rather than a necessity. Time series forecasting has long recognized
+future trajectories as inherently continuous phenomena [51, 33, 12, 34]. In
+this paper, we elevate this continuous data approach into a forecast strat-
+egy: Continuous Horizon (CH). We reveal that discrete strategies are coarse
+discretizations of CH’s continuous-horizon forecast operator, we unlock theo-
+retical understanding and showcase the strategy’s empirical advantages:
+
+  (i) Universal Approximation & Unseen Horizons: We theoretically
+      and empirically show that the Continuous Horizon (CH) strategy can
+      approximate any continuous function across arbitrary horizons, including
+      fractional horizons and those unseen during training.
+ (ii) Continuous Bias-Variance Dominance: We extend the discrete
+      MSE decomposition framework of Ben Taieb and Atiya [5] to continuous
+      time, formally proving how CH leverages continuous effective horizon
+      information to reduce estimation variance over traditional multi-step
+      (MS) and direct (DIR) strategies.
+(iii) Accuracy, Computational Efficiency & Parallelism: CH achieves
+      competitive accuracy results on the M-series benchmark (16 large-scale
+      datasets), while enabling flexible inference that supports both targeted
+      single-horizon queries and batched parallel inference.
+
+    The remainder of this paper is structured as follows. Section 2 introduces
+the multi-horizon forecasting notation. Section 3 presents the theoretical
+foundations of the CH strategy. Section 4 conducts simulation of the strate-
+gies’ bias-variance behavior. Section 5 investigates the strategies’ horizon
+interpolation and extrapolation capabilities. Section 6 presents the empiri-
+cal results of the M-series and inference computational complexity analysis.
+Section 7 hosts the discussion and Section 8 concludes.
+
+                                               2
+      yt−3, yt−2,   yt−1,   yt     ŷt+1                       yt−5,   yt−4,   yt−3,   yt−2   ŷt−1   ŷt     ŷt+1
+
+      yt−3, yt−2,   yt−1,   yt     ŷt+1   ŷt+2               yt−4,   yt−3,   yt−2,   yt−1    ŷt    ŷt+1   ŷt+2
+
+      yt−3, yt−2,   yt−1,   yt     ŷt+1   ŷt+2   ŷt+3       yt−3,   yt−2,   yt−1,   yt     ŷt+1   ŷt+2   ŷt+3
+
+
+
+                    (a) Recursive                                              (b) Multi-Step
+
+
+     yt−5, yt−4,    yt−3,   yt−2   ŷt−1                       yt−5,   yt−4,   yt−3,   yt−2            g(h | y:t−2)
+
+     yt−5, yt−4,    yt−3,   yt−2           ŷt                 yt−4,   yt−3,   yt−2,   yt−1            g(h | y:t−1)
+
+     yt−5, yt−4,    yt−3,   yt−2                   ŷt+1       yt−3,   yt−2,   yt−1,   yt              g(h | y:t )
+
+
+
+                      (c) Direct                                       (d) Continuous Horizon
+
+    Figure 1: Multi-horizon forecast strategies and the continuous-horizon paradigm.
+
+
+2. Multi-Horizon Forecasting
+    Here we introduce general multi-horizon forecasting task notation. Let the
+forecast creation date be denoted by the index t. We denote the functional
+random variable as Y , we denote its historical discrete observations at FCD t as
+y:t = [y1 , y2 , . . . , yt ], for a single horizon h the variable of interest is the future
+behavior of Yt+h , for H horizons Yt+1:t+H = [Yt+1 , Yt+2 , . . . , Yt+H ] ∈ RH .
+    Following the functional time series view [33, 51], we assume that the
+target variable comes from a continuous process:
+            Yt+h = f (h | y:t ) + ϵt+h ,                   where f (· | y:t ) ∈ C([0, H])                             (1)
+   with f a continuous data generating process (DGP), and ϵt+h is a zero-
+mean noise term. The DGP coincides with the conditional expectation,
+E[Yt+h | y:t ] = f (h | y:t ) = µt+h|t .
+   We denote the h-step ahead forecast ŷt+h = g(h | y:t ), where g is the
+model. We denote vector outputs ŷt+1:t+H = [ŷt+1 , ŷt+2 , . . . , ŷt+H ] ∈ RH . The
+model’s input handling and the structure of its forecast output ŷt+1:t+H define
+the overarching multi-horizon forecasting strategy.
+
+                                                           3
+2.1. Multi-Horizon Forecast Strategies
+    Inspired by the taxonomy of Ben Taieb et al. [6], we distinguish the
+primary variants of the multi-horizon forecast strategy: recursive, direct,
+multi-step and continuous horizon.
+   • Recursive (REC): A single one-step-ahead model, that is, iterated
+     H-times, by feeding each prediction back as input for the next step.
+     It is a simple and parameter efficient approach that suffers from error
+     accumulation.
+              ŷt+h = g (1 | y:t , ŷt+1 , . . . , ŷt+h−1 ) ,      h = 1, . . . , H.   (2)
+
+   • Direct (DIR): H separate models are trained, one per horizon. Each
+     model directly predicts the value of step h without dependencies on
+     intermediate predictions. It avoids error accumulation, but assumes
+     conditional independence and is less statistically efficient.
+                            ŷt+1:t+H = [g1 (y:t ) , . . . , gH (y:t )].                (3)
+
+   • Multi-Step (MS): Also known as multiple-input multiple output. A
+     single model outputs all H-forecasts simultaneously as a vector. It
+     preserves the stochastic dependencies between horizons, as it does not
+     assume conditional independence.
+                                  ŷt+1:t+H = g (y:t ) ∈ RH .                           (4)
+
+   • Continuous Horizon (CH): A single model produces the forecast on
+     horizon h through a continuous function conditioned on h.
+                          ŷt+h = g(h | y:t ),       g(· | y:t ) ∈ C([0, H]),
+                                    K
+                                    X                                                   (5)
+                    g(h | y:t ) =         θ k (y:t ) ϕk (h).
+                                    k=1
+
+    The Continuous Horizon strategy generalizes the other three: recursive,
+direct, and multi-step forecasts are all discretizations of a continuous horizon
+operator, obtained by evaluating an operator at fixed integer grid points or
+by iterating a one-step map. Redefining the forecast from a discrete mapping
+to an operator that returns a forecast function, that can be thought as the
+asymptotic limit of a forecast horizon grid. In this work we use a flexible
+bilinear parametrization of CH, similar to that of the Hyndman and Shahid
+Ullah [33] and the branch-trunk architectures [39].
+
+                                              4
+3. Theoretical Foundations
+3.1. Parameter Learning
+    Estimation of a forecasting model g is carried out according to
+                                    T      Z H
+                           1X
+                                                                                  (6)
+                                                                        
+             ŵ := arg min                       L yt+h , g(h | y:t , w) dρ(h).
+                      w    T t=1            0
+
+
+where the forecaster parameters w are selected to minimize loss L. Strategies
+can be identified by a way to select horizons on which to train. We can
+describe a common learning objective using a horizon-selector measure ρ on
+the horizon interval [0, H] that specifies the lead times entering the objective:
+a point
+   PH mass δh for the REC and DIR strategies,            the empirical measure
+H
+ 1
+        δ
+     j=1 hj for MS,  and  the uniform   measure   1
+                                                  H
+                                                    dh for the CH strategy.
+
+3.2. Mean Squared Error Decomposition Analysis
+    A deep understanding of the performance of forecasting strategies can be
+gained through the analysis of the mean squared error decomposition into
+bias and variance components.
+
+Lemma 1 (MSE decomposition). The forecast MSE at horizon h can be
+decomposed as
+              h                                    i
+                                            2
+                   
+   MSEh = Ey:t Eε,D (yt+h − g(h | y:t , ŵ)) | y:t
+                |             {z                   }
+                                   MSEh (y:t )
+                 h                                                          2
+           = Ey:t Eε (yt+h − µt+h|t )2 | y:t + µt+h|t − ED [g(h | y:t , ŵ)]
+                                           
+                  |          {z             } |             {z               }    (7)
+                               Nh (y:t )                           Bh (y:t )
+                                                                         i
+                     + ED (g(h | y:t , ŵ) − ED [g(h | y:t , ŵ)])2 | y:t .
+                         
+                       |                      {z                         }
+                                                  Vh (y:t )
+
+
+This decomposition separates the error at each horizon into an irreducible
+noise term Nh , a squared bias term Bh , and an estimation variance term Vh .
+The noise Nh is the conditional variance of yt+h around the optimal forecast
+µt+h|t ; it is irreducible, set by the DGP rather than the model, and typically
+grows with the horizon. The squared bias Bh measures how far the average
+fitted forecast ED [g(h | y:t , ŵ)] sits from µt+h|t , and reflects the model’s lack
+
+                                                 5
+of flexibility to represent the target variable. The estimation variance Vh
+measures the sensitivity of the fitted forecast to the particular training samples,
+and shrinks as the effective number of observations informing ŵ grows.
+Lemma 2 (Bias decomposition). The squared bias decomposes as
+         h                             2 i
+Bh = Ey:t µt+h|t − ED [g(h | y:t , ŵ)]
+                                                                                   
+                                                                               2
+                                                                                  
+   = Ey:t  µt+h|t − g(h | y:t , w⋆ ) + g(h | y:t , w⋆ ) − ED [g(h | y:t , ŵ)]
+                                      
+                                                                                    .
+          
+             |         {z             } |                 {z                    }
+                     approximation                        estimation
+                                                                             (8)
+The approximation term measures the discrepancy between the optimal forecast
+µt+h|t and the best forecast attainable by the model, independent of any estima-
+tion of a finite-sample; the estimation term measures how the training-average
+estimator departs from that best-in-class forecast under a finite sample.
+   Model selection trades bias Bh against variance Vh ; the two results below
+show how the Continuous Horizon strategy controls each in turn.
+Theorem 1 (Universal Operator Approximation Theorem). Let Y ⊂ Rt
+be a compact input domain of historical observations y:t ∈ Y and [0, H]
+be a compact forecast horizon interval. Let the DGP process of the target
+variable be governed by a continuous operator such as F : Y → C([0, H]),
+with F (y:t ) = f (· | y:t ). Then for any accuracyPK     ϵ > 0, there exists a neural
+                                            ⋆
+network approximation g (h | y:t , w ) = k=1 θ k (y:t ) · ϕk (h), composed of
+a finite set of continuous neural basis functions {ϕk (h)}K        k=1 and coefficient
+                       K
+mappings {θ k (y:t )}k=1 , such that:
+         Z H
+              (f (h | y:t ) − g (h | y:t , w⋆ ))2 dh
+          0
+            Z H                   K
+                                                         !2                        (9)
+                                 X
+        =         f (h | y:t ) −      θ k (y:t ) · ϕk (h) dh < ϵ, ∀y:t ∈ Y.
+            0                   k=1
+    Theorem 1 resembles the operator approximation results of Chen and Chen
+[14], which also support the DeepONet [39] and Fourier neural operators [38],
+and the neural basis approximation theorem of NHITS [10]. We include
+Theorem 1 to show that the separable bilinear decoder in Eq. (5) loses no
+expressiveness and to bound the approximation term of Bh (Lemma 2). Proof
+available in Appendix A.
+
+                                          6
+    Effective Horizon Info eff   1.6                                                                            1.6
+
+
+
+
+                                                                                     Estimation Variance V(h)
+                                 1.5                                                                            1.4
+                                 1.4                                                                            1.2
+                                 1.3                                CH ceiling
+                                                                    MS grid                                     1.0
+                                 1.2                                DIR = 1
+                                                                                                                0.8
+                                 1.1                                                                                                               DIR
+                                                                                                                0.6
+                                 1.0                                                                                                               MS (H = 10)
+                                                                                                                0.4                                CH
+                                 0.9
+                                       1    2     4        8   16     32    64                                        1       2    3     4   5     6    7       8
+                                            MS grid resolution H                                                                       Horizon h
+                        (a) Effective Horizon Information                                                             (b) Estimation Variance
+
+Figure 2: Effective information and estimation variance for different MS resolution and
+forecast horizon. The estimation variance of CH dominates both MS and DIR.
+
+
+Theorem 2 (Continuous Horizon Variance Dominance). Consider residuals
+(yt+h − ŷt+h ) and let K(h, h′ ) ∈ [0, 1] be a stationary, non-increasing, strictly
+convex kernel that describes the residual covariance at horizons h, h′ , so that
+K(h, h′ ) = K(|h−h′ |). For the multi-step discrete forecast grid [1, 2, . . . , H] ⊂
+[0, H], we define the effective horizon information ratio as:
+
+              H2                                                                                                                        H2
+    MS
+   Ieff = PH PH                                                            and             CH
+                                                                                          Ieff = RH RH                                                      .       (10)
+                                           h=1     h′ =1   K(h, h′ )                                                      0       0
+                                                                                                                                    K(h, h′ ) dhdh′
+
+Then, the effective horizon information of the CH, MS, and DIR strategies
+obeys the inequality:
+                                DIR
+                           1 = Ieff    MS
+                                    < Ieff    CH
+                                           < Ieff .                  (11)
+Consequently, for a matched capacity of shared parameters P , the estimation
+variance satisfies the following:
+
+                                                 VCH (h) < VMS (h) < VDIR (h),                                            ∀h ∈ [0, H],                              (12)
+
+
+
+    The proof of the variance dominance theorem is available in Appendix B.
+
+
+
+
+                                                                                 7
+                        REC            DIR              MS           CH            noise                                                                     REC           DIR             MS          CH
+                 MSE                 squared bias            variance          bias2+variance                                                      LAR                           STAR                        NLAR
+           15
+
+
+
+
+                                                                                                         squared bias
+                                 4                                                                                                                                 100
+                                                                                                                                     100                                                        101
+           10
+ T = 50
+
+
+
+
+                                 2                      5                      5
+            5                                                                                                                        10 2                          10 2                         10 1
+                                 0                      0                      0
+           15                                                                                                                                                      101
+                                 4                                                                                                   101
+
+
+
+
+                                                                                                         bias2 + variance variance
+                                                                                                                                                                                                100
+ T = 100
+
+
+
+
+           10                                           5                      5
+                                 2                                                                                                   10 1                          10 1                         10 2
+            5
+                                 0                      0                      0
+           15                                                                                                                                                      101
+                                 4                                                                                                   101                                                        101
+ T = 400
+
+
+
+
+           10                                           5                      5
+                                 2                                                                                                   10 1                          10 1
+            5                                                                                                                                                                                   10 1
+                                 0                      0                      0
+                   10       20            10       20           10        20               10   20                                      10 1           100            10 1           100           10 1           100
+                horizon h              horizon h             horizon h              horizon h                                               observation noise             observation noise            observation noise
+
+                   (a) LAR MSE decomposition                                                                                         (b) Bias–variance versus predictability
+
+Figure 3: (a) MSE decomposition for a LAR DGP. (b) Bias–variance components across
+noise levels for NLAR, STAR, and LAR processes. CH improves the bias–variance tradeoff
+compared to MS and DIR strategies, an advantage that grows in higher-noise regimes. The
+dashed Naive-1 reference (bias2 +variance row) bounds the useful noise range: the learned
+strategies stay below it where the process is predictable; its collapse toward the irreducible
+noise floor marks the loss of predictability.
+
+
+4. Bias and Variance Analysis by Simulation
+            To validate Theorem 2, we do two simulation studies.
+
+4.1. Controlled Basis Experiment.
+    We replace the learned neural components with a fixed basis of polynomials
+and harmonics, and we use a Gaussian process as the DGP. Thus, the
+experiment measures only the estimation variance. Figure 2 shows that, with
+the matched parameters, CH is confirmed to have a lower estimation variance
+V (h) than MS and DIR on all horizons.
+
+4.2. Classical Autoregressive DGPs.
+    The second study uses the DGPs and the Monte Carlo protocol of Ben
+Taieb and Atiya [5]. We use an MQForecaster [63] with a CH decoder. The
+model must learn both the coefficient mappings and the basis functions ϕ̂k (h).
+We use three autoregressive processes: a linear autoregression (LAR; 9), a non-
+linear autoregression (NLAR; 43, 37), and a smooth-transition autoregression
+(STAR; 19, 59). Appendix C gives the details of the DGPs.
+    Figure 3(a) shows the MSE decomposition of the LAR process for different
+training lengths T . On this linear process, MS, DIR, and CH have a bias
+near zero. DIR has a high estimation variance, because it fits independent
+
+                                                                                                     8
+                            Mean-reverting                  Aperiodic                     Periodic                         QP (slow)                    QP (fast)
+                   2                               2                                                             2.0                           2
+                                                                                2
+                   1                               1                                                             1.5                           1
+                   0                               0                                                             1.0
+        y
+
+
+
+                                                                                1                                                              0
+                   1                               1                                                             0.5
+                                                                                0                                0.0                           1
+                                 0          20                0          20                   0           20                 0          20                0          20
+
+                 0.25                            0.20
+(RMSE optimal)
+
+
+
+
+                                                                              0.15                                                           0.15
+  RMSE regret
+
+
+
+
+                 0.20                            0.15                                                          0.100
+                 0.15                            0.10                         0.10                             0.075                         0.10
+                 0.10                                                                                          0.050
+                                                 0.05                         0.05                                                           0.05
+                 0.05                                                                                          0.025
+                        0       10         20           0    10         20           0        10         20            0    10         20           0    10         20
+                               horizon h                    horizon h                     horizon h                        horizon h                    horizon h
+                                                                    MS               CH            DIR           REC
+
+
+Figure 4: Interpolation and extrapolation on five Gaussian processes. Top: A sampled
+history (gray) and the exact posterior mean with its 10–90% band. The dotted line shows
+the end of the training grid (h = 12). Bottom: The RMSE regret at each horizon
+(Eq. (14)). A regret of zero is optimal. CH has the lowest regret on almost all seen and
+unseen horizons. MS and DIR are shown only on their training grid.
+
+
+parameters for each horizon. MS decreases the variance, because it shares
+parameters across a discrete grid of horizons. CH has the lowest estimation
+variance and the lowest total error at all horizons h. Appendix C.2 and
+Appendix C.3 repeat the bias-variance analysis for NLAR and STAR.
+   Figure 3(b) shows the bias–variance components when we increase the
+observation noise, which is a proxy for a weaker correlation between horizons.
+When noise increases, the estimation variance of DIR and MS increases rapidly.
+The shared continuous basis of CH regularizes the fit across horizons. At the
+highest noise level, CH has approximately 40 to 55% lower variance than DIR
+on all three DGPs. CH also has the lowest total error on NLAR and STAR,
+but on LAR, REC has a lower total error.
+
+5. Interpolation and Extrapolation to Unseen Horizons
+    Discrete strategies such as MS and DIR give forecasts only at fixed horizons.
+CH can query its basis functions ϕk (h) at any real h. Thus, CH can interpolate
+at fractional horizons, for example h = π, and it can extrapolate to unseen
+horizons. Of the discrete strategies, only the recurrent rollout of REC can
+also extrapolate. To show these capabilities, we simulate continuous-time
+Gaussian processes in five persistence regimes: mean-reverting, aperiodic,
+periodic, and slow and fast quasi-periodic (Figure 4, Appendix D).
+
+                                                                                          9
+Table 2: Interpolation and extrapolation on five Gaussian-process regimes (RMSE, lower is
+better). All strategies train on the horizons h ≤ 12. We evaluate on the seen integers, the
+unseen half-integers (interpolation), and the unseen integers up to h = 24 (extrapolation).
+For the half-integers, MS and DIR use linear interpolation between their output horizons.
+MS and DIR have no output for h > 12, but CH and REC give forecasts for these horizons.
+The best value in each block is bold.
+
+                             Seen (h ≤ 12)                     Interpolation         Extrapolation
+    Process           CH      MS     DIR     REC          CH   MS     DIR      REC    CH     REC
+    Mean-reverting   0.873   0.934   0.915   0.939    0.872    0.932 0.908 0.937     1.211   1.280
+    Aperiodic        0.733   0.759   0.754   0.763    0.730    0.753 0.746 0.758     1.054   1.110
+    Periodic         0.568   0.581   0.581   0.617    0.568    0.576 0.575 0.613     0.607   0.649
+    QP (slow)        0.623   0.640   0.639   0.671    0.623    0.636 0.633 0.670     0.756   0.780
+    QP (fast)        0.689   0.716   0.712   0.743    0.688    0.712 0.705 0.740     0.940   0.975
+
+
+
+    We train the MQForecaster model on the integer horizons h ≤ 12. We
+evaluate it on three sets of horizons: the seen integers, the unseen half-integers
+(interpolation), and the unseen integers up to h = 24 (extrapolation). For
+the half-integer horizons, MS and DIR use linear interpolation between their
+two adjacent output horizons. We measure the accuracy with the RMSE and
+with the regret relative to the exact analytical posterior.
+                                v
+                                u            T X
+                                u     1     X
+               RMSE(y, ŷ) =    t                   (yt+h − ŷt+h )2 ,        (13)
+                                   T × |H| t=1 h∈H
+
+               Regret(y, ŷ, µ) = RMSE(y, ŷ) − RMSE(y, µt+h|t ),                                    (14)
+    where H is a set of uniformly spaced query horizons, and µt+h|t = f (h | y:t )
+is the exact conditional mean of Section 2. For the seen and the interpolation
+sets, H ⊂ [0, H]. For the extrapolation set, H ⊂ (H, 2H].
+    Figure 4 (bottom) and Table 2 show that CH has the lowest error on
+all five processes and on all three sets of horizons. Under interpolation, CH
+has a lower error than the interpolated MS and DIR forecasts. Appendix E
+explains this result as manifestation of aliasing of a discrete horizon grid.
+    In extrapolation, CH reverts to the unconditional mean on the aperiodic
+processes and follows the cyclic dynamics with small ripples. The REC
+rollout has a higher error than CH on all five processes. For periodic targets,
+Theorem 3 (Appendix J) extends the approximation guarantee beyond the
+training horizons [0, H].
+
+
+                                                     10
+                                                                                         Decoder
+
+
+                                                                              ŷt+1              ŷt+2               ŷt+π
+
+
+
+          Decoder            Decoder              Decoder
+
+           t−2                 t−1                  t                                                   ̂ ⋅ ϕ̂ (h)
+                                                                                      g(h ∣ y:t ) = Σk θt,k  k
+                                                                     c(ag)
+                                                                      t
+
+
+                                                                              h=1              h=2               h=π
+            ̂
+           θt−2                ̂
+                              θt−1                  θt̂
+
+
+
+                  CNN, LSTM, S4, or Transformer
+
+
+
+
+          yt−2                yt−2                 yt−2
+
+
+
+                            Encoder
+
+
+
+
+Figure 5: Continuous Horizon (CH) decoder within the MQForecaster architecture.
+Instead of outputting a discrete vector, the CH forecast strategy outputs a function
+g(h | y:t ), capable of evaluating continuous horizons h ∈ [0, H] on demand. This enables
+direct evaluation at arbitrary continuous lead times (including unseen interpolated and
+extrapolated steps) while maintaining parameter sharing for lower estimation variance.
+Holding the backbone fixed isolates the strategy, confirming that the CH advantages
+generalize across encoders.
+
+
+6. Empirical Evaluation
+6.1. Neural Forecast Architecture
+    We evaluate all strategies within the unified MQForecaster architec-
+ture [63, 46] sequence-to-sequence model [16]. Its modular encoder-decoder
+design provides a natural testbed to isolate the impact of the forecasting
+strategy while holding architecture constant (Figure 5). Historical realizations
+y:t are encoded into a hidden state θ k (y:t ).
+
+                                                    θ k (y:t ) = Encoder (y:t )                                              (15)
+    A decoder then maps the hidden state to the forecast. We keep the encoder
+fixed and change only the decoder to realize each forecast strategy.
+    The strategies MS and DIR instantiate the decoder exactly as their
+taxonomy definitions (Section 2) prescribe, replacing the abstract function g
+with an MLP acting on the hidden state; therefore, we omit their repetition
+
+                                                                11
+                                Validation
+                       800      Test
+
+
+
+               Value
+                       600
+                       400
+                                      23             -25           -27           -29               1
+                                                                                                1-3 2-0
+                                                                                                        1
+                                 0-01-           0-01          0-01          0-01            0-0 750-0
+                             175             175           175           175           1 7 5    1
+                                                             Date
+Figure 6: Temporal cross-validation on an M4 hourly series, with training (blue), validation
+(yellow, H), and test (salmon, 2H) regions.
+
+
+here. For the REC strategy, we employ a similar approach to that of the
+DeepAR decoding strategy [54].
+    To enable the CH strategy, we use a bilinear expansion approximator
+informed by the universal approximation theorem (Theorem 1):
+                                         K
+                                         X
+                   g(h | y:t ) =                 θ k (y:t ) · ϕk (h),                  ϕ0 (h) = 1,              (16)
+                                           k=0
+
+
+where the constant basis function ϕ̂0 = 1 gives a level θ̂ t,0 that is the same for
+all horizons. The horizon basis functions are a learned embedding table; see the
+ablation study in Appendix F, where we explore basis variants. Based on this
+ablation, we use tabular embedding basis functions (K = 16). Appendix H.4
+describes the controlled learning objective of the M-series experiments.
+
+6.2. Benchmark Datasets
+    We evaluate our approach on the M-series benchmark, comprising 16
+large-scale datasets with more than 100,000 series from the competitions
+M1 [40], M3 [41], M4 [42], and Tourism [3]. Following recent literature [47, 50],
+we use temporal cross-validation by holding out the final 3H observations
+per series (Details in Appendix G): the first H form the validation window,
+and the final 2H comprise the test window (Figure 6). Rolling the test FCD
+forward yields H overlapping evaluations covering [T − 2H + 1, T ]. Denoting
+the final series index by T , the data partitions are defined as:
+
+   ytrain = y : T −3H ,        yvalidation = yT −3H+1 : T −2H ,                        ytest = yT −2H+1 : T .   (17)
+
+
+
+                                                            12
+Table 3: Empirical evaluation of point forecasts. Relative Average RMSE (relAvgRMSE)
+with the Naive baseline, averaged over 5 runs. Lower measurements are preferred; values
+below 1 beat the Naive. The methods without standard deviation have deterministic
+solutions. For each encoder we compare four forecasting strategies: our Continuous Horizon
+(CH), multi-step (MS), direct (DIR), and recurrent (REC).
+                                        LSTM                                           CNN                                  Transformer                                          S4                          StatsForecast
+           Freq     CH         MS              DIR     REC         CH         MS             DIR     REC         CH         MS      DIR          REC         CH         MS             DIR        REC        ETS     ARIMA
+ M1        M      0.8098     0.8784        0.9244     0.9281     0.8226     0.9023       0.9150     0.9928     0.9022     0.9373     0.9715     0.9741     0.8705     0.8781          0.9366     0.9891     0.7347   0.7625
+                  (0.0060)   (0.0061)      (0.0048)   (0.0149)   (0.0050)   (0.0078)     (0.0222)   (0.0417)   (0.0226)   (0.0095)   (0.0215)   (0.0082)   (0.0120)   (0.0078)        (0.0277)   (0.0159)    (-)      (-)
+           Q      0.9305     0.9441        0.9616     0.9172     0.9185     0.9359       0.9969     1.2225     1.0004     1.0238     1.0329     0.9454     0.9160     0.9031          1.0435     0.9264     0.8998   0.9071
+                  (0.0264)   (0.0207)      (0.0314)   (0.0268)   (0.0053)   (0.0179)     (0.0244)   (0.1147)   (0.0809)   (0.0178)   (0.0515)   (0.0251)   (0.0214)   (0.0047)        (0.0234)   (0.0235)    (-)      (-)
+           Y      0.8426     0.7564        0.7958     0.9285     0.8014     0.8323       0.7367     0.7786     0.6896     0.8307     0.8448     0.8032     0.7384     0.7950          0.7750     0.8660     0.7854   0.7696
+                  (0.0245)   (0.0207)      (0.0240)   (0.0805)   (0.0122)   (0.0289)     (0.0473)   (0.0353)   (0.0267)   (0.0770)   (0.0720)   (0.0530)   (0.0328)   (0.0281)        (0.0434)   (0.0559)    (-)      (-)
+
+
+ M3        O      0.2348     0.2429        0.2414     0.2651     0.1844     0.2192       0.2422     0.3834     0.2507     0.2798     0.4130     0.2930     0.1870     0.1979          0.2568     0.3134     0.7146   0.7259
+                  (0.0020)   (0.0214)      (0.0069)   (0.0159)   (0.0012)   (0.0033)     (0.0078)   (0.0712)   (0.0121)   (0.0099)   (0.1321)   (0.0233)   (0.0030)   (0.0040)        (0.0153)   (0.0200)    (-)      (-)
+           M      0.6973     0.7134        0.7807     0.8662     0.7222     0.7445       0.7465     1.1237     0.7618     0.7904     0.8213     1.0170     0.7115     0.7353          0.7503     0.9843     0.8380   0.8490
+                  (0.0042)   (0.0071)      (0.0062)   (0.0261)   (0.0011)   (0.0028)     (0.0036)   (0.0447)   (0.0169)   (0.0098)   (0.0168)   (0.0674)   (0.0034)   (0.0059)        (0.0046)   (0.0255)    (-)      (-)
+           Q      0.7962     0.8061        0.8685     0.9332     0.7849     0.8035       0.8541     1.0807     0.8780     0.9300     0.9650     0.9288     0.7561     0.7390          0.9114     0.9702     0.9206   0.9279
+                  (0.0095)   (0.0111)      (0.0113)   (0.0224)   (0.0074)   (0.0069)     (0.0126)   (0.0890)   (0.0481)   (0.0333)   (0.0137)   (0.0454)   (0.0111)   (0.0038)        (0.0040)   (0.0142)    (-)      (-)
+           Y      0.8879     0.7854        0.8758     0.9264     0.8230     0.7939       0.7772     0.9710     0.8685     0.8596     0.8605     0.8324     0.7996     0.7793          0.8778     0.9198     0.9678   1.0116
+                  (0.0130)   (0.0104)      (0.0108)   (0.0458)   (0.0100)   (0.0084)     (0.0152)   (0.0678)   (0.0674)   (0.0428)   (0.0236)   (0.0236)   (0.0240)   (0.0133)        (0.0114)   (0.0113)    (-)      (-)
+
+
+ M4        H      0.1719     0.1810        0.3916     0.6788     0.2850     0.4610       0.4739     0.7736     0.2471     0.4877     0.6908     0.9976     0.2698     0.3016          0.2773     0.7000     0.4158   0.1987
+                  (0.0016)   (0.0056)      (0.0519)   (0.1059)   (0.0097)   (0.0058)     (0.0333)   (0.0892)   (0.0157)   (0.0721)   (0.0369)   (0.0652)   (0.0030)   (0.0235)        (0.0311)   (0.0755)    (-)      (-)
+           D      0.8362     0.7923        0.8536     0.9311     0.8344     0.8293       0.8531     0.9065     0.8687     0.8401     0.8717     1.0212     0.8178     0.8068          0.8458     1.0401     0.9815   0.9879
+                  (0.0071)   (0.0122)      (0.0183)   (0.0347)   (0.0097)   (0.0067)     (0.0118)   (0.0540)   (0.0270)   (0.0190)   (0.0203)   (0.0660)   (0.0128)   (0.0098)        (0.0173)   (0.0491)    (-)      (-)
+           W      0.7839     0.7240        0.8100     0.8016     0.7662     0.7894       0.7887     0.8604     0.8286     0.8333     0.8363     0.8828     0.8055     0.7943          0.8271     0.9093     0.9507   0.9032
+                  (0.0203)   (0.0076)      (0.0089)   (0.0107)   (0.0027)   (0.0042)     (0.0155)   (0.0274)   (0.0134)   (0.0189)   (0.0155)   (0.0219)   (0.0105)   (0.0080)        (0.0210)   (0.0337)    (-)      (-)
+           M      0.7114     0.7307        0.7482     0.8337     0.7278     0.7305       0.7322     1.0405     0.7198     0.7490     0.7841     1.0134     0.7054     0.7343          0.7297     0.9806     0.8802   0.8904
+                  (0.0029)   (0.0127)      (0.0081)   (0.0181)   (0.0040)   (0.0040)     (0.0073)   (0.0623)   (0.0114)   (0.0102)   (0.0389)   (0.0716)   (0.0055)   (0.0079)        (0.0091)   (0.0358)    (-)      (-)
+           Q      0.7426     0.7373        0.7904     0.8072     0.7349     0.7398       0.7520     0.8950     0.8274     0.8158     0.8448     0.9164     0.7580     0.7591          0.7961     0.8868     0.8714   0.9143
+                  (0.0079)   (0.0083)      (0.0051)   (0.0114)   (0.0015)   (0.0023)     (0.0045)   (0.0257)   (0.0283)   (0.0165)   (0.0138)   (0.0365)   (0.0084)   (0.0077)        (0.0072)   (0.0121)    (-)      (-)
+           Y      0.8034     0.7394        0.8031     0.8642     0.7515     0.7380       0.7412     0.8591     0.7566     0.8014     0.7970     0.7406     0.7183     0.7162          0.8074     0.8417     0.8758   0.9376
+                  (0.0106)   (0.0067)      (0.0063)   (0.0467)   (0.0068)   (0.0054)     (0.0144)   (0.0541)   (0.0550)   (0.0562)   (0.0161)   (0.0237)   (0.0159)   (0.0102)        (0.0059)   (0.0122)    (-)      (-)
+
+
+ Tourism   M      0.5856     0.6011        0.7637     0.8260     0.6533     0.6772       0.6764     1.1139     0.8286     0.8171     0.8317     1.0842     0.6790     0.6217          0.6433     1.2160     0.4476   0.5026
+                  (0.0058)   (0.0157)      (0.0271)   (0.0419)   (0.0074)   (0.0085)     (0.0170)   (0.0593)   (0.0071)   (0.0070)   (0.0116)   (0.1034)   (0.0063)   (0.0066)        (0.0075)   (0.0502)    (-)      (-)
+           Q      0.6702     0.6691        0.8084     0.8133     0.6304     0.6563       0.7421     0.9466     0.8464     0.8733     0.8508     0.8725     0.6389     0.6034          0.7636     0.9239     0.6395   0.7091
+                  (0.0124)   (0.0140)      (0.0100)   (0.0174)   (0.0063)   (0.0118)     (0.0083)   (0.0314)   (0.0304)   (0.0409)   (0.0071)   (0.0487)   (0.0203)   (0.0182)        (0.0218)   (0.0283)    (-)      (-)
+           Y      1.0035     0.9265        0.9803     0.9683     0.8991     0.9517       0.9078     0.9480     0.9138     0.9556     0.9518     0.9431     0.9562     0.9523          1.0954     1.0042     0.8924   1.0213
+                  (0.0351)   (0.0113)      (0.0289)   (0.0216)   (0.0171)   (0.0139)     (0.0219)   (0.0231)   (0.0287)   (0.0456)   (0.0251)   (0.0313)   (0.0337)   (0.0127)        (0.0356)   (0.0392)    (-)      (-)
+
+
+
+
+6.3. Main Empirical Results
+    Accuracy Metrics. Following Hyndman and Koehler [32], we report
+the Relative Average RMSE (relAvgRMSE), defined as the ratio of the mean
+per-series RMSE to that of the Naive baseline:
+                                 1
+                                   PN
+                                         RMSEi (y(i) , ŷ(i) )
+                 relAvgRMSE = 1 Pi=1
+                                 N
+                                     N
+                                                                  ,  (18)
+                                         RMSE    (y (i) , ỹ(i) )
+                                 N   i=1       i
+
+where N is the number of series and y(i) , ŷ(i) , and ỹ(i) denote the target,
+model forecast and Naive baseline for series i. Computing the root per series
+before aggregation prevents large-scale series from dominating the metric.
+Values below 1 indicate an improvement over Naive.
+   Forecast Baselines. We vary MQForecaster’s encoder (Section 6.1):
+CNN [48], LSTM [24, 11], a Transformer [62], and S4 [22]. We include ETS [25]
+and ARIMA [31, 29] as baselines. Appendix H.1 gives the network hyperpa-
+rameters. Appendix H.2 discusses the parameter matching across strategies.
+   Point Forecast Results. Table 3 compares the strategies at matched
+parameter counts (Appendix H.2). Thus, a difference in accuracy comes from
+
+                                                                                                          13
+                                                                          H
+
+
+
+
+                                       Decoder operations
+  Table 4: Decoder cost of one query
+                                                                                                MS
+                h≤H     h>H                                                                     DIR
+                                                                                                REC
+         REC    O(h)    O(h)                                                                    CH
+         DIR    O(1)    O(1)†
+         MS     O(H)    O(h)†
+         CH     O(1)    O(1)
+                                                            0   20   40       60     80   100
+                                                                 Queried horizon h
+Figure 7: Targeted query decoder cost (schematic). MS forecasts all H horizons.
+DIR runs horizon-h’s model. REC rolls out h sequential steps. CH needs one readout of
+the cached basis. For h > H, MS and DIR need a new model (dashed lines and † ).
+
+
+the forecast strategy, not from the capacity of the model. CH has a lower
+relAvgRMSE than MS in 40 of the 64 encoder and frequency pairs, with a
+mean improvement of 2.6%. In 12 pairs, the improvement is greater than
+two standard errors and in 8 pairs MS is better by more than two standard
+errors. The advantage of CH increases with the horizon length, as predicted
+by Section 3. CH is better in all M4 Hourly pairs (H = 48), with a decrease
+of 38% (CNN) and 49% (Transformer), and in 14 of the 16 monthly pairs. In
+the short yearly horizons (H ≤ 6), the two strategies are approximately equal,
+and on M4 Daily, MS is lower in all four pairs. CH is also better than REC in
+58 of the 64 encoder and dataset pairs, with a mean improvement of 19%.
+    Appendix I complements the RMSE results with sMAPE and MASE,
+making our results closer to the M competitions.
+
+6.4. Inference Complexity and Parallelism
+    Beyond accuracy, strategies differ in the decoder cost of one forecast on
+a queried horizon h (Table 4, Figure 7). MS computes the full grid of H
+horizons, so a query costs O(H). REC rolls out h sequential steps, so one
+query costs O(h). DIR runs only the head of horizon h, so one query costs
+O(1), but DIR must train and store H heads.
+    The CH basis functions ϕk (h) do not depend on the history, so we cache
+them before inference. Then a query on any horizon needs only one readout,
+at a cost of O(1). For h > H, CH uses the same model. When the complete
+trajectory is necessary, CH evaluates all horizons in parallel, as MS does.
+
+
+
+
+                                            14
+7. Discussion and Related Work
+    CH extends the functional time series approach [51, 33] in three ways.
+It uses the function directly as an end-to-end forecast strategy, without an
+in-sample decomposition. It learns the full mapping with a neural network,
+without smoothing or functional principal components. It learns its basis
+with MLPs and embeddings, in place of a fixed basis. A future direction is to
+constrain the learned basis, for example, with orthonormality [51].
+    Other neural forecast architectures scratched the surface of the CH forecast
+strategy, examples include DAM [17] and NBEATS [49, 45] that uses harmonics
+and polynomial trends, NHITS [10] that use wavelets. In contrast to these
+approaches, we do not pre-conditioning the function family and rather learn
+it via embeddings, but more importantly we allow for variable length horizon
+in contrast to these architectures that have MS fixed outputs.
+    Neural DEs [13, 52, 36] learn vector fields that are integrated to obtain
+continuous-horizon trajectories. In contrast, CH retains a discrete-time
+encoder and uses a horizon-separable basis for direct, parallel evaluation
+without numerical integration. Inspired by ODEs and integrated time-series
+models (e.g., ARIMA), a promising direction is to apply CH to first differences
+and integrate predictions to recover forecast levels, potentially improving
+robustness to non-stationary trends.
+    Our simulations decompose only the point-forecast errors. A probabilistic
+extension can use the decomposition of Hersbach [23], to study the uncertainty,
+calibration, and reliability tradeoffs of different forecast strategies.
+    Ben Taieb and Atiya [5] proposed discrete hybrid strategies, such as
+DirRec, that combine the low variance of recursive forecasts with the low
+bias of direct forecasts. A hybrid of discrete strategies and CH is a further
+direction for very long horizons.
+    Current foundation forecasting models use a fixed output grid or a recursive
+rollout [20, 2, 18, 64, 26] and truncate a long output to get a shorter horizon.
+CH gives only the necessary horizons, so its integration with foundation
+models is a promising direction.
+
+
+
+
+                                      15
+8. Conclusion
+    We introduced the Continuous Horizon (CH) forecast strategy, and con-
+ducted a comprehensive theoretical investigation of the properties of CH,
+showing that it provides universal approximation guaranties for forecasting
+operators. Furthermore, we proved that, under reasonable assumptions, the
+estimation variance of CH improves on that of discrete strategies because CH
+makes a more efficient use of the information from the horizon.
+    We validated these theoretical findings through simulation studies and
+bias-variance decompositions, demonstrating that CH achieves a bias profile
+comparable to DIR and MS with a lower estimation variance. Beyond fixed
+grid training, CH demonstrates strong accuracy in both interpolation and
+extrapolation regimes, forecasting horizons unseen during training.
+    CH achieves competitive accuracy. It has a lower relAvgRMSE than MS in
+40 of the 64 encoder and frequency pairs of the M-series benchmark. Finally,
+we highlight the substantial computational efficiency of CH, particularly its
+ability to execute targeted horizon queries in constant time.
+
+References
+ [1] Acosta, J., et al., 2026. Effective sample size for functional spatial data.
+     arXiv preprint arXiv:2601.20812 .
+ [2] Ansari, A.F., Stella, L., Turkmen, C., Zhang, X., Mercado, P., Shen, H.,
+     Shchur, O., Rangapuram, S.S., Arango, S.P., Kapoor, S., Zschiegner,
+     J., Maddix, D.C., Mahoney, M.W., Torkkola, K., Wilson, A.G., Bohlke-
+     Schneider, M., Wang, Y., 2024. Chronos: Learning the language of time
+     series. arXiv:2403.07815.
+ [3] Athanasopoulos, G., Hyndman, R.J., Song, H., Wu, D.C., 2011. The
+     Tourism forecasting competition. International Journal of Forecast-
+     ing 27, 822–844. URL: https://www.sciencedirect.com/science/
+     article/pii/S016920701000107X, doi:https://doi.org/10.1016/j.
+     ijforecast.2010.04.009. special Section 1: Forecasting with Arti-
+     ficial Neural Networks and Computational Intelligence. Special Section
+     2: Tourism Forecasting.
+ [4] Bao, Y., Xiong, T., Hu, Z., 2014. Multi-step-ahead time series pre-
+     diction using multiple-output support vector regression. Neurocomput-
+     ing 129, 482–493. URL: https://www.sciencedirect.com/science/
+
+                                      16
+    article/pii/S092523121300917X, doi:https://doi.org/10.1016/j.
+    neucom.2013.09.010.
+
+ [5] Ben Taieb, S., Atiya, A.F., 2015. A bias and variance analysis for
+     multistep-ahead time series forecasting. IEEE transactions on neural
+     networks and learning systems 27, 62–76. URL: https://ieeexplore.
+     ieee.org/document/7064712.
+
+ [6] Ben Taieb, S., Bontempi, G., Atiya, A.F., Sorjamaa, A., 2012. A
+     review and comparison of strategies for multi-step ahead time series
+     forecasting based on the NN5 forecasting competition. Expert Systems
+     with Applications 39, 94–103. URL: https://arxiv.org/abs/1108.
+     3259.
+
+ [7] Ben Taieb, S., Sorjamaa, A., Bontempi, G., 2010. Multiple-output
+     modeling for multi-step-ahead time series forecasting. Neurocomput-
+     ing 73, 1950–1957. URL: https://www.sciencedirect.com/science/
+     article/pii/S0925231210001013, doi:https://doi.org/10.1016/j.
+     neucom.2009.11.030. subspace Learning / Selected papers from the
+     European Symposium on Time Series Prediction.
+
+ [8] de Boor, C., 1978. A Practical Guide to Splines. volume 27 of Applied
+     Mathematical Sciences. Springer-Verlag, New York.
+
+ [9] Box, G.E., Jenkins, G.M., Reinsel, G.C., Ljung, G.M., 2015. Time series
+     analysis: forecasting and control. John Wiley & Sons.
+
+[10] Challu, C., Olivares, K.G., Oreshkin, B.N., Ramirez, F.G., Canseco,
+     M.M., Dubrawski, A., 2023. N-HiTS: Neural hierarchical interpolation
+     for time series forecasting, in: AAAI, pp. –. URL: https://arxiv.org/
+     abs/2201.12886.
+
+[11] Chang, S., Zhang, Y., Han, W., Yu, M., Guo, X., Tan, W., et al.,
+     2017. Dilated recurrent neural networks, in: 31st Conference on Neural
+     Information Processing Systems, pp. –.
+
+[12] Chapados, N., Bengio, Y., 2007. Augmented functional time se-
+     ries representation and forecasting with gaussian processes, in: Platt,
+     J., Koller, D., Singer, Y., Roweis, S. (Eds.), Advances in Neu-
+     ral Information Processing Systems, Curran Associates, Inc.. pp. –.
+
+
+                                    17
+    URL: https://proceedings.neurips.cc/paper_files/paper/2007/
+    file/81e74d678581a3bb7a720b019f4f1a93-Paper.pdf.
+
+[13] Chen, R.T.Q., Rubanova, Y., Bettencourt, J., Duvenaud, D., 2018. Neu-
+     ral ordinary differential equations, in: Advances in Neural Information
+     Processing Systems, pp. –.
+
+[14] Chen, T., Chen, H., 1995. Universal approximation theorem for operators
+     to neural networks. IEEE Transactions on Neural Networks 6, 911–917.
+     doi:10.1109/72.392253.
+
+[15] Chevillon, G., 2007. Direct multi-step estimation and forecasting. Journal
+     of Economic Surveys 21, 746–785. doi:https://doi.org/10.1111/j.
+     1467-6419.2007.00518.x.
+
+[16] Cho, K., van Merrienboer, B., Gülçehre, Ç., Bougares, F., Schwenk, H.,
+     Bengio, Y., 2014. Learning phrase representations using RNN encoder-
+     decoder for statistical machine translation. Proceedings of the 2014 Con-
+     ference on Empirical Methods in Natural Language Processing (EMNLP)
+     abs/1406.1078, 1724–1734. URL: http://arxiv.org/abs/1406.1078,
+     arXiv:1406.1078.
+
+[17] Darlow, L., Deng, Q., Hassan, A., Asenov, M., Singh, R., Joosen, A.,
+     Barker, A., Storkey, A., 2024. Dam: Towards a foundation model for
+     forecasting, in: International Conference on Learning Representations
+     (ICLR), pp. –.
+
+[18] Das, A., Kong, W., Sen, R., Zhou, Y., 2024. A decoder-only foundation
+     model for time-series forecasting. URL: https://arxiv.org/abs/2310.
+     10688, arXiv:2310.10688.
+
+[19] Fan, J., Yao, Q., 2005. Nonlinear Time Series: Nonparametric and
+     Parametric Methods. Springer Science & Business Media.
+
+[20] Garza, A., Mergenthaler-Canseco, M., 2023. Timegpt. URL: https:
+     //arxiv.org/abs/2310.03589, arXiv:2310.03589.
+
+[21] Griffith, D.A., 2005. Effective geographic sample size in the presence of
+     spatial autocorrelation. Annals of the Association of American Geogra-
+     phers 95, 740–760.
+
+
+                                     18
+[22] Gu, A., Goel, K., Ré, C., 2022. Efficiently modeling long sequences
+     with structured state spaces, in: International Conference on Learning
+     Representations, pp. –. URL: https://arxiv.org/abs/2111.00396.
+
+[23] Hersbach, H., 2000. Decomposition of the continuous ranked probability
+     score for ensemble prediction systems. Weather and Forecasting 15,
+     559–570.
+
+[24] Hochreiter, S., Schmidhuber, J., 1997. Long short-term memory. Neural
+     Computation 9, 1735–1780.
+
+[25] Holt, C.C., 1957. Forecasting seasonals and trends by exponentially
+     weighted moving averages. (O.N.R. Memorandum No. 52) URL: https:
+     //doi.org/10.1016/j.ijforecast.2003.09.015.
+
+[26] Hoo, S.B., Müller, S., Salinas, D., Hutter, F., 2024. The tabular foun-
+     dation model tabPFN outperforms specialized time series forecasting
+     models based on simple features, in: NeurIPS 2024 Third Table Repre-
+     sentation Learning Workshop, pp. –. URL: https://openreview.net/
+     forum?id=H02X7RO3OC.
+
+[27] Hornik, K., 1991. Approximation capabilities of multilayer feed-
+     forward networks. Neural Networks 4, 251–257. URL: https://
+     www.sciencedirect.com/science/article/pii/089360809190009T,
+     doi:https://doi.org/10.1016/0893-6080(91)90009-T.
+
+[28] Huber, P.J., 1967. The behavior of maximum likelihood estimates under
+     nonstandard conditions, in: Proceedings of the Fifth Berkeley Symposium
+     on Mathematical Statistics and Probability, University of California Press.
+     pp. 221–233.
+
+[29] Hyndman, R.J., Athanasopoulos, G., Garza, A., Challu, C., Mergen-
+     thaler, M., Olivares, K.G., 2026. Forecasting: Principles and Prac-
+     tice, the Pythonic Way. OTexts, Melbourne, Australia. Available at
+     https://otexts.com/fpppy/.
+
+[30] Hyndman, R.J., Billah, B., 2003. Unmasking the theta method.
+     International Journal of Forecasting 19, 287–290. URL: https://
+     www.sciencedirect.com/science/article/pii/S0169207001001431,
+     doi:https://doi.org/10.1016/S0169-2070(01)00143-1.
+
+
+                                      19
+[31] Hyndman, R.J., Khandakar, Y., 2008. Automatic time series forecasting:
+     The forecast package for r. Journal of Statistical Software, Articles 27, 1–
+     22. URL: https://www.jstatsoft.org/v027/i03, doi:10.18637/jss.
+     v027.i03.
+
+[32] Hyndman, R.J., Koehler, A.B., 2006.       Another look at mea-
+     sures of forecast accuracy. International Journal of Forecasting
+     22, 679 – 688. URL: http://www.sciencedirect.com/science/
+     article/pii/S0169207006000239, doi:https://doi.org/10.1016/j.
+     ijforecast.2006.03.001.
+
+[33] Hyndman, R.J., Shahid Ullah, M., 2007. Robust forecasting of
+     mortality and fertility rates: A functional data approach. Compu-
+     tational Statistics & Data Analysis 51, 4942–4956. URL: https://
+     www.sciencedirect.com/science/article/pii/S0167947306002453,
+     doi:https://doi.org/10.1016/j.csda.2006.07.028.
+
+[34] Hyndman, R.J., Shang, H.L., 2009. Forecasting functional time series.
+     Journal of the Korean Statistical Society 38, 199–211. URL: https://
+     www.sciencedirect.com/science/article/pii/S1226319209000398,
+     doi:https://doi.org/10.1016/j.jkss.2009.06.002.
+
+[35] Januschowski, T., Wang, Y., Torkkola, K., Erkkilä, T., Hasson, H.,
+     Gasthaus, J., 2022. Forecasting with trees. International Journal of
+     Forecasting 38, 1473–1481.
+
+[36] Kidger, P., Morrill, J., Foster, J., Lyons, T., 2020. Neural controlled
+     differential equations for irregular time series, in: Advances in Neural
+     Information Processing Systems, pp. 6696–6707. URL: https://arxiv.
+     org/abs/2005.08926.
+
+[37] Kock, A.B., Teräsvirta, T., 2011. Forecasting with nonlinear time series
+     models, in: Clements, M.P., Hendry, D.F. (Eds.), Oxford Handbook of
+     Economic Forecasting. Oxford University Press, pp. 61–87.
+
+[38] Li, Z., Kovachki, N., Azizzadenesheli, K., Liu, B., Bhattacharya, K.,
+     Stuart, A., Anandkumar, A., 2021. Fourier neural operator for paramet-
+     ric partial differential equations. URL: https://arxiv.org/abs/2010.
+     08895, arXiv:2010.08895.
+
+
+                                      20
+[39] Lu, L., Jin, P., Pang, G., Zhang, Z., Karniadakis, G.E., 2021. Learning
+     nonlinear operators via DeepONet based on the universal approximation
+     theorem of operators. Nature Machine Intelligence 3, 218–229. doi:10.
+     1038/s42256-021-00302-5.
+[40] Makridakis, S., Andersen, A., Carbone, R., Fildes, R., Hibon, M.,
+     Lewandowski, R., Newton, J., Parzen, E., Winkler, R., 1982. The
+     accuracy of extrapolation (time series) methods: Results of a fore-
+     casting competition. Journal of Forecasting 1, 111–153. doi:https:
+     //doi.org/10.1002/for.3980010202.
+[41] Makridakis, S., Hibon, M., 2000. The M3-competition: results, con-
+     clusions and implications. International Journal of Forecasting 16, 451–
+     476. URL: https://www.sciencedirect.com/science/article/pii/
+     S0169207000000571, doi:https://doi.org/10.1016/S0169-2070(00)
+     00057-1. the M3- Competition.
+[42] Makridakis, S., Spiliotis, E., Assimakopoulos, V., 2020. The M4
+     competition: 100,000 time series and 61 forecasting methods. In-
+     ternational Journal of Forecasting 36, 54–74. URL: https://www.
+     sciencedirect.com/science/article/pii/S0169207019301128,
+     doi:https://doi.org/10.1016/j.ijforecast.2019.04.014.        m4
+     Competition.
+[43] Medeiros, M.C., Teräsvirta, T., Rech, G., 2006. Building neural network
+     models for time series: A statistical approach. Journal of Forecasting 25,
+     49–75.
+[44] Nie, Y., Nguyen, N.H., Sinthong, P., Kalagnanam, J., 2023. A time
+     series is worth 64 words: Long-term forecasting with transformers, in:
+     International Conference on Learning Representations, pp. –.
+[45] Olivares, K.G., Challu, C., Marcjasz, G., Weron, R., Dubrawski, A.,
+     2023a. Neural basis expansion analysis with exogenous variables: Fore-
+     casting electricity prices with NBEATSx. International Journal of Fore-
+     casting 39, 901–921.
+[46] Olivares, K.G., Meetei, N., Ma, R., Reddy, R., Cao, M., Dicker, L.,
+     2023b. Probabilistic hierarchical forecasting with deep poisson mix-
+     tures. International Journal of Forecasting Preprint version available at
+     arXiv:2110.13179. URL: https://arxiv.org/abs/2110.13179.
+
+                                      21
+[47] Olivares, K.G., Wolff, M., Konstantinova, T., Ramasubramanian, S.,
+     Oreshkin, B., Wilson, A.G., Potapczynski, A., Potosnak, W., Cao, M.,
+     Mahoney, M.W., Efimov, D., 2025. A realistic evaluation of cross-
+     frequency transfer learning and foundation forecasting models, in: Thirty-
+     Ninth Annual Conference on Neural Information Processing Systems
+     NeurIPS 2025, NeurIPS 2025, San Diego, USA. pp. –. URL: https:
+     //arxiv.org/abs/2411.05852, arXiv:2411.05852.
+
+[48] van den Oord, A., Dieleman, S., Zen, H., Simonyan, K., Vinyals, O.,
+     Graves, A., Kalchbrenner, N., Senior, A.W., Kavukcuoglu, K., 2016.
+     WaveNet: A generative model for raw audio. Computer Research
+     Repository abs/1609.03499. URL: http://arxiv.org/abs/1609.03499,
+     arXiv:1609.03499.
+
+[49] Oreshkin, B.N., Carpov, D., Chapados, N., Bengio, Y., 2020. N-beats:
+     Neural basis expansion analysis for interpretable time series forecasting,
+     in: ICLR, pp. –.
+
+[50] Potosnak, W., Wolff, M., Cao, M., Ma, R., Konstantinova, T., Efimov, D.,
+     Mahoney, M.W., Oreshkin, B.N., Olivares, K.G., 2026. Forking-sequences:
+     Statistically and computationally efficient multi-horizon forecasting with
+     reduced volatility. Transactions on Machine Learning Research URL:
+     https://openreview.net/forum?id=dXdycy7WCX.
+
+[51] Ramsay, J.O., Silverman, B.W., 2005. Functional Data Analysis. Springer
+     Series in Statistics. 2nd ed., Springer, New York. doi:10.1007/b98888.
+
+[52] Rubanova, Y., Chen, R.T.Q., Duvenaud, D., 2019. Latent ordinary
+     differential equations for irregularly-sampled time series, in: Advances in
+     Neural Information Processing Systems, pp. –.
+
+[53] Sagawa, S., Koh, P.W., Hashimoto, T.B., Liang, P., 2020. Distribu-
+     tionally robust neural networks for group shifts: On the importance of
+     regularization for worst-case generalization, in: International Conference
+     on Learning Representations (ICLR), pp. –.
+
+[54] Salinas, D., Flunkert, V., Gasthaus, J., Januschowski, T., 2020. Deepar:
+     Probabilistic forecasting with autoregressive recurrent networks. Interna-
+     tional Journal of Forecasting 36, 1181–1191.
+
+
+                                      22
+[55] Semenoglou, A.A., Spiliotis, E., Makridakis, S., Assimakopoulos,
+     V., 2021.     Investigating the accuracy of cross-learning time se-
+     ries forecasting methods.      International Journal of Forecasting
+     37, 1072–1084. URL: https://www.sciencedirect.com/science/
+     article/pii/S0169207020301850, doi:https://doi.org/10.1016/j.
+     ijforecast.2020.11.009.
+
+[56] Shannon, C.E., 1949. Communication in the presence of noise. Proceed-
+     ings of the IRE 37, 10–21. doi:10.1109/JRPROC.1949.232969.
+
+[57] Smyl, S., 2019. A hybrid method of exponential smoothing and recurrent
+     neural networks for time series forecasting. International Journal of
+     Forecasting , –doi:10.1016/j.ijforecast.2019.03.017.
+
+[58] Syntetos, M., Boylan, J., Croston, J., 2005. On the categorization of
+     demand patterns. Journal of the Operational Research Society 56, –.
+     doi:10.1057/palgrave.jors.2601841.
+
+[59] Teräsvirta, T., Tjøstheim, D., Granger, C.W., 2010. Modelling Nonlinear
+     Economic Time Series. Oxford University Press.
+
+[60] van der Vaart, A.W., 1998. Asymptotic Statistics. Cambridge Series in
+     Statistical and Probabilistic Mathematics, Cambridge University Press.
+
+[61] Vallejos, R., Osorio, F., 2014. Effective sample size of spatial process
+     models. Spatial Statistics 9, 66–92.
+
+[62] Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones, L., Gomez,
+     A.N., Kaiser, Ł., Polosukhin, I., 2017. Attention is all you need, in:
+     Advances in Neural Information Processing Systems (NIPS), pp. 5998–
+     6008.
+
+[63] Wen, R., Torkkola, K., Narayanaswamy, B., Madeka, D., 2017. A
+     multi-horizon quantile recurrent forecaster, in: In Proceedings of 31st
+     Conference on Neural Information Processing Systems Time Series
+     Workshop., pp. –. URL: https://www.amazon.science/publications/
+     a-multi-horizon-quantile-recurrent-forecaster.
+
+[64] Woo, G., Liu, C., Kumar, A., Xiong, C., Savarese, S., Sahoo, D., 2024.
+     Unified training of universal time series forecasting transformers. URL:
+     https://arxiv.org/abs/2402.02592, arXiv:2402.02592.
+
+                                     23
+[65] Xie, S.M., Pham, H., Dong, X., Du, N., Liu, H., Lu, Y., Liang, P., Le,
+     Q.V., Ma, T., Yu, A.W., 2023. DoReMi: Optimizing data mixtures speeds
+     up language model pretraining, in: Advances in Neural Information
+     Processing Systems (NeurIPS), pp. –.
+
+
+
+
+                                    24
+Appendix A. Universal Operator Approximation Theorem
+    In this appendix, we prove the universal approximation theorem introduced
+in Section 3. We use the Stone-Weierstrass theorem to prove the density
+of finite sum approximation functions, and complement with the universal
+approximation theorem applied to its components.
+
+Lemma 3. Let Y ⊂ Rt be a compact domain and [0, H] ⊂ R+ a compact
+horizon interval. Let f : Y × [0, H] → R given by (y:t , h) 7→ f (h | y:t ) be
+a continuous forecast function. Then, for any ϵ > 0, there exists a finite
+integer K ∈ N and continuous functions θ ⋆k : Y → R and ϕ⋆k : [0, H] → R for
+k = 1, . . . , K such that:
+                                                  K
+                                                  X
+                     sup         f (h | y:t ) −         θ ⋆k (y:t )ϕ⋆k (h) < ϵ
+               y:t ∈Y, h∈[0,H]                    k=1
+
+Proof. The Cartesian product of two compact sets Y × [0, H] is compact in
+Rt+1 . Consider the set of finite separable functions:
+
+           (K                                                                    )
+            X
+      A=           θ k (y:t )ϕk (h) : K < ∞, θ k ∈ C(Y), ϕk ∈ C([0, H])
+             k=1
+
+   We verify that A forms a subalgebra of C(Y × [0, H]) that satisfies the
+conditions of the Stone-Weierstrass Theorem.
+   1. Contains Constants: Taking θ(y:t ) = 1 and ϕ(h) = c shows c ∈ A.
+   2. Closed under Addition and Multiplication: For any g1 , g2 ∈ A, g1 + g2 ∈
+      A and g1 g2 ∈ A by expansion of finite sums.
+   3. Point Separation: For (y, h) ̸= (y′ , h′ ), if y ̸= y′ , choose θ(y) = yi
+      (where coordinate yi ̸= yi′ ) and ϕ(h) = 1. If h ̸= h′ , choose θ(y) = 1
+      and ϕ(h) = h.
+    By the Stone-Weierstrass Theorem, A is dense in C(Y × [0, H]) equipped
+with the uniform norm. Therefore, for any f ∈ C(Y × [0, H]) and any ϵ > 0,
+there exists some element in A within the distance ϵ of f , establishing the
+existence of finite K and continuous functions {θ ⋆k }K
+                                                      k=1 , {ϕk }k=1 .
+                                                              ⋆ K
+
+
+
+
+                                            25
+Lemma 4. Let {ϕ⋆k }K
+                   k=1 be a finite set of continuous functions
+
+                                  ϕ⋆k : [0, H] → R,
+
+where [0, H] ⊂ R+ is compact. Then, for all ϵ > 0, there exist neural networks
+
+                                       {ϕk }K
+                                            k=1
+
+such that
+
+                 sup |ϕ⋆k (h) − ϕk (h)| < ϵ,          k = 1, . . . , K.   (A.1)
+                h∈[0,H]
+
+
+Proof. This lemma is a direct consequence of the neural universal approxima-
+tion theorem [27]. Since every ϕ⋆k is continuous in the compact domain [0, H],
+a non-polynomial activated feedforward neural network can approximate ϕ⋆k
+uniformly to arbitrary precision. As the number of functions K is finite, the
+approximation can be constructed for every k ∈ {1, . . . , K} using the same
+target precision ϵ.
+
+Lemma 5. Let {θ ⋆k }K
+                    k=1 be a finite set of continuous coefficient mappings
+
+                                     θ ⋆k : Y → R,
+
+where Y ⊂ Rt is compact. Then, for all ϵ > 0, there exist neural networks
+
+                                        {θ k }K
+                                              k=1
+
+such that
+
+                sup |θ ⋆k (y:t ) − θ k (y:t )| < ϵ,   k = 1, . . . , K.   (A.2)
+               y:t ∈Y
+
+
+Proof. As in Lemma 4, this follows from the neural universal approximation
+theorem. Since every θ ⋆k is continuous in the compact domain Y, there exists
+a neural network θ k that approximates it uniformly with arbitrary precision.
+Since K is finite, the approximation can be constructed simultaneously for
+all coefficient mappings.
+
+
+
+
+                                           26
+Theorem 1. Let Y ⊂ Rt be a compact domain of historical observations y:t
+and let [0, H] ⊂ R+ be a compact forecast horizon interval. Let a continuous
+forecast operator be
+
+                     F : Y → C([0, H]),             F (y:t ) = f (· | y:t ),
+    where C([0, H]) is equipped with the uniform norm. Then, for all ϵ >
+0, there exists a finite K ∈ N, a set of continuous neural network basis
+functions {ϕk (h)}K    k=1 , and neural coefficient mappings {θ k (y:t )}k=1 , collected
+                                                                         K
+
+in the parameter vector w , such that the neural forecaster g(h | y:t , w⋆ ) =
+                                 ⋆
+
+   k=1 θ k (y:t ) ϕk (h) approximates f uniformly over the horizon,
+PK
+
+                  sup |f (h | y:t ) − g (h | y:t , w⋆ )| < ϵ,            ∀y:t ∈ Y.   (A.3)
+                 h∈[0,H]
+
+
+Because [0, H] has finite length, this uniform bound implies the squared-error
+bound
+          Z H
+               (f (h | y:t ) − g (h | y:t , w⋆ ))2 dh < H ϵ2 , ∀y:t ∈ Y, (A.4)
+             0
+
+which is the form that controls the squared approximation bias Bh of Lemma 1.
+Proof. Since
+                                   F : Y → C([0, H])
+is continuous under the uniform norm, the associated joint forecast function
+
+                   f : Y × [0, H] → R,              (y:t , h) 7→ f (h | y:t ),
+
+is continuous.
+     Using Lemma 3, for all ϵ1 > 0, there exist finite K and continuous functions
+θ ⋆k and ϕ⋆k such that
+                                               K
+                                               X
+                   sup sup f (h | y:t ) −             θ ⋆k (y:t )ϕ⋆k (h) < ϵ1 .      (A.5)
+                  y:t ∈Y h∈[0,H]
+                                               k=1
+
+   Let
+                                              K
+                                              X
+                             ⋆
+                            gK (h | y:t ) =         θ ⋆k (y:t )ϕ⋆k (h)
+                                              k=1
+
+denote this finite separable approximation.
+
+                                              27
+   We now approximate the two ingredients of gK  ⋆
+                                                   .
+   Using Lemma 4, for all ϵ2 > 0, there exist basis functions ϕk such that
+
+                               sup |ϕ⋆k (h) − ϕk (h)| < ϵ2 .                            (A.6)
+                             h∈[0,H]
+
+
+    Using Lemma 5, for all ϵ3 > 0, there exist coefficients θ k such that
+
+                             sup |θ ⋆k (y:t ) − θ k (y:t )| < ϵ3 .                      (A.7)
+                             y:t ∈Y
+
+
+    Define the neural forecast approximation as
+                                                 K
+                                                 X
+                                          ⋆
+                          g(h | y:t , w ) =            θ k (y:t )ϕk (h),
+                                                 k=1
+
+
+where the single finite parameter vector w⋆ = wθ,1
+                                               ⋆              ⋆      ⋆              ⋆
+                                                                                        
+                                                   , . . . , wθ,K , wϕ,1 , . . . , wϕ,K
+concatenates the weights of the K coefficient networks {θ k }K      k=1 (each with
+weights wθ,k ) and the K basis networks {ϕk }k=1 (each with weights wϕ,k
+           ⋆                                   K                                    ⋆
+                                                                                       ).
+Since K is finite and each network has finitely many weights, w is finite- ⋆
+
+dimensional.
+   To conclude, we combine the finite separable approximation, the neural
+basis approximation, and the neural coefficient approximation.
+   Using the triangular inequality,
+
+                 sup |f (h | y:t ) − g(h | y:t , w⋆ )|
+                h∈[0,H]
+                                              K
+                                              X
+                ≤ sup f (h | y:t ) −                θ ⋆k (y:t )ϕ⋆k (h)
+                   h∈[0,H]                    k=1
+                              K
+                              X                              K
+                                                             X                          (A.8)
+                  + sup               θ ⋆k (y:t )ϕ⋆k (h) −         θ ⋆k (y:t )ϕk (h)
+                     h∈[0,H] k=1                             k=1
+                             XK                              XK
+                  + sup               θ ⋆k (y:t )ϕk (h) −          θ k (y:t )ϕk (h) .
+                     h∈[0,H] k=1                             k=1
+
+
+
+
+                                                28
+   Bounding each supremum through the triangle inequality over the sum,
+                       sup |f (h | y:t ) − g(h | y:t , w⋆ )|
+                      h∈[0,H]
+                                 K
+                                 X
+                      ≤ ϵ1 +           |θ ⋆k (y:t )| sup |ϕ⋆k (h) − ϕk (h)|
+                                                 h∈[0,H]                           (A.9)
+                                 k=1
+                             K
+                             X
+                         +         |θ ⋆k (y:t ) − θ k (y:t )| sup |ϕk (h)|.
+                             k=1                           h∈[0,H]
+
+    Using continuity in compact domains, the finite collections {θ ⋆k } and {ϕk }
+are uniformly bounded. Let
+        Mθ = max sup |θ ⋆k (y:t )|,            and Mϕ = max sup |ϕk (h)|.
+                  1≤k≤K y:t ∈Y                                   1≤k≤K h∈[0,H]
+
+   Then
+        sup |f (h | y:t ) − g(h | y:t , w⋆ )| < ϵ1 + KMθ ϵ2 + KMϕ ϵ3 .            (A.10)
+      h∈[0,H]
+
+   Finally, the three approximation accuracies can be chosen
+                       ϵ            ϵ                ϵ
+                 ϵ1 = ,      ϵ2 =       ,     ϵ3 =       ,
+                       3          3KMθ             3KMϕ
+which gives the uniform bound
+                                   K
+                                   X
+          sup f (h | y:t ) −             θ k (y:t )ϕk (h) < ϵ,        ∀y:t ∈ Y.   (A.11)
+        h∈[0,H]                    k=1
+
+    Since [0, H] has finite length H, the uniform bound controls both the L1
+error and the squared error,
+              Z H
+                  |f (h | y:t ) − g(h | y:t , w⋆ )| dh < Hϵ,
+               0
+                        Z H                                                (A.12)
+                                                               2
+                              (f (h | y:t ) − g(h | y:t , w⋆ )) dh < Hϵ2 ,
+                             0
+
+for all y:t ∈ Y. The squared-error bound is the form that controls the squared
+approximation bias Bh of Lemma 1.
+    Therefore, the continuous operator can be arbitrarily approximated by a
+finite neural basis expansion whose basis functions depend on the forecast
+horizon and whose coefficients depend on the historical observations.
+
+
+                                                29
+Appendix B. Continuous Horizon Variance Dominance
+    In this appendix, we prove the variance dominance theorem introduced in
+Section 3, which bounds the estimation variance Vh of Lemma 1 across forecast
+strategies. The argument proceeds in two stages. First, we characterize how
+the horizon-selector measure ρ shapes the covariance of the fitted parameters:
+a first-order expansion of the empirical-risk minimizer yields a sandwich
+covariance Cov(ŵ) ≈ T1 A−1 Ω(ρ)A−1 , whose variability matrix Ω(ρ) aggregates
+the cross-horizon residual covariances selected by ρ, and the delta method
+propagates the parameter covariance to the horizon-h forecast covariance.
+Second, we turn the forecast covariance into a scalar ordering: under a
+separable score covariance with a correlation kernel K, the variability collapses
+to a single effective horizon information Ieff (ρ), the number of independent
+horizons the forecast strategy’s objective supplies during estimation. Direct
+forecasting draws on one horizon, multi-step on a discrete grid, and Continuous
+Horizon on the whole interval, so their effective information obeys Ieff   DIR
+                                                                               <
+Ieff < Ieff at any finite grid resolution. Because variance scales inversely
+  MS      CH
+
+with Ieff at matched shared-parameter dimension, this chain gives the variance
+ordering VCH (h) < VMS (h) < VDIR (h).
+
+Appendix B.1. Parameters Covariance Characterization
+    The variance term Vh of Lemma 1 is governed by the covariance of the
+fitted parameters, which the following lemma characterizes for REC, DIR,
+MS, and CH strategies at once. Each strategy is identified by the horizon-
+selector measure ρ ofPEq. (6): a point mass δh for the direct strategy, the
+empirical measure H1 j δhj for multi-step, and the uniform measure H1 dh for
+the Continuous Horizon strategy.
+
+Lemma 6 (Parameters’ covariance under a horizon selector). Let ŵ minimize
+the ρ-averaged empirical risk of Eq. (6) over the T tuples of D. Define the
+per-horizon score at the population optimum w⋆ and its ρ-aggregate,
+                                                    Z H
+                                         ⋆
+                                           
+         s(h) = ∇w L yt+h , g(h | y:t , w ) ,   S=      s(h) dρ(h).
+                                                        0
+
+The estimator ŵ solves the first-order condition, linearizing around w⋆ ,
+               T                            T
+           1X                          1X
+                 St (ŵ) = 0,     0≈         St (w⋆ ) + A (ŵ − w⋆ ),
+           T t=1                       T t=1
+
+                                       30
+where St = R H∇w Rt is the score oftuple t, the gradient of its per-tuple risk
+Rt (w) = 0 L yt+h , g(h | y:t , w) dρ(h), and A = E[∇w Rt (w⋆ )] is the ex-
+                                                          2
+
+pected Hessian of the risk at the optimum. Assuming (a) ŵ is consistent for
+w⋆ , (b) A is invertible, and (c) the expansion remainder is asymptotically
+negligible, we solve the linear system
+                                            X
+                         ŵ − w⋆ ≈ −A−1 T1      St (w⋆ ).
+                                             t
+
+Its right-hand side is an average of T mean-zero scores with covariance T1 Ω(ρ),
+Ω(ρ) = Cov(S), by bilinearity of the covariance operator. Propagating through
+A−1 [28, 60], the fitted parameters therefore have covariance
+                                       1 −1
+                         Cov(ŵ) ≈       A Ω(ρ) A−1 ,                     (B.1)
+                                       T
+with variability matrix Ω(ρ) given by
+                             Z HZ H
+                                     Cov s(h), s(h′ ) dρ(h) dρ(h′ ).      (B.2)
+                                                     
+          Ω(ρ) = Cov(S) =
+                               0   0
+
+   Substituting each selector ρ into Eq. (B.2) yields its variability matrix.
+Proposition 1 (Per-strategy variability). With the horizon selectors of
+Eq. (6), the variability matrix Ω(ρ) takes the forms
+
+                                                                  (B.3)
+                                    
+                Ω(ρDIR ) = Var s(h) ,
+                              H   H
+                          1 XX                      ′
+                                                                          (B.4)
+                                                       
+                Ω(ρMS ) =              Cov s(h), s(h  )  ,
+                         H 2 h=1 h′ =1
+                             Z HZ H
+                          1
+                                       Cov s(h), s(h′ ) dh dh′ .          (B.5)
+                                                        
+                Ω(ρCH ) = 2
+                         H 0 0
+The direct strategy estimates an independent parameter block wh for each
+horizon, so its selector ρ = δh retains only the diagonal term and no cross-
+horizon covariance enters; multi-step and the Continuous Horizon strategy
+pool a single w across horizons, so their Ω(ρ) accumulate the off-diagonal
+score covariances over the discrete grid and the continuum, respectively.
+   The three forms include progressively more off-diagonal score covariance:
+none for direct, a discrete double sum over the H grid points for multi-step,
+
+                                        31
+and the full double integral over the continuum for Continuous Horizon . The
+estimator covariance of Lemma 6, with the per-strategy Ω(ρ) of Proposition 1,
+propagates to the forecast through the delta method, giving the horizon-h
+estimation variance Vh of Lemma 1.
+Corollary 1 (Forecast variance). Let ψ = ∇w g(h | y:t , w⋆ ) be the forecast
+gradient at the optimum. Linearization of the forecast around w⋆ ,
+                 g(h | y:t , ŵ) ≈ g(h | y:t , w⋆ ) + ψ ⊤ (ŵ − w⋆ ),
+so that, substituting the covariance of Eq. (B.1),
+                                              1 ⊤ −1
+               Vh (y:t ) ≈ ψ ⊤ Cov(ŵ) ψ =      ψ A Ω(ρ)A−1 ψ.             (B.6)
+                                              T
+    The forecast variance thus inherits the sandwich structure, quadratic in
+the forecast gradient ψ and scaled by the parameter covariance that the
+selector ρ shapes through A and Ω(ρ).
+
+Appendix B.2. Effective horizon information
+   To turn the variability matrix into a scalar measure of how much indepen-
+dent information the horizons provide, we impose a separable structure on
+the score covariance.
+Assumption 1 (Separable score covariance). The horizon-score process has
+covariance
+                   Cov s(h), s(h′ ) = G K(h, h′ ),                 (B.7)
+                                   
+
+where G ⪰ 0 is a fixed parameter-space matrix and K is a correlation kernel:
+continuous, positive semidefinite, with K(h, h) = 1 and 0 ≤ K(h, h′ ) ≤ 1,
+decaying in |h − h′ | with finite correlation length.
+    The nonnegative, decaying correlation captures that nearby forecast hori-
+zons provide overlapping rather than independent information. This is the
+score-space analogue of the effective-sample-size construction in spatial statis-
+tics [21, 61], and of its functional extension [1], where correlated observations
+carry less information than their nominal count.
+Lemma 7 (Effective horizon information). Under Assumption 1, define the
+effective horizon information of a strategy with selector ρ as
+                            Z H Z H                      −1
+                 Ieff (ρ) =                ′            ′
+                                     K(h, h ) dρ(h) dρ(h )    .   (B.8)
+                               0   0
+
+
+                                         32
+Then the variability matrix factors as Ω(ρ) = G / Ieff (ρ), and the shared-
+parameter covariance of Lemma 6 becomes
+                                              1
+                        Cov(ŵρ ) ≈                    A−1  −1
+                                                        ρ GAρ .                    (B.9)
+                                          T Ieff (ρ)
+Corollary 2 (Effective information per strategy). Substituting the selectors
+of Eq. (6) into Eq. (B.8),
+
+  DIR             MS            H2                       CH                  H2
+ Ieff = 1,       Ieff =P P               ′
+                                            ,           Ieff = R HR H           .
+                                h′ K(h, h )                  K(h,  h ′ ) dh dh′
+                           h                           0 0
+                                                                           (B.10)
+     These satisfy two limits. When the horizons are fully correlated (K ≡ 1),
+every strategy collapses to Ieff = 1: all horizons carry the information of
+one. When the multi-step horizons are independent (K(h, h′ ) = 1{h = h′ }),
+  MS
+Ieff  = H, the nominal count underlying the residuals-per-parameter argument
+                                                                         MS
+of Ben Taieb and Atiya [5]; for positively correlated horizons 1 ≤ Ieff     ≤ H.
+The independent case is thus a special case of multi-step, not an assumption
+imposed on Continuous Horizon .
+    For a stationary kernel K(h, h′ ) = K(u) with lag u = |h − h′ |, when H
+is large relative to the correlation length the Continuous Horizon effective
+information admits the closed form
+                                              Z ∞
+                             H
+                      CH
+                     Ieff ≈        ,   ℓint =     K(u) du.            (B.11)
+                            2 ℓint             0
+
+Information grows with the interval length divided by the correlation length;
+note that a denser horizon sampling does not drive the variance to zero while
+K remains positively correlated.
+Remark 1 (Residuals per parameter). Under the additional isotropy as-
+sumption that the horizon-averaged sensitivity factor ψ ⊤ A−1
+                                                           ρ GAρ ψ scales
+                                                               −1
+
+with the number of shared parameters Pρ , the forecast variance takes the
+residuals-per-parameter form
+                              Pρ                              T Ieff (ρ)
+                Vρ (h) ∝              ,           RPP(ρ) ∝               .        (B.12)
+                           T Ieff (ρ)                            Pρ
+    The sharpest comparison is with multi-step, since both strategies pool a
+single w and differ only in how the horizon objective is sampled: a discrete
+
+                                            33
+grid of H points for multi-step, the whole interval for Continuous Horizon .
+Their effective information is governed by the same kernel K, so Ieff  MS
+                                                                          is the
+Riemann sum that Ieff CH
+                          integrates, and refining the grid past the correlation
+length adds only correlated scores, so Ieff
+                                         MS
+                                             saturates at the continuum ceiling
+rather than growing with the nominal count. This is the continuous form
+of the classical bias–variance trade-off: the pooling that lowers the variance
+is bounded by the horizon correlation structure, and Continuous Horizon
+realizes that bound without committing to a fixed output grid.
+Theorem 2. (Continuous Horizon Variance Dominance).
+    Suppose, in addition to Assumption 1, that the stationary correlation
+kernel K(u) is nonincreasing and strictly convex in |u|, and that the multi-
+step horizons form a regular grid on [0, H]. Then the continuous horizon,
+multi-step, and direct forecast strategies’ effective information satisfy
+                                DIR
+                           1 = Ieff    MS
+                                    < Ieff    CH
+                                           < Ieff ,                        (B.13)
+
+with equality between multi-step and continuous horizon only in the fine-
+grid limit. Consequently, for a matched capacity of shared parameters P
+(the shared trunk parameters, held fixed between multi-step and Continuous
+Horizon so that only the horizon sampling differs), the forecast estimation
+variance satisfies
+
+                  VCH (h) < VMS (h) < VDIR (h),    ∀h ∈ [0, H],            (B.14)
+
+so the continuous-horizon estimator attains strictly more variance reduction
+than any regular multi-step grid at any finite resolution.
+Proof sketch. The direct strategy carries IeffDIR
+                                                  = 1 by Corollary 2, while any
+positively correlated grid of more than one horizon gives Ieff
+                                                             MS
+                                                                > 1, establishing
+the strict left inequality. For the right inequality, by Eq. (B.8) Ieff
+                                                                    MS      CH
+                                                                        < Ieff  is
+equivalent to the grid average of K exceeding its continuum average. For a
+strictly convex, nonincreasing K on a regular grid, the rectangle rule strictly
+underestimates the integral of K over each cell, so the grid double-average
+strictly dominates the double integral; inverting reverses the inequality. As
+the grid spacing vanishes, the rectangle rule converges to the integral, so
+equality holds only in the fine-grid limit. The variance ordering of Eq. (B.14)
+then follows from Eq. (B.9): at the matched shared-parameter capacity P ,
+the forecast variance scales as 1/Ieff (ρ), so the information ordering inverts
+into the stated variance ordering.                                             □
+
+
+                                       34
+Appendix C. MSE Decomposition Experiment Details
+Appendix C.1. Bias and Variance Analysis by Simulation
+    The bias and variance study of Section 4 uses the three autoregressive
+processes of Ben Taieb and Atiya [5]. Each process has i.i.d. Gaussian
+innovations εt .
+    Smooth Transition Autoregression (STAR). This process has two
+regimes. A logistic function of yt−1 moves it smoothly between them [59]:
+                                                                    −1
+ yt = 0.3 yt−1 + 0.6 yt−2 + 0.1 − 0.9 yt−1 + 0.8 yt−2 1 + e−10 yt−1     + εt , (C.1)
+                                                     
+
+
+with εt ∼ N (0, σ 2 ) and σ = 0.01. Thus, the process is almost deterministic.
+   Nonlinear Autoregression (NLAR). This process is a neural network
+with two hidden units, fit to the annual sunspot series [59]. It has a linear
+part and two logistic gates:
+
+          yt = −0.17 + 0.85 yt−1 + 0.14 yt−2 − 0.31 yt−3 + 0.08 yt−7
+                                                                                (C.2)
+               + 12.80 G1 (yt−1 ) + 2.44 G2 (yt−1 ) + εt ,
+
+                                                                          −1
+G1 (yt−1 ) = 1 + exp{−0.46(0.29 yt−1 − 0.87 yt−2 + 0.40 yt−7 − 6.68)}    ,
+                                                                         (C.3)
+                                                                            −1
+G2 (yt−1 ) = 1 + exp{−1.17 × 103 (0.83 yt−1 − 0.53 yt−2 − 0.18 yt−7 + 0.38)} ,
+                                                                         (C.4)
+
+with εt ∼ N (0, 1).
+   Linear Autoregression (LAR). This process is an AR(6) fit to the
+annual sunspot series [9]:
+
+ yt = 1.32 yt−1 −0.52 yt−2 −0.16 yt−3 +0.18 yt−4 −0.26 yt−5 +0.19 yt−6 +εt , (C.5)
+
+with εt ∼ N (0, 1). The process is linear, so σ only scales the series. It shows
+the cost of a flexible decoder when the true process is linear.
+    Training. Each training sample has N = 8 short series. For each process,
+we discard the first 300 simulated values. We train each strategy for 2,500 to
+3,000 steps on each sample. We use L = 80 independent samples for the bias
+and variance estimates, and we report the horizons up to H = 20. The series
+length changes as in Ben Taieb and Atiya [5].
+
+
+                                        35
+Appendix C.2. NLAR MSE Decomposition
+
+
+
+
+                                         Taieb-style MSE decomposition, NLAR DGP with MLP (rows T; L=40, R=400) -- validation recreation
+
+                     MSE                                     squared bias                                       variance                                  bias2+variance
+                                          5.0
+          14                              4.5                                                                                               7
+                                                                                            3.5
+          12                              4.0                                                                                               6
+                                                                                            3.0
+          10                              3.5
+                                          3.0                                                                                               5
+T = 50
+
+
+
+
+           8                                                                                2.5
+                                          2.5
+           6                                                                                2.0                                             4
+                                          2.0                                                                                                   REC
+           4                                                                                1.5
+                                          1.5                                                                                               3   DIR
+           2                                                                                                                                    MS
+                                          1.0                                                                                                   CH
+                                                                                            1.0
+                                          4.5                                              2.50
+          12                                                                               2.25
+                                          4.0                                                                                               6
+          10                                                                               2.00
+                                          3.5
+                                                                                           1.75                                             5
+          8                               3.0
+T = 100
+
+
+
+
+                                                                                           1.50
+          6                               2.5                                                                                               4
+                                                                                           1.25
+                                          2.0                                              1.00
+          4                                                                                                                                 3
+                                          1.5                                              0.75
+          2                               1.0                                                                                               2
+                                                                                           0.50
+
+          12                                                                               2.25                                             7
+                                          4.5
+                                          4.0                                              2.00                                             6
+          10
+                                          3.5                                              1.75
+                                                                                           1.50                                             5
+          8                               3.0
+T = 400
+
+
+
+
+                                          2.5                                              1.25                                             4
+          6
+                                          2.0                                              1.00
+                                                                                                                                            3
+          4                               1.5                                              0.75
+                                                                                           0.50                                             2
+          2                               1.0
+                                          0.5                                              0.25                                             1
+               5     10        15   20                 5         10         15        20                5         10        15         20             5        10          15   20
+                   horizon h                                   horizon h                                        horizon h                                    horizon h
+
+
+Figure C.8: MSE decomposition on the NLAR process [5] across training-series lengths
+T and horizons h. Direct and multi-step strategies reproduce the classical bias–variance
+trade-off, while Continuous Horizon (CH) attains the lowest total error, matching multi-step
+at short lengths and pulling ahead as T increases.
+
+
+
+
+                                                                                      36
+Appendix C.3. STAR MSE Decomposition
+
+
+
+
+                                           Taieb-style MSE decomposition, STAR DGP with MLP (rows T; L=40, R=400) -- validation recreation
+
+                       MSE                                    squared bias                                        variance                              bias2+variance
+                                                                                             0.014                                                                          REC
+                                                                                                                                                                            DIR
+          0.04                             0.04                                              0.012                                           0.04                           MS
+                                                                                                                                                                            CH
+                                           0.03                                              0.010                                           0.03
+          0.03
+                                                                                             0.008
+T = 50
+
+
+
+
+          0.02                             0.02                                              0.006                                           0.02
+                                                                                             0.004
+          0.01                             0.01                                                                                              0.01
+                                                                                             0.002
+          0.00                             0.00                                              0.000                                           0.00
+                                                                                            0.0040
+          0.04                             0.04                                             0.0035                                           0.04
+                                                                                            0.0030
+          0.03                             0.03                                             0.0025                                           0.03
+T = 100
+
+
+
+
+                                                                                            0.0020
+          0.02                             0.02                                                                                              0.02
+                                                                                            0.0015
+          0.01                             0.01                                             0.0010                                           0.01
+                                                                                            0.0005
+          0.00                             0.00                                             0.0000                                           0.00
+
+                                                                                           0.00175
+          0.04                             0.04                                            0.00150                                           0.04
+
+          0.03                             0.03                                            0.00125                                           0.03
+T = 400
+
+
+
+
+                                                                                           0.00100
+          0.02                             0.02                                            0.00075                                           0.02
+
+          0.01                             0.01                                            0.00050                                           0.01
+                                                                                           0.00025
+          0.00                             0.00                                            0.00000                                           0.00
+                 5     10        15   20                  5        10        15       20                   5         10        15       20          5        10        15    20
+                     horizon h                                   horizon h                                         horizon h                               horizon h
+
+
+Figure C.9: MSE decomposition on the STAR process [5], in the same layout as Figure C.8.
+The recurrent strategy exhibits visible bias from rollout limitations on the smooth-transition
+nonlinearity, whereas all other strategies—including Continuous Horizon (CH)—are near-
+optimal on this nearly deterministic process.
+
+
+
+
+                                                                                       37
+Appendix D. Unseen Horizons Experiment Details
+    Data. The experiment in Section 5 uses zero-mean Gaussian processes.
+A Gaussian process has a value at each real time, so it gives true targets at
+fractional and unseen horizons. We use three kernels, with τ = t − t′ :
+                         τ2                            2 sin2 (π|τ |/p) 
+    KSE (τ ) = exp − 2 ,                 KPer (τ ) = exp −                   ,
+                         2ℓse                                    ℓ2
+    KLP (τ ) = KPer (τ ) KSE (τ ).
+
+Table D.5 gives the kernel and the parameters of each regime. We add
+observation noise with σn = 0.5 to each series.
+
+       Table D.5: Kernels and parameters of the five Gaussian-process regimes.
+
+                       Regime            Kernel    ℓ   p    ℓse
+                       Mean-reverting    KLP      3    12   12
+                       Aperiodic         KSE      –    –    16
+                       Periodic          KPer     3    12    –
+                       QP (slow)         KLP      3    12   48
+                       QP (fast)         KLP      3    12   24
+
+
+    Exact Conditional Mean. For a context y:t , the posterior Gaussian-
+process gives the exact conditional mean µt+h|t at each real horizon h. The
+posterior includes the same observation noise, so the regret of Eq. (14) is
+exact. The forecasters do not know the kernel.
+    Models. All strategies use the same two-layer encoder in a context
+window of 16 observations. The CH decoder is the branch–trunk expansion
+of Eq. (16). MS uses one shared output layer for all horizons, DIR uses
+one output layer for each horizon, and REC applies a one-step output layer
+recursively. MS and CH have approximately 5,000 parameters each.
+    Training and evaluation. Each training sample has 64 series. We train
+each strategy for 8,000 steps on the integer horizons h ≤ 12. We repeat the
+training on R = 40 independent samples. All strategies use pinball loss on
+quantile levels {0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95}, and the point forecast is
+the median. For a Gaussian posterior, the median is equal to the conditional
+mean µt+h|t . We evaluate the integer horizons seen, the half-integer horizons,
+and the integer horizons 12 < h ≤ 24.
+
+
+                                         38
+  Appendix E. Qualitative Forecast Exploration
+
+
+                         GP truth            CH (continuous)             MS + linear interp            MS grid points
+                               3 grid points                     6 grid points                      12 grid points
+median forecast
+
+
+
+
+                  0.25
+                  0.00
+                  0.25
+                         2.5     5.0   7.5   10.0 12.5     2.5     5.0    7.5   10.0 12.5     2.5     5.0   7.5   10.0 12.5
+                                 horizon h                         horizon h                          horizon h
+  Figure E.10: Forecasts of an oscillating Gaussian Process signal. Black: GP truth. Blue:
+  CH. Red dashed: MS with linear interpolation, with markers at its output horizons. Left
+  to right: coarse, intermediate, and full MS grid.
+
+     Here we complement the accuracy results of Section 5, with a qualitative
+ exploration of the outputs of discrete and CH forecast strategy.
+     The strategies MS, REC, DIR produce forecasts discretely with the output
+ grid {0, 1, . . . , H}. For any other horizon h ∈ [0, H], to obtain the forecast,
+ we must interpolate between two adjacent horizons.
+     Horizons therefore in the interpolation regime can be thought of as in-
+ terpolant knots. The forecast accuracy between the knots depends on the
+ distance ∆ between them. For an output grid with n intervals on [0, H],
+ ∆ = H/n.
+     For linear interpolation, the error between two knots is not more than
+ ∆2 /8 times the maximum curvature maxh |f ′′ (h | y:t )| of the true forecast.
+ Thus, if the grid has half the number of horizons, ∆ doubles, and the error
+ bound becomes four times larger [8]. A discrete forecast strategy can show
+ an oscillation only if the distance between knots is less than half of the target
+ signal period [56]. If the horizon distance is larger, the discrete strategies
+ cannot contain the cycles. Then, no interpolation method can find the cycle
+ again, and the result is aliasing. The coarse panel of Figure E.10 shows this
+ result: the MS interpolant is an almost straight line.
+     The strategy CH bypasses discrete horizons. It learns the forecast as a
+ continuous function of h, so the interpolation error of the MS grid does not
+ occur. But CH also trains only on integer horizons. Its accuracy between these
+ horizons depends on the smoothness of the learned horizon basis functions
+ ϕk (h), not on the density of the grid.
+
+
+
+                                                                   39
+Appendix F. Horizon-Basis Ablation
+    The horizon basis ϕ̂(h) lets CH forecast at unseen horizons. All variants
+use the same encoder, parameter budget, training schedule, and branch
+coefficients. Only ϕ̂(h) changes.
+    Protocol. We use the Gaussian-process data of Appendix D, with 48
+series in each training sample, 3,000 training steps, and R = 24 replicates.
+Some kernel parameters are different from Table D.5. The mean-reverting
+regime uses KSE with ℓse = 3, and the periodic regime uses ℓ = 1.5. The slow
+and the fast quasi-periodic regimes use ℓse = 24 and ℓse = 8. The metric is
+the RMSE of Eq. (13).
+    Basis blocks. The basis uses five blocks. Each block is a function of the
+horizon h, or a constant:
+
+   blin (h) = h/H,                             bquad (h) = (h/H)2 ,
+                                                                      (tbl)     (tbl)
+  bfour (h) = [ sin(ωk h), cos(ωk h) ]m
+                                      k=1 ,     btbl (h) = (1 − λ) E⌊h⌋ + λ E⌈h⌉ ,
+      bfreq = E(freq) .
+
+The blocks blin and bquad give a polynomial trend. The Fourier block bfour has
+fixed or learnable frequencies ωk . The table block btbl interpolates a learned
+embedding table E(tbl) ∈ RH×dt , with λ = h − ⌊h⌋. For h > H, it keeps the
+              (tbl)
+last value EH . The block bfreq is a learned frequency embedding, and it
+does not depend on h.
+    Composite basis. The basis is a linear combination of the blocks:
+                    X
+           ϕ̂(h) =     Ab bb (h),    B = {lin, quad, four, tbl, freq}.     (F.1)
+                     b∈B
+
+
+Each matrix Ab ∈ RK×db is learned, with db the dimension of block b. A
+variant removes block b with Ab = 0. The basis does not depend on the
+history, so it is separable, as in Eq. (16).
+    Non-separable variants. Two variants use the encoder state θ̂ t in the
+basis. The gated variant multiplies the quadratic and the Fourier blocks by
+gates from the history, with Afreq = 0:
+
+ϕ̂(h) = Alin blin (h) + γquad Aquad bquad (h) + γfour Afour bfour (h) + Atbl btbl (h),
+                                                                                      
+                                                      (γquad , γfour ) = σ gate(θ̂ t ) .
+                                                                                (F.2)
+
+                                          40
+The per-series variant uses the frequency embedding (Afreq ̸= 0) and replaces
+E(freq) with E(freq) (θ̂ t ), which the encoder gives. In both variants, the basis
+depends on the history, so it is not separable.
+    Ablations. Each ablation changes one part of Eq. (F.1) or Eq. (F.2).
+The anchor uses all blocks except the frequency embedding (Afreq = 0), with
+learnable ωk and K = 16. The ablations are:
+
+   • Composition (Table F.6): all seven combinations of the polynomial (lin
+     and quad), the Fourier, and the table blocks, with Afreq = 0 and Ab = 0
+     for each unused block.
+
+   • Basis Dimensionality (Table F.7): K ∈ {2, 4, 8, 16, 32}.
+
+   • Frequency representation (Table F.8): fixed or learnable ωk , the fre-
+     quency embedding with and without the Fourier block (Afour = 0), the
+     per-series embedding, and the gate.
+
+In Table F.8, the Sep. column shows the separable variants, to which Ap-
+pendix A and Appendix B apply. MS and DIR are not in these tables, because
+they cannot forecast at unseen horizons.
+    Results. On the seen and the interpolation horizons, all variants have
+almost the same error. The exceptions are the polynomial-only basis and
+K = 2 on the periodic regime. On the extrapolation horizons, the variants
+are different:
+
+   • No composition is the best in all regimes. The table-only basis is the
+     best in three regimes.
+
+   • The polynomial-only basis has the highest error in three regimes.
+
+   • From K = 4 to K = 32, the error marginally decreases by 5% or less.
+
+   • Without the Fourier block, the frequency embedding has a higher error
+     on the periodic regimes.
+
+   • The non-separable variants have the lowest error in four regimes. Their
+     advantage over the best separable variant is only 1.3% or less.
+
+
+
+
+                                       41
+Table F.6: Ablation of the basis composition. RMSE on the seen, interpolation, and
+extrapolation horizons of the five regimes. The anchor is the full composite basis with
+learnable frequencies and K = 16. Bold shows the lowest extrapolation error.
+
+           Regime                  Basis composition         Seen    Interp.   Extrap.
+                                   polynomial only           1.092   1.100     1.610
+                                   Fourier only              1.092   1.101     1.226
+                                   table only                1.091   1.099     1.153
+           Mean-reverting          polynomial + Fourier      1.094   1.103     1.263
+                                   polynomial + table        1.091   1.099     1.333
+                                   Fourier + table           1.091   1.099     1.188
+                                   full composite (anchor)   1.092   1.101     1.217
+                                   polynomial only           0.715   0.713     1.077
+                                   Fourier only              0.715   0.713     1.085
+                                   table only                0.715   0.712     1.030
+           Aperiodic               polynomial + Fourier      0.715   0.713     1.057
+                                   polynomial + table        0.715   0.712     1.054
+                                   Fourier + table           0.715   0.713     1.065
+                                   full composite (anchor)   0.715   0.712     1.054
+                                   polynomial only           0.674   0.658     5.339
+                                   Fourier only              0.643   0.638     0.740
+                                   table only                0.642   0.633     0.925
+           Periodic                polynomial + Fourier      0.642   0.637     0.762
+                                   polynomial + table        0.642   0.633     1.138
+                                   Fourier + table           0.642   0.636     0.691
+                                   full composite (anchor)   0.641   0.635     0.729
+                                   polynomial only           0.700   0.698     1.391
+                                   Fourier only              0.683   0.683     0.943
+                                   table only                0.690   0.688     0.935
+           Quasi-periodic (slow)   polynomial + Fourier      0.683   0.683     0.929
+                                   polynomial + table        0.691   0.689     0.989
+                                   Fourier + table           0.683   0.683     0.926
+                                   full composite (anchor)   0.683   0.682     0.919
+                                   polynomial only           0.983   0.984     1.228
+                                   Fourier only              0.981   0.983     1.280
+                                   table only                0.981   0.982     1.175
+           Quasi-periodic (fast)   polynomial + Fourier      0.982   0.984     1.210
+                                   polynomial + table        0.981   0.983     1.218
+                                   Fourier + table           0.980   0.982     1.242
+                                   full composite (anchor)   0.982   0.983     1.202
+
+
+
+
+                                               42
+Table F.7: Ablation of the number K of basis functions, with the full composite basis.
+RMSE on the seen, interpolation, and extrapolation horizons of the five regimes.
+
+                 Regime                  K        Seen    Interp.   Extrap.
+                                         K=2      1.091   1.102      1.267
+                                         K=4      1.093   1.103      1.234
+                 Mean-reverting          K=8      1.093   1.102      1.229
+                                         K = 16   1.092   1.101      1.217
+                                         K = 32   1.092   1.100      1.203
+                                         K=2      0.716   0.716      1.059
+                                         K=4      0.715   0.713      1.054
+                 Aperiodic               K=8      0.715   0.713      1.055
+                                         K = 16   0.715   0.712      1.054
+                                         K = 32   0.715   0.712      1.052
+                                         K=2      0.665   0.704      1.529
+                                         K=4      0.641   0.640      0.748
+                 Periodic                K=8      0.641   0.638      0.740
+                                         K = 16   0.641   0.635      0.729
+                                         K = 32   0.643   0.636      0.713
+                                         K=2      0.699   0.701      0.971
+                                         K=4      0.684   0.684      0.934
+                 Quasi-periodic (slow)   K=8      0.683   0.683      0.930
+                                         K = 16   0.683   0.682      0.919
+                                         K = 32   0.683   0.682      0.915
+                                         K=2      0.982   0.987      1.241
+                                         K=4      0.981   0.983      1.213
+                 Quasi-periodic (fast)   K=8      0.981   0.983      1.201
+                                         K = 16   0.982   0.983      1.202
+                                         K = 32   0.981   0.982      1.199
+
+
+
+
+                                             43
+Table F.8: Ablation of the frequency representation. RMSE on the seen, interpolation,
+and extrapolation horizons of the five regimes. A check mark in the Sep. column shows a
+separable basis. Bold shows the lowest extrapolation error in each regime.
+
+ Regime                  Frequency representation                Seen    Interp.   Extrap.   Sep.
+                         fixed Fourier dictionary                1.092   1.101     1.234      ✓
+                         learnable Fourier (anchor)              1.092   1.101     1.217      ✓
+                         frequency embedding, shared             1.093   1.102     1.213      ✓
+ Mean-reverting
+                         frequency embedding, per-series         1.092   1.100     1.204      ✗
+                         frequency embedding only (no Fourier)   1.091   1.099     1.312      ✓
+                         gated composite                         1.092   1.100     1.212      ✗
+                         fixed Fourier dictionary                0.715   0.713     1.047      ✓
+                         learnable Fourier (anchor)              0.715   0.712     1.054      ✓
+                         frequency embedding, shared             0.715   0.713     1.049      ✓
+ Aperiodic
+                         frequency embedding, per-series         0.716   0.713     1.052      ✗
+                         frequency embedding only (no Fourier)   0.715   0.712     1.046      ✓
+                         gated composite                         0.715   0.713     1.036      ✗
+                         fixed Fourier dictionary                0.642   0.637     0.746      ✓
+                         learnable Fourier (anchor)              0.641   0.635     0.729      ✓
+                         frequency embedding, shared             0.642   0.635     0.703      ✓
+ Periodic
+                         frequency embedding, per-series         0.642   0.635     0.701      ✗
+                         frequency embedding only (no Fourier)   0.642   0.633     1.098      ✓
+                         gated composite                         0.642   0.635     0.733      ✗
+                         fixed Fourier dictionary                0.683   0.683     0.917      ✓
+                         learnable Fourier (anchor)              0.683   0.682     0.919      ✓
+                         frequency embedding, shared             0.683   0.682     0.914      ✓
+ Quasi-periodic (slow)
+                         frequency embedding, per-series         0.684   0.683     0.918      ✗
+                         frequency embedding only (no Fourier)   0.690   0.688     0.981      ✓
+                         gated composite                         0.685   0.684     0.938      ✗
+                         fixed Fourier dictionary                0.981   0.983     1.195      ✓
+                         learnable Fourier (anchor)              0.982   0.983     1.202      ✓
+                         frequency embedding, shared             0.981   0.983     1.199      ✓
+ Quasi-periodic (fast)
+                         frequency embedding, per-series         0.980   0.982     1.200      ✗
+                         frequency embedding only (no Fourier)   0.981   0.983     1.205      ✓
+                         gated composite                         0.982   0.983     1.180      ✗
+
+
+
+
+                                                44
+Appendix G. Dataset Details
+
+    Table G.9: Summary of forecasting datasets used in our main empirical study.
+
+               Frequency   Seasonality   Horizon    Series   Min Length   Max Length   % Erratic
+               Monthly         12          18        617         48          150          0
+     M1        Quarterly        4          8         203         18          114          0
+               Yearly           1          6         181         15          58           0
+               Other            4          8        174          71          104          0
+               Monthly         12          18       1428         66          144          2
+     M3
+               Quarterly        4          8        756          24           72          1
+               Yearly           1          6        645          20           47          10
+               Hourly          24          48        414        748          1008         17
+               Daily            1          14       4,227       107          9933          2
+               Weekly           1          13        359        93           2610         16
+     M4
+               Monthly         12          18       48,000       60          2812          6
+               Quarterly        4          8        24,000      24            874         11
+               Yearly           1           6       23,000       19           841         18
+               Monthly         12          18        366         91          333          51
+     Tourism   Quarterly        4          8         427         30          130          39
+               Yearly           1          6         518         11          47           23
+
+
+    M1. The M1 competition [40] has 1,001 monthly, quarterly, and yearly
+series from demography, industry, and economics. In this competition, simple
+methods such as ETS [25] were frequently more accurate than complex methods.
+The M1 competition initiated a research legacy that emphasized forecast
+accuracy.
+    M3. The M3 competition [41] has 3,003 series of business, demography, fi-
+nance, and economics. All values are positive, and no series is intermittent [58].
+The Theta method [30] had the best overall accuracy.
+    M4. The M4 competition [42] has 100,000 series at six frequencies, from
+demography, finance, industry, and economics. It added the evaluation of
+prediction intervals. ESRNN [57], a hybrid of exponential smoothing and a
+neural network, won the competition. M4 also made cross-learning and global
+models popular [55].
+    Tourism. The Tourism dataset [3] has 1,311 monthly, quarterly, and
+yearly series of tourism demand. This competition was the first to use
+the mean absolute scaled error (MASE). Of all series, 36% are erratic or
+intermittent. At the yearly frequency, few methods were more accurate than
+the Naïve1 method.
+
+
+
+                                                   45
+Appendix H. Training Methodology and Hyperparameters
+Appendix H.1. Network Hyperparameters
+   We train MQForecaster varying encoders between LSTM, CNN, Transformer,
+and S4 modules. We train models with hyperparameter tuning using Optuna.
+Using 5 trials, we train individual models and select the hyperparameters
+that minimize the validation RMSE. Training times mostly depend on the
+architecture; however, we restrict the SGD training steps to 45K per archi-
+tecture. Tables H.10 and H.11–H.14 list the shared hyperparameters and
+encoder-specific hyperparameters, respectively.
+
+                  Table H.10: Shared hyperparameters across encoder types
+
+                               Hyperparameter                           Values
+
+                               Single GPU SGD Batch Size*              {4, 8, 16}
+                               Initial learning rate             loguniform(1e-4, 5e-2)
+                               Maximum Training steps Smax               45,000
+                               Learning rate decay                         0.1
+                               Learning rate step size                   15,000
+                               Scaler type                              Standard
+                               H-Agnostic Decoder Dimension                100
+                               H-Specific Decoder Dimension                20
+
+
+
+
+               Table H.11: LSTM                                                           Table H.12: CNN
+
+
+   Hyperparameter                    Values                            Hyperparameter                           Values
+                                                                       Main Activation Function                     ReLU
+   Main Activation Functions        Sigmoid, tanh
+                                                                       Encoder Dimension                         {128, 256}
+   Encoder Dimension                  {128, 256}
+                                                                       Temporal Convolution Kernel Size             {2, 5}
+                                    {[[1,2], [4,8]],
+   Dilations                                                                                                    {[1, 2, 4, 8],
+                                [[1,2], [4,8], [16,32]]}               Temporal Convolution Dilations
+                                                                                                            [1, 2, 4, 8, 16, 32]}
+
+
+
+
+          Table H.13: Transformer
+                                                                                  Table H.14: State Space S4
+ Hyperparameter                       Values
+ Main Activation Functions          Sigmoid, tanh
+                                                                                 Hyperparameter             Values
+ Encoder Dimension                    {128, 256}
+ Projection Dimension                 {128, 256}                                 Main Activation Function     GELU
+ Input Patch Lengths                {1, 8, 32, 96}                               Encoder Dimension          {128, 256}
+ Attention Dilations           {[2, 6, 8], [2, 4, 8, 16]}                        Projection Hidden Size     {128, 256}
+ Attention Dropout                         0.1
+ Number of Attention Heads                  4
+
+
+
+
+                                                            46
+Appendix H.2. Parameter-Matched Strategy Comparison
+    We compare the strategies at the same number of parameters, so that an
+accuracy difference comes from the horizon strategy, not from the model size.
+    The decoders of MS and CH scale differently with the horizon H. The
+MS decoder has one output block for each horizon, so its size increases with
+H. The CH decoder uses a basis ϕ(h) with a fixed size. Without matching,
+MS has more parameters than CH, and the difference increases with H.
+    To match parameters, we marginally decrease the width of the encoder
+output for MS, so that the totals agree. For example, the width is 32 for CH
+and 19 for MS with the CNN encoder. Then the totals are different by 3.1% or
+less (Table H.15). We count the parameters directly, because the same width
+gives different counts for different decoders.
+
+Table H.15: Trainable MQForecaster parameters for each encoder and strategy. A dash
+marks a strategy not trained with that encoder; counts are functional (CH basis/embeddings
+disabled for DIR and MS). CH, MS, and REC are single global models. ∗ DIR trains one
+model per horizon; the listed count is per horizon, split as encoder + decoder (CNN: 8,006 +
+1,174). The encoder matches the global model; the decoder is 1/H of the global decoder,
+so over H=18 horizons the DIR decoders sum to ≈ one global decoder (18 × 1,174=21,132,
+vs. 19,221) while the encoder is replicated (18 × 8,006).
+
+                               LSTM                               CNN                               Transformer                                S4
+ Model           CH       MS       DIR∗   REC       CH       MS         DIR∗     REC       CH       MS     DIR∗     REC       CH       MS           DIR∗     REC
+ Global model   78,482   77,865   7,178   78,482   63,154   65,125      9,477    63,154   81,746   80,868   8,641   81,746   85,714   86,674        13,961   85,714
+
+
+
+
+Appendix H.3. Regret-Based Dataset Sampling for Cross-Learning
+    We train one global model on the 16 datasets of Section 6, by cross-
+learning [55]. The datasets are very different in size, so proportional sampling
+gives the small datasets few gradient updates. Thus, we change the sampling
+probability of each dataset during training. A dataset gets a larger probability
+when its validation error is high relative to a reference for that dataset. This
+method is a variant of group distributionally robust optimization [53] and of
+data-mixture reweighting of Xie et al. [65].
+
+
+
+
+                                                                                47
+Appendix H.4. The Continuous-Horizon Learning Objective
+    MS Learning Objective. Theorem 2 shows the benefit of training on
+fractional horizons. But the M-series experiments compare the inductive bias
+of the decoders, with the learning objective fixed. Thus, we train CH on
+the integer horizons h ∈ {1, . . . , H}, with the traditional MS objective. The
+uniform measure H1 dh of Eq. (6) then becomes the uniform measure on the
+integer grid:
+                                  T   H
+                             1 XX
+                                                                            (H.1)
+                                                                
+             ŵ := arg min               L yt+h , g(h | y:t , w) .
+                      w    T × H t=1 h=1
+
+The loss L is the MSE. MS minimizes Eq. (H.1) with all H horizons in each
+training step. For CH, we used the same loss and the same pooled data, but
+we sampled the horizons.
+    CH Learning Objective. In each training step, we sample a random
+subset S ⊆ {1, . . . , H} of the horizons for the full mini-batch. We drop each
+horizon independently with probability 0.2 and we keep at least 10 horizons.
+Each horizon has the same probability to be in S, so
+      "                                  #      H
+         1 X                                1 X
+                                                   L yt+h , g(h | y:t , w) . (H.2)
+                                                                         
+   ES           L yt+h , g(h | y:t , w) =
+        |S| h∈S                             H h=1
+
+Thus, a training step with S minimizes Eq. (H.1) in expectation. In our
+experiments, the number of sampled horizons changed the validation accuracy
+by less than 2%.
+
+
+
+
+                                       48
+Appendix I. Additional Point Forecast Metrics
+    We complement the relAvgRMSE of Table 3 with the two absolute-error
+metrics most used in the M-competitions, so that our results can be read
+against previous work on these datasets. Both metrics use the mean forecast
+ŷt+h and the pool over all series i, the forecast creation dates t ∈ [0, 1, ..., T ]
+and the horizons h of the temporal cross-validation of Section 6.
+
+Table I.16: Empirical evaluation of point forecasts. Symmetric Mean Absolute Percentage
+Error (sMAPE, Eq. (I.1)), averaged over 5 runs. Lower measurements are preferred. The
+methods without standard deviation have deterministic solutions. For each encoder we
+compare four forecasting strategies: our Continuous Horizon (CH), multi-step (MS), direct
+(DIR), and recurrent (REC).
+                                        LSTM                                           CNN                                  Transformer                                          S4                          StatsForecast
+           Freq     CH         MS              DIR     REC         CH         MS             DIR     REC         CH         MS      DIR          REC         CH         MS             DIR        REC        ETS     ARIMA
+ M1        M      0.8838     0.6001        0.2027     0.8644     0.1914     0.1945       0.1974     0.2308     0.1953     0.2104     0.2126     0.2335     0.1954     0.1975          0.2077     0.2315     0.1693    0.1807
+                  (0.1518)   (0.0921)      (0.0007)   (0.1172)   (0.0009)   (0.0007)     (0.0027)   (0.0064)   (0.0041)   (0.0050)   (0.0023)   (0.0073)   (0.0004)   (0.0013)        (0.0029)   (0.0047)    (-)       (-)
+           Q      1.0103     0.5547        0.1508     0.9659     0.1410     0.1369       0.1431     0.1479     0.1456     0.1505     0.1615     0.1574     0.1456     0.1425          0.1533     0.1596     0.1624    0.1881
+                  (0.1186)   (0.0914)      (0.0023)   (0.1832)   (0.0006)   (0.0010)     (0.0018)   (0.0017)   (0.0028)   (0.0062)   (0.0046)   (0.0041)   (0.0010)   (0.0021)        (0.0011)   (0.0053)    (-)       (-)
+           Y      1.2673     1.0504        0.1622     1.2674     0.1601     0.1490       0.1504     0.1565     0.1690     0.1773     0.1761     0.1616     0.1626     0.1612          0.1785     0.1674     0.2188    0.1908
+                  (0.2036)   (0.2436)      (0.0021)   (0.2578)   (0.0022)   (0.0026)     (0.0023)   (0.0041)   (0.0019)   (0.0051)   (0.0072)   (0.0045)   (0.0025)   (0.0023)        (0.0042)   (0.0041)    (-)       (-)
+
+
+ M3        O      0.4495     0.2826        0.0469     0.3481     0.0360     0.0416       0.0471     0.0505     0.0477     0.0527     0.0846     0.0572     0.0417     0.0408          0.0510     0.0593     0.0433    0.0438
+                  (0.1494)   (0.0485)      (0.0013)   (0.0925)   (0.0003)   (0.0003)     (0.0013)   (0.0023)   (0.0015)   (0.0031)   (0.0267)   (0.0064)   (0.0008)   (0.0030)        (0.0043)   (0.0036)    (-)       (-)
+           M      0.5901     0.4287        0.1583     0.5309     0.1486     0.1510       0.1510     0.1887     0.1542     0.1605     0.1663     0.1904     0.1488     0.1487          0.1513     0.1854     0.1627    0.1645
+                  (0.1733)   (0.0836)      (0.0008)   (0.1017)   (0.0002)   (0.0009)     (0.0007)   (0.0029)   (0.0026)   (0.0017)   (0.0038)   (0.0068)   (0.0003)   (0.0011)        (0.0014)   (0.0036)    (-)       (-)
+           Q      0.8036     0.3693        0.1073     0.7295     0.0986     0.0985       0.1039     0.1099     0.1047     0.1122     0.1214     0.1147     0.0981     0.0920          0.1115     0.1156     0.1014    0.1020
+                  (0.1348)   (0.0364)      (0.0014)   (0.1438)   (0.0010)   (0.0006)     (0.0010)   (0.0020)   (0.0033)   (0.0038)   (0.0020)   (0.0041)   (0.0013)   (0.0010)        (0.0016)   (0.0013)    (-)       (-)
+           Y      1.2251     0.8595        0.1720     1.2075     0.1658     0.1573       0.1508     0.1677     0.1624     0.1688     0.1753     0.1687     0.1689     0.1547          0.1680     0.1726     0.1971    0.1953
+                  (0.1724)   (0.1732)      (0.0012)   (0.2064)   (0.0019)   (0.0027)     (0.0019)   (0.0032)   (0.0055)   (0.0053)   (0.0067)   (0.0045)   (0.0023)   (0.0017)        (0.0028)   (0.0009)    (-)       (-)
+
+
+ M4        H      0.8672     0.6679        0.2322     0.8421     0.2236     0.2228       0.2327     0.3135     0.2084     0.2328     0.2972     0.3703     0.2274     0.1921          0.1788     0.3492     0.2336    0.1426
+                  (0.1765)   (0.1069)      (0.0136)   (0.1295)   (0.0019)   (0.0030)     (0.0104)   (0.0094)   (0.0064)   (0.0174)   (0.0094)   (0.0181)   (0.0025)   (0.0014)        (0.0067)   (0.0291)    (-)       (-)
+           D      0.2972     0.1540        0.0319     0.1878     0.0302     0.0303       0.0304     0.0321     0.0332     0.0309     0.0334     0.0370     0.0308     0.0301          0.0318     0.0371     0.0280    0.0285
+                  (0.1313)   (0.0418)      (0.0005)   (0.0459)   (0.0002)   (0.0001)     (0.0002)   (0.0005)   (0.0011)   (0.0004)   (0.0015)   (0.0016)   (0.0001)   (0.0003)        (0.0007)   (0.0011)    (-)       (-)
+           W      0.4587     0.2629        0.0979     0.3781     0.0887     0.0930       0.0929     0.0942     0.0956     0.0974     0.1003     0.1052     0.0925     0.0914          0.0971     0.1031     0.0903    0.0878
+                  (0.1497)   (0.0539)      (0.0010)   (0.0832)   (0.0004)   (0.0007)     (0.0020)   (0.0017)   (0.0017)   (0.0016)   (0.0029)   (0.0054)   (0.0013)   (0.0017)        (0.0031)   (0.0033)    (-)       (-)
+           M      0.5515     0.4187        0.1445     0.4866     0.1397     0.1402       0.1397     0.1597     0.1370     0.1428     0.1533     0.1785     0.1357     0.1401          0.1397     0.1726     0.1321    0.1381
+                  (0.1717)   (0.0804)      (0.0017)   (0.0930)   (0.0007)   (0.0009)     (0.0011)   (0.0021)   (0.0018)   (0.0015)   (0.0088)   (0.0099)   (0.0008)   (0.0012)        (0.0013)   (0.0050)    (-)       (-)
+           Q      0.6446     0.2833        0.1199     0.5502     0.1124     0.1117       0.1117     0.1220     0.1238     0.1237     0.1291     0.1327     0.1152     0.1174          0.1176     0.1273     0.1045    0.1107
+                  (0.1388)   (0.0143)      (0.0007)   (0.1049)   (0.0002)   (0.0002)     (0.0007)   (0.0011)   (0.0018)   (0.0023)   (0.0027)   (0.0024)   (0.0005)   (0.0015)        (0.0015)   (0.0007)    (-)       (-)
+           Y      1.1435     0.7597        0.1561     1.1286     0.1503     0.1426       0.1424     0.1524     0.1466     0.1528     0.1602     0.1473     0.1555     0.1421          0.1545     0.1585     0.1546    0.1616
+                  (0.1617)   (0.1457)      (0.0009)   (0.2059)   (0.0014)   (0.0017)     (0.0028)   (0.0025)   (0.0052)   (0.0053)   (0.0041)   (0.0051)   (0.0019)   (0.0010)        (0.0010)   (0.0008)    (-)       (-)
+
+
+ Tourism   M      1.0228     0.7346        0.3498     1.0463     0.3180     0.3200       0.3198     0.4517     0.3605     0.3727     0.3766     0.4672     0.3159     0.3024          0.3089     0.4662     0.2220    0.2206
+                  (0.1849)   (0.1128)      (0.0088)   (0.1921)   (0.0045)   (0.0033)     (0.0056)   (0.0214)   (0.0030)   (0.0055)   (0.0071)   (0.0291)   (0.0029)   (0.0007)        (0.0049)   (0.0143)    (-)       (-)
+           Q      0.9561     0.4654        0.2833     0.9156     0.2221     0.2324       0.2588     0.2839     0.2947     0.2990     0.3021     0.2975     0.2175     0.2166          0.2585     0.2856     0.1797    0.1785
+                  (0.1394)   (0.0205)      (0.0052)   (0.1928)   (0.0020)   (0.0031)     (0.0059)   (0.0038)   (0.0037)   (0.0042)   (0.0039)   (0.0120)   (0.0029)   (0.0034)        (0.0096)   (0.0049)    (-)       (-)
+           Y      1.3570     1.0668        0.2241     1.1680     0.2076     0.2179       0.2016     0.2086     0.1865     0.1975     0.2052     0.2059     0.2077     0.1973          0.2052     0.2041     0.2870    0.3030
+                  (0.2463)   (0.2368)      (0.0045)   (0.2732)   (0.0030)   (0.0057)     (0.0031)   (0.0035)   (0.0029)   (0.0020)   (0.0089)   (0.0043)   (0.0036)   (0.0012)        (0.0015)   (0.0008)    (-)       (-)
+
+
+
+
+      The symmetric mean absolute percentage error is
+
+                                                 X X X 2 |yt+h − ŷt+h |                                                                            (i)                 (i)
+                                            1
+                                sMAPE =                   (i)        (i)
+                                                                           ,                                                                                                                                         (I.1)
+                                        N × T × H i t h |yt+h | + |ŷt+h |
+
+
+
+
+                                                                                                          49
+Table I.17: Empirical evaluation of point forecasts. Mean absolute scaled error (MASE,
+Eq. (I.2)) with the Naive baseline, averaged over 5 runs. Lower measurements are preferred;
+values below 1 beat the Naive. The methods without standard deviation have deterministic
+solutions. For each encoder we compare four forecasting strategies: our Continuous Horizon
+(CH), multi-step (MS), direct (DIR), and recurrent (REC).
+                                        LSTM                                           CNN                                  Transformer                                          S4                          StatsForecast
+           Freq     CH         MS              DIR     REC         CH         MS             DIR     REC         CH         MS      DIR          REC         CH         MS             DIR        REC        ETS     ARIMA
+ M1        M      0.8129     0.8817        0.9279     0.9403     0.8295     0.9047       0.9196     1.0171     0.8971     0.9421     0.9732     1.0009     0.9019     0.8957          0.9437     1.0026     0.7319   0.7660
+                  (0.0062)   (0.0054)      (0.0045)   (0.0168)   (0.0048)   (0.0080)     (0.0217)   (0.0439)   (0.0231)   (0.0097)   (0.0225)   (0.0101)   (0.0032)   (0.0097)        (0.0282)   (0.0143)    (-)      (-)
+           Q      0.9274     0.9426        0.9765     0.9207     0.9095     0.9353       0.9897     1.2168     1.0114     1.0400     1.0644     0.9591     0.9560     0.9363          1.0444     0.9269     0.8980   0.8899
+                  (0.0268)   (0.0140)      (0.0262)   (0.0211)   (0.0047)   (0.0136)     (0.0204)   (0.1247)   (0.0771)   (0.0244)   (0.0465)   (0.0228)   (0.0201)   (0.0144)        (0.0143)   (0.0204)    (-)      (-)
+           Y      0.8187     0.7250        0.7733     0.9049     0.7830     0.8005       0.6960     0.7472     0.6603     0.8033     0.8408     0.7948     0.7373     0.8117          0.7340     0.8250     0.7838   0.7534
+                  (0.0209)   (0.0253)      (0.0274)   (0.0833)   (0.0132)   (0.0391)     (0.0475)   (0.0430)   (0.0319)   (0.0853)   (0.0841)   (0.0561)   (0.0180)   (0.0378)        (0.0509)   (0.0534)    (-)      (-)
+
+
+ M3        O      0.2018     0.2106        0.2080     0.2241     0.1552     0.1859       0.2074     0.3381     0.2191     0.2490     0.3886     0.2517     0.1786     0.1754          0.2250     0.2634     0.6915   0.7040
+                  (0.0021)   (0.0219)      (0.0065)   (0.0137)   (0.0014)   (0.0033)     (0.0068)   (0.0660)   (0.0118)   (0.0097)   (0.1386)   (0.0209)   (0.0018)   (0.0118)        (0.0163)   (0.0159)    (-)      (-)
+           M      0.6646     0.6846        0.7538     0.8394     0.6967     0.7135       0.7131     1.0855     0.7364     0.7654     0.7978     0.9903     0.7033     0.7012          0.7147     0.9417     0.8555   0.8622
+                  (0.0049)   (0.0077)      (0.0068)   (0.0257)   (0.0012)   (0.0032)     (0.0034)   (0.0458)   (0.0182)   (0.0109)   (0.0207)   (0.0668)   (0.0022)   (0.0053)        (0.0040)   (0.0254)    (-)      (-)
+           Q      0.7772     0.7874        0.8512     0.8999     0.7719     0.7832       0.8322     1.0647     0.8695     0.9260     0.9670     0.9168     0.7687     0.7247          0.8996     0.9328     0.9277   0.9257
+                  (0.0097)   (0.0118)      (0.0120)   (0.0217)   (0.0090)   (0.0091)     (0.0147)   (0.0942)   (0.0523)   (0.0376)   (0.0166)   (0.0434)   (0.0090)   (0.0081)        (0.0044)   (0.0118)    (-)      (-)
+           Y      0.8905     0.7684        0.8637     0.9120     0.8189     0.7786       0.7543     0.9559     0.8759     0.8620     0.8649     0.8243     0.8637     0.7666          0.8610     0.8814     0.9716   0.9868
+                  (0.0141)   (0.0093)      (0.0104)   (0.0521)   (0.0118)   (0.0093)     (0.0143)   (0.0705)   (0.0725)   (0.0455)   (0.0300)   (0.0249)   (0.0119)   (0.0105)        (0.0106)   (0.0082)    (-)      (-)
+
+
+ M4        H      0.1617     0.1703        0.3738     0.6322     0.2715     0.4464       0.4665     0.6923     0.2363     0.4631     0.6826     0.9682     0.3018     0.2829          0.2617     0.5793     0.4148   0.1899
+                  (0.0015)   (0.0053)      (0.0510)   (0.0982)   (0.0100)   (0.0072)     (0.0373)   (0.0797)   (0.0156)   (0.0706)   (0.0395)   (0.0736)   (0.0080)   (0.0232)        (0.0288)   (0.0344)    (-)      (-)
+           D      0.7924     0.7412        0.8025     0.8704     0.7872     0.7749       0.7940     0.8499     0.8241     0.7998     0.8317     0.9598     0.7759     0.7461          0.8034     0.9363     0.9787   0.9892
+                  (0.0081)   (0.0130)      (0.0195)   (0.0309)   (0.0095)   (0.0071)     (0.0109)   (0.0537)   (0.0296)   (0.0201)   (0.0295)   (0.0594)   (0.0076)   (0.0072)        (0.0187)   (0.0377)    (-)      (-)
+           W      0.7441     0.6783        0.7613     0.7483     0.7249     0.7357       0.7323     0.8055     0.7847     0.7858     0.7907     0.8308     0.7272     0.7404          0.7746     0.8350     0.9487   0.9179
+                  (0.0203)   (0.0086)      (0.0087)   (0.0113)   (0.0032)   (0.0037)     (0.0148)   (0.0300)   (0.0138)   (0.0197)   (0.0195)   (0.0191)   (0.0092)   (0.0048)        (0.0218)   (0.0258)    (-)      (-)
+           M      0.6707     0.6889        0.7013     0.7915     0.6857     0.6847       0.6791     0.9764     0.6821     0.7108     0.7503     0.9730     0.6589     0.6818          0.6799     0.9073     0.8897   0.9006
+                  (0.0027)   (0.0111)      (0.0077)   (0.0164)   (0.0045)   (0.0041)     (0.0057)   (0.0621)   (0.0122)   (0.0126)   (0.0463)   (0.0712)   (0.0025)   (0.0046)        (0.0087)   (0.0321)    (-)      (-)
+           Q      0.7112     0.7054        0.7606     0.7661     0.7034     0.7037       0.7162     0.8519     0.8109     0.7952     0.8268     0.8831     0.7290     0.7425          0.7624     0.8340     0.8727   0.9168
+                  (0.0083)   (0.0088)      (0.0044)   (0.0110)   (0.0016)   (0.0031)     (0.0056)   (0.0267)   (0.0299)   (0.0165)   (0.0166)   (0.0349)   (0.0047)   (0.0105)        (0.0082)   (0.0126)    (-)      (-)
+           Y      0.7954     0.7184        0.7837     0.8424     0.7364     0.7151       0.7143     0.8398     0.7559     0.7986     0.7956     0.7277     0.7748     0.7088          0.7888     0.8042     0.8720   0.9138
+                  (0.0109)   (0.0061)      (0.0051)   (0.0503)   (0.0077)   (0.0070)     (0.0155)   (0.0558)   (0.0597)   (0.0576)   (0.0204)   (0.0254)   (0.0086)   (0.0058)        (0.0049)   (0.0061)    (-)      (-)
+
+
+ Tourism   M      0.5549     0.5803        0.7457     0.7938     0.6228     0.6564       0.6554     0.9876     0.8165     0.8057     0.8230     1.0525     0.6349     0.6108          0.6114     1.1097     0.4376   0.5105
+                  (0.0068)   (0.0178)      (0.0310)   (0.0408)   (0.0065)   (0.0099)     (0.0186)   (0.0330)   (0.0075)   (0.0065)   (0.0139)   (0.1068)   (0.0071)   (0.0117)        (0.0066)   (0.0424)    (-)      (-)
+           Q      0.6449     0.6428        0.7976     0.7594     0.5982     0.6236       0.7131     0.8791     0.8221     0.8556     0.8282     0.8397     0.5810     0.6212          0.7454     0.8607     0.6232   0.6894
+                  (0.0109)   (0.0141)      (0.0054)   (0.0137)   (0.0061)   (0.0134)     (0.0124)   (0.0306)   (0.0307)   (0.0416)   (0.0072)   (0.0500)   (0.0092)   (0.0319)        (0.0274)   (0.0264)    (-)      (-)
+           Y      0.8995     0.8550        0.9295     0.9524     0.8570     0.9025       0.8281     0.8323     0.7907     0.8730     0.9087     0.8869     0.8973     0.8785          0.9466     0.8508     0.8804   1.0160
+                  (0.0198)   (0.0232)      (0.0284)   (0.0489)   (0.0209)   (0.0297)     (0.0243)   (0.0149)   (0.0266)   (0.0577)   (0.0525)   (0.0064)   (0.0099)   (0.0221)        (0.0329)   (0.0266)    (-)      (-)
+
+
+
+
+   The mean absolute scaled error [32] scales the absolute error by that of
+                     (i)
+the Naive forecast ỹt+h , which repeats the last observation at the forecast
+creation date over the whole horizon:
+                                P P P (i)             (i)
+                                         h |yt+h − ŷt+h |
+                                  i
+                     MASE = P P P (i) t
+                                                      (i)
+                                                            .            (I.2)
+                                  i   t    |y
+                                         h t+h   − ỹt+h  |
+
+We scaled by the Naive error in the same forecast windows, as in the relAv-
+gRMSE, rather than by the seasonal error in-sample Naive in M4’s definition.
+
+
+
+
+                                                                                                          50
+Appendix J. Universal Periodic Operator Approximation Theorem
+    Theorem 1 guaranties the approximation only in the training interval
+[0, H]. For periodic targets, a period that fits within the training interval is
+sufficient to extend the guaranty to all horizons h ≥ 0.
+
+Theorem 3 (Universal Periodic Operator Approximation Theorem). Assume
+the conditions of Theorem 1. Additionally, assume that for every history
+y:t ∈ Y the forecast function f (· | y:t ) extends to all h ≥ 0 and is periodic
+with a period J < H,
+
+                f (h + J | y:t ) = f (h | y:t ),     h ≥ 0,     y:t ∈ Y.         (J.1)
+
+Then for any accuracy
+                 ⋆
+                     PK ϵ > 0, there exists a neural network approximation
+gper (h | y:t , w ) = k=1 θ k (y:t ) · ϕk (h mod J) such that, for every integer
+m ≥ 0,
+         Z (m+1)J
+                    (f (h | y:t ) − gper (h | y:t , w⋆ ))2 dh < ϵ,   ∀y:t ∈ Y.   (J.2)
+           mJ
+
+Proof. The proof has three steps.
+
+   1. One period approximation. By Theorem 1, there exist neural
+      basis functions {ϕk }K
+                           k=1 and coefficient mappings       {θ k }Kk=1 such that
+                                                         H
+      g(h | y:t , w ) = k=1 θ k (y:t ) ϕk (h) satisfies 0 (f − g) dh < ϵ for all
+                         K
+                   ⋆
+                       P                               R           2
+
+      y:t ∈ Y. Because J < H, the period [0, J] is within the training interval
+                                               RJ
+      and the integrand is nonnegative, so 0 (f − g)2 dh < ϵ.
+
+   2. Periodic extension. For h ∈ [0, J), h mod J = h, so gper equals g in
+                          RJ
+      the first period and 0 (f − gper )2 dh < ϵ.
+
+   3. In every period. Both f and gper are J-periodic in h. The substitution
+                                          R (m+1)J                   RJ
+      h = mJ + u with u ∈ [0, J) gives mJ          (f − gper )2 dh = 0 (f −
+      gper )2 du < ϵ for every m ≥ 0.
+
+
+
+
+                                            51
+

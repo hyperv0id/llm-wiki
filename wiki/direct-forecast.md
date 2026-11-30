@@ -6,8 +6,8 @@ tags:
   - multi-step-forecast
   - learning-objective
 created: 2026-07-13
-last_updated: 2026-11-24
-source_count: 9
+last_updated: 2026-11-30
+source_count: 10
 confidence: high
 status: active
 ---
@@ -16,16 +16,16 @@ status: active
 
 **Direct forecast (DF)** is a multi-step forecasting paradigm that maps a history window $L \in \mathbb{R}^{L \times D}$ to the entire future window $Y \in \mathbb{R}^{T \times D}$ in one forward pass via a multi-output head $\hat Y = g(L)$, then optimizes a step-wise loss (typically MSE) over all horizon steps jointly.[^src-fredf]
 
-## Contrast with Iterative Forecast (IF)
+## Contrast with Iterative Forecast (IF) and Continuous Horizon (CH)
 
-| | Direct forecast (DF) | Iterative forecast (IF) |
-|--|----------------------|-------------------------|
-| Generation | All $T$ steps in parallel | One step at a time, feeding predictions back |
-| Label structure | Implicitly assumes step independence under MSE | Naturally respects sequential dependence |
-| Failure mode | Ignores [[label-autocorrelation]] → biased likelihood training | Error propagation / high variance on long horizons |
-| Modern use | Dominant since Informer; used by TimesNet, PatchTST, iTransformer, [[tide|TiDE]][^src-tide]; early multi-horizon quantile exemplar [[tft|TFT]] | Early RNNs / DeepAR-style models |
+| | Direct forecast (DF / MS) | Iterative forecast (IF / REC) | Continuous Horizon (CH) |
+|--|----------------------|-------------------------|-------------------------|
+| Generation | All $T$ steps in parallel on a fixed grid | One step at a time, feeding predictions back | Separable bilinear operator $\theta(y_{:t})^\top\phi(h)$ over real-valued query $h\in\mathbb{R}_+$ |
+| Single-step query / decoder scaling | Full grid $O(T)$; head grows with $T$ | $O(h)$ sequential rollout | $O(1)$ via cached $\phi(h)$; decoder decoupled from $T$ |
+| Label & variance structure | Ignores [[label-autocorrelation]]; variance $V_{\mathrm{MS}}$ below per-horizon DIR | Respects sequential dependence; error propagation on long horizons | Unifies REC/DIR/MS via measure $d\rho(h)$; provably lower estimation variance $V_{\mathrm{CH}}<V_{\mathrm{MS}}<V_{\mathrm{DIR}}$ under convex correlation kernel |
+| Modern use | Dominant since Informer; TimesNet, PatchTST, iTransformer, [[tide|TiDE]][^src-tide], [[tft|TFT]] | Early RNNs / DeepAR-style models | [[continuous-horizon-forecasting|CH]] (LSTM/CNN/Transformer/S4 backbones; univariate M-series & GP)[^src-continuous-horizon-forecasting] |
 
-DF became dominant for long-horizon tasks because of faster inference, simpler implementation, and better empirical accuracy than IF under error accumulation. Earlier multi-horizon direct models such as [[tft|TFT]] and MQRNN already forecast all horizons jointly with quantile heads before the LTSF Transformer wave.[^src-fredf][^src-tft]
+DF became dominant for long-horizon tasks because of faster inference, simpler implementation, and better empirical accuracy than IF under error accumulation. Earlier multi-horizon direct models such as [[tft|TFT]] and MQRNN already forecast all horizons jointly with quantile heads before the LTSF Transformer wave.[^src-fredf][^src-tft] **瓶颈接力 $\Delta$（[[continuous-horizon-forecasting|Continuous Horizon Forecasting]]）**：术语上，LTSF 语境的 DF 对应传统多步策略中的多步向量法（MS / MIMO），区别于逐整数步长单训模型的 DIR；论文将固定输出网格升级为可分离连续算子，作者报告其在 M-series 上借低秩解码参数共享（及等参数预算下无需因输出头膨胀而缩窄编码器）总体略优于或持平 MS、长步长优势进一步放大，但 M4 Daily 上四类骨干仍落后于 MS[^src-continuous-horizon-forecasting]。
 
 ## Likelihood Gap
 
@@ -59,3 +59,4 @@ When endogenous history is extremely sparse (4% or single point) while exogenous
 [^src-tailfix]: [[source-tailfix]]
 [^src-renf]: [[source-renf]]
 [^src-alio]: [[source-alio]]
+[^src-continuous-horizon-forecasting]: [[source-continuous-horizon-forecasting]]

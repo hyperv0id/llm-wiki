@@ -11,8 +11,8 @@ tags:
   - residual-mlp
   - 2022
 created: 2026-07-13
-last_updated: 2026-07-21
-source_count: 1
+last_updated: 2026-11-30
+source_count: 2
 confidence: medium
 status: active
 ---
@@ -76,7 +76,9 @@ NBEATSx is an early, widely cited bridge from pure univariate neural basis expan
 - Paper: [[source-nbeatsx]]
 - Related exogenous models: [[tft]], [[tide]], [[source-timexer]], [[source-exotst]], [[source-exost]], [[source-crosslinear]]
 - Covariate concepts: [[heterogeneous-covariates]]
+- Basis-expansion evolution（同构与演化）：[[continuous-horizon-forecasting|Continuous Horizon Forecasting]] — 同源作者（Olivares 等）将固定离散步长网格上的多项式/傅里叶基展开推广为以实数步长 $h\in\mathbb{R}_+$ 为查询变量的可分离双线性连续算子[^src-continuous-horizon-forecasting]
 
 ---
 
 [^src-nbeatsx]: [[source-nbeatsx]]
+[^src-continuous-horizon-forecasting]: [[source-continuous-horizon-forecasting]]
