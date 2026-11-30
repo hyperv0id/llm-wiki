@@ -4824,3 +4824,10 @@ Tier 1 入库（arXiv:2611.13228v1，Amazon Forecasting Science / UC Berkeley / 
 创建的页面：[[source-continuous-horizon-forecasting]], [[continuous-horizon-forecasting]]
 更新的页面：[[direct-forecast]]（扩展范式对照矩阵并对齐 DF=MS 术语口径，source_count 9→10）, [[ar-vs-nar-decoding]]（决策轴表增连续步长算子行与演进取舍，source_count 7→8）, [[nbeatsx]]（补固定网格基展开到连续步长算子同构与演化，source_count 1→2）, [[implicit-neural-representation]]（补时间序列连续步长查询跨领域同构，source_count 1→2）, [[index]]
 ingest 报告：[[ingest-reports/2026-11-30-continuous-horizon-forecasting|WHY 报告]]
+
+
+## [2026-11-30] ingest | LatentTSF: From Observations to States — Latent Time Series Forecasting
+Tier 2 轻量化入库（ICML 2026 / PMLR 306，arXiv:2602.00297；模型无关的两阶段冻结自编码潜空间训练包装，未新建独立 `entity`/`technique` 页，汇总至 [[latent-space-future-state-prediction]]）。针对观测空间点态回归诱发内部隐表征时间跳变与频谱失真（Latent Chaos）的问题，LatentTSF 首阶段预训练并冻结逐时刻两层编码/一层解码 MLP 自编码器构建静态潜流形，次阶段将既有预测骨干通道维换为潜维并仅在潜空间以 MSE 与矩阵级 Frobenius 余弦对齐联合监督（关闭训练期观测域解码损失）。6 基准 × 6 骨干共 36 组对照中 35 组平均误差优于观测空间原版且有效秩与时间连续性同步提升；消融证实主涨点来自冻结潜流形预测本身而非观测域余弦对齐，端到端联合训练或开启观测域解码损失均恶化精度；负结果与缺口为 Traffic+DLinear 略逊原版、高维集受显存限未测 $D>C$ 扩展，及未系统对比两阶段训练耗时。
+创建的页面：[[source-2602-00297-latenttsf]]
+更新的页面：[[latent-space-future-state-prediction]]（升为双源页并建 LatentTSF vs WorldTS 二维对照表，source_count 1→2）, [[worldts]]（补同槽位阶段顺序对照与证据三行判词收口，source_count 1→2）, [[world-model]]（补 LatentTSF 迁移条目，source_count 2→3）, [[direct-forecast]]（补跨槽位正交包装与非似然方法二维矩阵，source_count 10→11）, [[jepa]]（补冻结 AE 防塌缩关联，source_count 5→6）, [[ltsf-linear]]（补 DLinear 包装结果与演进对照矩阵，source_count 7→8）, [[index]]
+ingest 报告：[[ingest-reports/2026-11-30-latenttsf|WHY 报告]]

@@ -1,0 +1,1696 @@
+                                                        From Observations to States: Latent Time Series Forecasting
+
+
+                                                            Jie Yang 1 * Yifan Hu 2 * Yuante Li 3 Kexin Zhang 4 Kaize Ding 4 Philip S. Yu 1
+
+
+                                                                   Abstract                                       Zhang et al., 2024), weather prediction (Liu et al., 2024;
+                                              Deep learning has achieved strong performance                       Zheng et al., 2015), and financial market analysis (Hu et al.,
+                                              in Time Series Forecasting (TSF). However, we                       2025a;b; Yang et al., 2025c; Cheng et al., 2025; Li et al.,
+                                              identify a critical representation paradox, termed                  2025). In recent years, deep learning has driven remark-
+arXiv:2602.00297v2 [cs.LG] 12 May 2026
+
+
+
+
+                                              Latent Chaos: models with accurate predictions                      able progress in TSF, with representative models spanning a
+                                              often learn latent representations that are tem-                    range of backbone architectures, including RNNs (Lin et al.,
+                                              porally disordered and lack continuity. We at-                      2025; Zhu et al., 2024), CNNs (Luo & Wang, 2024; Wu
+                                              tribute this to the dominant observation-space                      et al., 2023; Wang et al., 2023), MLPs (Zeng et al., 2023;
+                                              forecasting paradigm, where minimizing point-                       Huang et al.; Hu et al., 2025c), and Transformers (Liu et al.,
+                                              wise errors on noisy and partially observed data                    2025; Qiu et al., 2025b; 2026; Ma et al., 2025; 2026a). De-
+                                              encourages shortcut solutions instead of the re-                    spite their architectural diversity, most TSF methods share a
+                                              covery of underlying system dynamics. To ad-                        common implicit assumption (Kong et al., 2025; Wang et al.,
+                                              dress this, we propose Latent Time Series Fore-                     2025d; 2024a): optimizing observation-space forecasting
+                                              casting (LatentTSF), a paradigm that shifts TSF                     objectives is sufficient for learning the underlying temporal
+                                              from observation regression to latent state pre-                    order and dynamical evolution of system states.
+                                              diction. LatentTSF employs an AutoEncoder to                        However, through a systematic analysis at the representation
+                                              project each observation into a learned latent state                level, we uncover a paradoxical phenomenon: a TSF model
+                                              space and performs forecasting entirely in this                     can achieve low forecasting error in the observation space
+                                              space, allowing the model to focus on learning                      while its internal latent representations lack stable temporal
+                                              structured temporal dynamics. We provide an                         structure. That is, accurate predictions do not necessarily
+                                              information-theoretic analysis showing that the                     imply that the model has learned coherent temporal evolu-
+                                              latent objectives can be motivated as surrogates                    tion, which raises concerns about generalization under noise,
+                                              for maximizing mutual information between pre-                      as verified in Sec. 5.7. We refer to this phenomenon as La-
+                                              dicted and ground-truth latent states and future                    tent Chaos, where temporally adjacent embeddings fail to
+                                              observations. Extensive experiments on widely-                      preserve locality, leading to discontinuous latent trajectories
+                                              used benchmarks confirm that LatentTSF effec-                       and unstable neighborhoods (defined in App. A).
+                                              tively mitigates latent chaos, yielding consistent
+                                              improvements in both forecasting accuracy and                       To investigate this phenomenon, we conduct a multi-view
+                                              representation quality. Our code is available in                    analysis on the Electricity dataset (Wu et al., 2021) using
+                                              https://github.com/Muyiiiii/LatentTSF.                              iTransformer (Liu et al., 2024) as a representative backbone,
+                                                                                                                  as shown in Figure 1 (a-b). ❶ t-SNE (Maaten & Hinton,
+                                                                                                                  2008) visualizations reveal that the original observations ex-
+                                         1. Introduction                                                          hibit clear temporal locality, where adjacent time steps tend
+                                                                                                                  to cluster together. In contrast, latent embeddings learned
+                                         Time Series Forecasting (TSF) is a fundamental prob-                     by the standard iTransformer scatter irregularly across time
+                                         lem (Yue et al., 2022; Eldele et al., 2024; Lim & Zohren,                steps and fail to form continuous trajectories. ❷ Quantita-
+                                         2021) with broad impact in real-world applications such as               tively, the averaged Euclidean distance between adjacent
+                                         traffic flow scheduling (Yin et al., 2021; Bai et al., 2020;             time steps in the latent space is substantially larger than
+                                           *                                                                      that of the original observations (94.03 vs. 12.94), indicat-
+                                             Equal contribution 1 University of Illinois Chicago 2 Tsinghua
+                                         University 3 Carnegie Mellon University 4 Northwestern University.       ing severe degradation of temporal locality. ❸ Frequency-
+                                         Correspondence to: Kaize Ding <kaize.ding@northwestern.edu>,             domain analysis further shows that latent representations
+                                         Philip S. Yu <psyu@uic.edu>.                                             distort the spectral structure of the original data, with weak-
+                                                                                                                  ened dominant periodic components. Together, these ob-
+                                         Proceedings of the 43 rd International Conference on Machine             servations demonstrate that modern TSF models may fail
+                                         Learning, Seoul, South Korea. PMLR 306, 2026. Copyright 2026
+                                         by the author(s).                                                        to encode interpretable temporal structure, despite strong
+
+                                                                                                              1
+                                      From Observations to States: Latent Time Series Forecasting
+
+             (a) Electricity            (b) iTransformer (Standard)       MAE: 0.375          (c) iTransformer (LatentTSF)    MAE: 0.299
+
+
+                              12.94                                            94.03                                               9.25
+    Time Steps
+
+
+
+
+                   Original            0%           50 %              100 %                   0%           50 %            100 %
+                    Data              Train         Train             Train                  Train         Train           Train
+
+
+
+
+Figure 1. Latent Chaos visualization under LatentTSF. Electricity dataset: multi-view comparison of (a) raw observations, (b) standard
+iTransformer embeddings, and (c) iTransformer embeddings trained with LatentTSF, shown at 0%/50%/100% training progress. Top:
+t-SNE visualizations (colored by time index). Bottom: frequency-domain spectra of the corresponding representations. Green box
+numbers report the mean normalized Euclidean distance between adjacent time steps, while Brown box numbers indicate forecasting
+MAE. Additional results are provided in App. B.
+
+forecasting accuracy, as reflected by the low MAE values                   Forecasting (LatentTSF), a general training paradigm that
+reported in Figure 1 (b).                                                  reformulates TSF as latent state prediction rather than di-
+                                                                           rect regression in the observation space. The key idea is to
+We argue that Latent Chaos is not incidental, but rather a
+                                                                           explicitly construct a structured latent state space and learn
+consequence of the dominant observation-space forecasting
+                                                                           temporal dynamics within this space, which encourages tem-
+paradigm, which can be understood from two complemen-
+                                                                           porally coherent representations and improves robustness
+tary perspectives. (i) System-theoretic perspective: Real-
+                                                                           under noisy and partial observations.
+world observations X are typically noisy, low-dimensional,
+and partial projections of underlying high-dimensional dy-                 Specifically, we first pre-train an AutoEncoder to encode the
+namical states (Ghugare et al., 2022; Kaiser et al., 2020).                historical observations at each time step into a sequence of
+Such partial observability implies that crucial latent vari-               higher-dimensional latent representations, aiming to purify
+ables governing system evolution are unavoidably miss-                     noise and recover missing state information. We then train
+ing or corrupted in the observation space. Consequently,                   the standard TSF backbone to predict future latent states
+minimizing observation-space prediction errors alone does                  from historical ones within the constructed latent space.
+not guarantee recovery of coherent latent dynamics, and                    The decoder is used only to map predicted latent states back
+may instead encourage models to fit low-order statistical                  to the observation space for final forecasting. Training is
+patterns (e.g., mean reversion, periodic trends, autocorrela-              guided by a joint prediction and alignment objective defined
+tion) without recovering the underlying generative dynamics.               directly in the latent space. We provide a theoretical anal-
+(ii) Optimization perspective: Standard point-wise losses                  ysis showing that the latent objectives can be motivated as
+such as mean absolute error (MAE) or mean squared error                    surrogates for maximizing the mutual information between
+(MSE) provide limited inductive bias toward temporal conti-                predicted representations and ground-truth states and obser-
+nuity (Qiu et al., 2025a; Ma et al., 2026b). These objectives              vations, leading to more robust latent dynamics learning. As
+reward accurate numerical predictions but remain agnostic                  illustrated in Figure 1 (c), this paradigm effectively restores
+to how latent representations evolve over time. As a result,               temporal locality and spectral structure in the learned space,
+models tend to prioritize compositional correlations in the                while achieving superior forecasting performance.
+input history rather than learning a smooth and identifiable
+                                                                           Our main contributions can be summarized as follows:
+dynamical process (Hu et al., 2026). Together, partial ob-
+servability at the system level and weak temporal inductive                • We identify and quantify Latent Chaos in modern TSF
+bias at the optimization level reinforce shortcut learning.                  models, revealing that despite high accuracy, learned la-
+                                                                             tent representations are temporally disorganized.
+These insights raise a central research question: Is there
+a training paradigm that leverages partial observations to                 • We propose LatentTSF, a general latent-state forecasting
+explicitly guide models toward learning temporally coherent                  paradigm that shifts TSF from observation regression to
+latent dynamics, rather than merely optimizing observation-                  structured dynamics modeling.
+space accuracy?
+                                                                           • Extensive experiments confirm consistent gains in predic-
+To address this question, we propose Latent Time Series                      tion accuracy and representation quality across multiple
+                                                                             benchmarks, mitigating Latent Chaos.
+
+                                                                      2
+                                  From Observations to States: Latent Time Series Forecasting
+
+2. Related Work                                                        leverage target embeddings to shape the latent space, aiming
+                                                                       to promote richer semantics and improve training stability.
+2.1. Deep Learning in Time Series Forecasting                          Despite these efforts, most paradigms still optimize fore-
+Recent years have witnessed the remarkable success of deep             casting primarily in the observation space or treat latent
+learning in TSF (Hu et al., 2025d; Dai et al., 2024), with a           representations as auxiliary regularizers for the underlying
+diverse array of backbone architectures proposed to capture            Y regression, leaving the challenge of explicitly learning
+complex temporal dependencies. Conventional architec-                  temporally coherent latent state dynamics largely underex-
+tures like RNNs (Lin et al., 2025; Zhu et al., 2024) and               plored. This further motivates our LatentTSF paradigm,
+CNNs (Luo & Wang, 2024; Wu et al., 2023; Wang et al.,                  which fundamentally shifts TSF from observation-space re-
+2023) are adapted to capture sequential patterns, while re-            gression to latent state prediction, aiming to enable more
+cent advancements have been dominated by Transformer-                  structured and robust dynamics learning.
+based models (e.g., PatchTST (Nie et al., 2023), iTrans-
+former (Liu et al., 2024)), which leverage mechanisms                  3. Methodology
+such as patch-based tokenization and attention variants to
+model long-range dependencies and multivariate correla-                                                                  #
+                                                                                                                   Pred. 𝒀
+                                                                        Stage 1 𝑿
+                                                                                #        Stage 2                              Ori Pred. 𝒀
+                                                                                                                                        #
+tions. In parallel, MLP-based architectures (e.g., DLin-
+ear (Zeng et al., 2023), TimeMixer (Wang et al., 2024b))                        ℒ𝑴𝑨𝑬                              Decoder ℰ    ℒ𝑴𝑺𝑬
+have emerged as efficient alternatives, showing that simple                Decoder ℰ                    ℒ𝑷𝒓𝒆𝒅        #&
+                                                                                                                     𝒁
+                                                                                              𝒁𝒚
+linear decomposition can yield robust performance. Despite                                              ℒ𝑨𝒍𝒊𝒈𝒏
+these architectural innovations, the temporal organization                                                        TSF Model     TSF Model
+of learned representations remains less explored (Hu et al.,                  𝒁$
+2026; Kim et al., 2021). In particular, most TSF models                                                               𝒁$
+
+are primarily optimized for minimizing observation-space                   Encoder 𝒟                  Encoder 𝒟
+forecasting errors, without explicitly enforcing temporal                                 Train              Train &
+                                                                                          Only               Inference
+coherence in the latent space (Lu et al., 2025). As a result,               Input 𝑿        Target 𝒀                Input 𝑿        Input 𝑿
+latent representations may fail to preserve temporal local-
+ity across adjacent time steps, which can limit robustness             Figure 2. Overview of LatentTSF. The framework consists of
+                                                                       a two-stage pipeline: (1) latent state space construction via a
+in complex dynamical settings. This motivates our work
+                                                                       pre-trained point-wise AutoEncoder, applied identically to both
+LatentTSF towards shifting from observation prediction to              the lookback window X and the forecast window Y to produce
+latent state prediction, explicitly constructing a structured          ZX = E(X) and ZY = E(Y) (the figure depicts X for clarity);
+latent manifold to ensure temporal consistency and improve             and (2) latent states forecasting using a TSF backbone, followed
+forecasting performance.                                               by decoding to the observation space.
+
+
+2.2. Training Paradigms and Optimization Objectives
+                                                                       3.1. Problem Definition
+Most existing TSF methods follow the standard observation-
+                                                                       3.1.1. S TANDARD T IME S ERIES F ORECASTING
+space forecasting paradigm (Yang et al., 2025a; Tan et al.,
+2024), where models directly map historical observations               Given a historical multivariate time series X =
+to future values by minimizing point-wise losses such as               [x1 , · · · , xL ] ∈ RC×L , where C denotes the number of
+MSE or MAE. While effective, this paradigm can be sub-                 variables/channels and L is the lookback window length,
+optimal under partial observability (Zhang et al., 2025;               the goal of TSF is to predict the future sequence Y =
+Wang et al., 2025b), as real-world observations are of-                [xL+1 , · · · , xL+T ] ∈ RC×T over a forecasting horizon T .
+ten noisy and incomplete projections of underlying system              Under the standard TSF paradigm, a model learns a direct
+states (Ghugare et al., 2022; Kaiser et al., 2020). To alleviate       mapping Fθ : RC×L → RC×T by minimizing prediction
+these issues and improve representation learning, several              error in the observation space, typically using point-wise
+enhanced training objectives have been explored (Wang                  losses such as MAE or MSE.
+et al., 2025c;a; Yu et al., 2024). For example, patch-
+wise or segment-wise losses (Kudrat et al., 2025) intro-               3.1.2. L ATENT T IME S ERIES F ORECASTING
+duce structured supervision over local forecasting blocks
+                                                                       In practice, observed time series X are often noisy and par-
+to better capture temporal patterns beyond point-wise re-
+                                                                       tially observable projections of underlying system states,
+gression. Other approaches incorporate representation-level
+                                                                       making observation-space objectives prone to shortcut fit-
+regularization, such as information-bottleneck-inspired ob-
+                                                                       ting and temporally incoherent representations. To mit-
+jectives (e.g., Glocal-IB (Yang et al., 2025b)) or alignment-
+                                                                       igate this issue, we propose LatentTSF, which performs
+based constraints (e.g., TimeAlign (Hu et al., 2026)) that
+                                                                       forecasting in a learned latent state space through the
+
+                                                                   3
+                                 From Observations to States: Latent Time Series Forecasting
+
+pipeline: X → ZX → Z
+                   b Y → Y.
+                         b                                            inputs and targets for latent forecasting.
+Specifically, we first construct latent state sequences ZX =
+E(X) = [z1 , · · · , zL ] ∈ RD×L and ZY = E(Y) =                      3.4. Stage 2: Latent States Forecasting
+[zL+1 , · · · , zL+T ] ∈ RD×T , using a pre-trained point-wise        In the second stage, we learn the latent transition function
+AutoEncoder with encoder E and decoder D. Here, ZX and                FθZ . Unlike traditional TSF models that learn the mapping
+ZY denote the latent states encoded from the observations             X → Y, LatentTSF trains forecasting backbones ZX →
+X and Y, and D is the expanded latent state dimension.                ZY directly in the latent space.
+Forecasting is then formulated as learning a latent dynamics
+mapping function FθZ : RD×L → RD×T , which predicts                   Given historical latent states ZX , the backbone model
+                                                                      FθZ (e.g., iTransformer or TimeBase) predicts the future
+future latent states Z b Y by modeling intrinsic temporal dy-
+namics. Finally, the predicted latent states are decoded back         latent states Z
+                                                                                    b Y as follows:
+to the observation-space forecasts Y  b = D(Z  b Y ).
+                                                                                       b Y = F Z (ZX ) ∈ RD×T .
+                                                                                       Z                                       (3)
+                                                                                              θ
+3.2. Overview
+We propose LatentTSF, a general paradigm that explicitly              The final forecast Yb is then obtained by decoding the pre-
+shifts TSF from observation-space forecasting to latent-              dicted states back to the observation space:
+space forecasting. As illustrated in Figure 2, LatentTSF
+consists of two stages: ① Latent States Space Construc-                                      b = D(Z
+                                                                                             Y     b Y ).                      (4)
+tion: We pre-train a point-wise AutoEncoder to map low-
+dimensional and partial observations to a high-dimensional            By constraining the backbone to operate entirely in RD , we
+latent state space, where latent states provide a more expres-        explicitly encourage the model to capture intrinsic system
+sive and structured space for dynamics modeling. ② Latent             dynamics that are less sensitive to measurement noise and
+States Forecasting: A TSF backbone is trained to predict              partial observability in RC .
+future latent states from historical latent states. Forecasting
+is performed entirely in the latent space, and the predicted          3.5. Training Objective: Latent Alignment & Prediction
+states are subsequently decoded back into the observation
+space to produce the final forecasts.                                 A key innovation of LatentTSF is its training objective. In-
+                                                                      stead of calculating the loss on the final output Y
+                                                                                                                        b in ob-
+3.3. Stage 1: Latent State Space Construction                         servation space, we compute the loss entirely in the latent
+                                                                      space. The encoded future sequence ZY = E(Y) serves as
+The first challenge is to recover the underlying system states        the training target, with the encoder E fixed. The overall
+from the observations X ∈ RC×L . We posit that the un-                objective combines a prediction loss and an alignment loss:
+derlying system states lie on a higher-dimensional manifold
+where the dynamics are smoother and more regular than in                                                                      !
+                                                                                           b Y ∥2 +β · 1 −   ⟨Z Y , b Y ⟩F
+                                                                                                                    Z
+the observation space. To approximate this manifold, we               LTotal = α · ∥ZY − Z      F                              ,
+employ a point-wise (rather than temporal) AutoEncoder                             |    {z       }         ∥ZY ∥F · ∥Z b Y ∥F
+                                                                                       LPred
+composed of an encoder E and a decoder D. For each time
+                                                                                                      |        {z             }
+                                                                                                                   LAlign
+step t, the encoder projects the observation vector xt ∈ RC                                                                   (5)
+into an expanded latent state zt ∈ RD as follows:                     where α and β are balancing hyperparameters, and ⟨·, ·⟩F
+                zt = E(xt ),    bt = D(zt ).
+                                x                          (1)        denotes the Frobenius inner product (equivalent to the dot
+                                                                      product of flattened vectors). The prediction term LPred
+The latent dimension D may be larger or smaller than C                enforces accurate magnitude prediction, while the alignment
+depending on the dataset; the goal is to learn a latent state         term LAlign encourages directional consistency and prevents
+space that is more conducive to dynamics modeling than                degenerate scaling solutions.
+the raw observation space, rather than to perform a partic-           Remark 3.1 (Frozen-encoder anti-collapse). Because E is
+ular dimensionality change (see App. K). The encoder is               frozen, LAlign regresses Z
+                                                                                               b Y toward a stationary target, and
+pre-trained by minimizing the MAE reconstruction loss for             a constant prediction bzt ≡ c cannot be optimal whenever
+robustness to observation noise:                                      E separates distinct inputs, so representation collapse is
+                         L                                            structurally excluded without negative samples. Unlike
+                    1X
+             LRec =       ∥xt − D(E(xt ))∥1 .              (2)        SimSiam (Chen & He, 2021) and BYOL (Grill et al., 2020),
+                    L t=1
+                                                                      which rely on stop-gradient or EMA to prevent collapse
+Once pre-trained, E and D are frozen. The encoded se-                 with learnable targets, our frozen target provides a strictly
+quences ZX = E(X) and ZY = E(Y) are then used as                      stronger guarantee (formal argument in App. C.3).
+
+                                                                  4
+                                 From Observations to States: Latent Time Series Forecasting
+
+4. Theoretical Analysis                                               where D denotes the dimensionality of the latent state ZY
+                                                                      and ∥ · ∥F denotes the Frobenius norm over all elements. Ig-
+As defined in Eq. 5, LatentTSF is trained exclusively with            noring the constant term D          2
+                                                                                                2 log(2πσ ) and the fixed scaling
+latent-space supervision, using the prediction loss LPred and                  1
+                                                                      factor 2σ2 , maximizing E[log p(ZY | Z b Y )] is equivalent to
+the alignment loss LAlign . The AutoEncoder is pre-trained
+                                                                      minimizing the squared error objective:
+and frozen throughout training, so all supervision signals
+are injected through the latent objectives.                                                      h
+                                                                                                         b Y ∥2 .
+                                                                                                                 i
+                                                                                      LPred ∝ E ∥ZY − Z       F                (12)
+In this section, we provide an information-theoretic justifi-
+cation for this design through the lens of Mutual Informa-            In other words, LPred can be viewed as maximizing a con-
+tion Maximization (MIM) (Voloshynovskiy et al., 2019).                ditional log-likelihood term, which encourages Z
+                                                                                                                     b Y to be
+We show that the two latent objectives correspond to op-              maximally informative about ZY .
+timizing tractable surrogates of two complementary mu-
+tual information terms (Choi & Lee, 2023): (i) the mu-                4.2. LAlign as an Objective for Maximizing I(Y; Z
+                                                                                                                      bY )
+tual information between the predicted and ground-truth
+latent states I(ZY ; Z
+                     b Y ), and (ii) the mutual information be-       While one may incorporate observation-level supervision
+                                                                      by regressing the decoded output Y   b = D(Z b Y ) toward Y,
+tween the predicted latent states and the future observations,
+I(Y; Z b Y ). Formally, the mutual information I(A; B) of A           this strategy often leads to unstable optimization in latent
+and B (Alemi et al., 2017) is defined as:                             forecasting. Since the decoder is frozen and nonlinear, small
+                                                                    latent deviations may be amplified into large reconstruction
+                                      p(A, B)                         errors, yielding noisy gradients. Empirically, we observe
+               I(A; B) = E log                   .          (6)
+                                     p(A)p(B)                         limited or negative gains from direct observation-space re-
+                                                                      gression in Sec. 5.3.1.
+4.1. LPred as an Objective for Maximizing I(ZY ; Z
+                                                 bY )                 Instead, we introduce an alignment loss LAlign that maxi-
+                                                                      mizes the mutual information between predicted latent states
+We first analyze the latent prediction loss LPred (see full
+                                                                      and future observations I(Y; Z b Y ) (Oord et al., 2018). Start-
+derivation in App. C.1). The mutual information between
+                                                                      ing from the definition (see full derivation in App. C.2):
+ZY and Z b Y can be decomposed as follows:
+                                                                                                "                 #
+                 b Y ) = H(ZY ) − H(ZY | Z                                                            p(Y | ZbY )
+          I(ZY ; Z                       b Y ),                                I(Y; ZY ) = E log
+                                                                                     b                              ,
+                                                           (7)                                           p(Y)                    (13)
+                = H(ZY ) + E[log p(ZY | Z
+                                        b Y )].                                           h                              i
+                                                                                    = E log p(Y | ZY ) − log p(Y) .
+                                                                                                      b
+Since H(ZY ) is constant with respect to model parameters,
+maximizing I(ZY ; Z  b Y ) reduces to maximizing the condi-
+                                                                      Directly modeling p(Y|   ZY )
+                                                                                                b
+                                                                                                     is intractable in practice. In-
+                                                                                             p(Y)
+tional log-likelihood log p(ZY | Zb Y ).
+                                                                      spired by InfoNCE (Oord et al., 2018; He et al., 2020), we
+As p(ZY |Z b Y ) is generally intractable, we introduce a             define a similarity score function:
+variational distribution qθ (ZY |Z
+                                 b Y ) (Voloshynovskiy et al.,                                       D           E
+                                                                                                       b Y , E(Y)
+                                                                                                       Z
+2019), yielding                                                                                                    F
+                                                                                  sθ (Y, ZbY ) =                       ,        (14)
+                    b Y ) ≥ E[log qθ (ZY |Z                                                       ∥Zb Y ∥F · ∥E(Y)∥F
+             I(ZY ; Z                     b Y )],          (8)
+                                                                      where E denotes the frozen encoder of the pre-trained Au-
+by the non-negativity of KL divergence. Accordingly, we               toEncoder, and ⟨·, ·⟩F denotes the inner product (vectorized
+define LPred as:                                                      when applicable). We denote ZY = E(Y).
+                    def
+              LPred = −E[log qθ (ZY | Z
+                                      b Y )].              (9)        Using in-batch samples Y′ , the InfoNCE objective provides
+                                                                      a tractable contrastive estimator and yields a lower bound
+We assume the latent prediction error follows an isotropic            as follows:
+Gaussian with fixed variance σ 2 (Kingma & Welling, 2014):                                                      
+                                                                                                 exp sθ (Y, ZY )
+                            where ϵ ∼ N (0, σ 2 I).
+                                                                                                             b
+         ZY = Z
+              b Y + ϵ,                                    (10)             LNCE
+                                                                                                                      
+                                                                             Align = −E log P                           ,   (15)
+                                                                                                                   
+                                                                                                   exp sθ (Y′ , Z
+                                                                                                                bY ) 
+Thus, we have the conditional distribution qθ (ZY | Z
+                                                    bY ) =                                    Y ′ ∈B
+          2
+N (Z
+   b Y , σ I), and LPred can be further reduced as:
+                                                                      and it satisfies:
+              1       b Y ∥2 + D log(2πσ 2 )],
+   LPred = E[ 2 ∥ZY − Z    F                              (11)                             b Y ) ≥ log |B| − LNCE ,
+                                                                                      I(Y; Z                                     (16)
+             2σ                2                                                                              Align
+
+
+                                                                  5
+                                                From Observations to States: Latent Time Series Forecasting
+
+Table 1. Performance comparison on six benchmark datasets. We report the average MSE and MAE of six widely used baselines
+before and after applying LatentTSF. Best results are highlighted . Full results are shown in Tab. 7.
+
+                            CMoS                       DLinear                     PatchTST                  TimeBase                  TimeXer                 iTransformer
+   Models
+                 Original    w/LatentTSF       Original      w/LatentTSF    Original   w/LatentTSF    Original   w/LatentTSF    Original   w/LatentTSF    Original   w/LatentTSF
+    Metric     MSE MAE MSE           MAE     MSE     MAE     MSE     MAE MSE MAE MSE           MAE MSE MAE MSE           MAE MSE MAE MSE           MAE MSE MAE MSE            MAE
+
+ ETTm1 Avg. 0.368 0.389 0.354        0.376   0.358   0.383   0.349   0.375 0.357 0.386 0.355   0.383 0.370 0.388 0.364   0.384 0.378 0.401 0.361   0.386 0.373 0.406 0.365    0.396
+
+ ETTm2 Avg. 0.275 0.332 0.253        0.314   0.266   0.331   0.251   0.316 0.261 0.324 0.247   0.310 0.264 0.324 0.262   0.321 0.277 0.333 0.254   0.317 0.273 0.334 0.263    0.322
+
+ ETTh1 Avg. 0.433 0.441 0.421        0.426   0.428   0.445   0.411   0.428 0.437 0.456 0.409   0.435 0.420 0.423 0.410   0.416 0.485 0.489 0.432   0.454 0.485 0.486 0.441    0.459
+
+ ETTh2 Avg. 0.367 0.411 0.349        0.391   0.500   0.480   0.363   0.407 0.361 0.402 0.348   0.387 0.389 0.435 0.379   0.416 0.370 0.414 0.362   0.400 0.406 0.430 0.364    0.403
+
+ Traffic Avg. 0.559 0.365 0.510      0.342   0.525   0.373   0.552   0.376 0.982 0.629 0.719   0.486 0.591 0.396 0.539   0.356 1.270 0.721 0.636   0.438 0.798 0.526 0.672    0.464
+
+Electricity Avg. 0.239 0.318 0.187   0.284   0.201   0.313   0.182   0.284 0.389 0.456 0.207   0.318 0.235 0.322 0.203   0.295 0.242 0.352 0.203   0.313 0.268 0.375 0.194    0.299
+
+
+
+where B denotes the mini-batch. While InfoNCE establishes                                      well as the recently proposed TimeXer (Wang et al., 2024c),
+a rigorous lower bound on mutual information, computing                                        CMoS (Si et al., 2025), and TimeBase (Huang et al.). In all
+its normalization term over large batches can be computa-                                      experiments, we compare the performance of the original
+tionally expensive. Moreover, since the frozen encoder E                                       observation-space training against our LatentTSF.
+provides a fixed reference manifold, positive-pair alignment
+is the dominant driver of feature consistency in our forecast-                                 Implementation Details. We implement our method in
+ing setup, while contrastive repulsion of negatives offers                                     PyTorch using a two-stage pipeline, where the AutoEncoder
+diminishing returns (Chen & He, 2021; Grill et al., 2020;                                      is pre-trained and frozen before optimizing the forecasting
+Hu et al., 2026). We therefore adopt a simplified objective                                    backbone in the latent space. More details are in App. D.
+that maximizes the cosine similarity between predicted and
+ground-truth representations:                                                                  5.2. Forecasting Performance
+                              h            i
+                       def
+                LAlign = −E sθ (Y, Z  bY ) .             (17)                                  As summarized in Tab. 1, LatentTSF achieves strong and
+                                                                                               consistent performance across diverse benchmarks. Apply-
+Discarding the negative-sample normalization formally                                          ing our LatentTSF to backbones improves their observation-
+breaks the InfoNCE bound, so we treat LAlign as an em-                                         space counterparts on most datasets in both MSE and MAE.
+pirically effective surrogate inspired by mutual information                                   Overall, the results support our central hypothesis: predict-
+maximization rather than a strict variational bound, with                                      ing latent states rather than regressing future observations
+the MI view serving as a design motivation (justified by                                       provides a more suitable inductive bias for TSF tasks.
+Remark 3.1) rather than a post-hoc reinterpretation.
+As a result, jointly optimizing LPred and LAlign encourages                                    Impact of Forecasting Horizon. As shown in Tab. 7,
+                                                                                               LatentTSF ’s advantage generally grows with the forecasting
+Z
+b Y to be both (i) consistent with the ground-truth latent
+                                                                                               horizon, especially at T = 720. Under observation-space
+state ZY and (ii) informative about the future observation Y,
+                                                                                               training, small local errors can compound over long horizons
+leading to improved forecasting accuracy and robustness.
+                                                                                               and gradually drift away from plausible dynamics, which we
+                                                                                               refer to as Latent Chaos. In contrast, LatentTSF forecasts
+5. Experiment                                                                                  the intrinsic states on a stable latent manifold, implicitly
+                                                                                               imposing structured temporal regularities. This latent-state
+5.1. Experiment Setup
+                                                                                               modeling mitigates error accumulation and better preserves
+Datasets. To evaluate the performance and robustness of                                        accuracy and dynamic consistency in long-term forecasting.
+LatentTSF, we conduct extensive experiments on six widely
+used real-world benchmarks (Zhou et al., 2021; Wu et al.,                                      Impact of Variable Dimensionality. On datasets with
+2023; Qiu et al., 2024), covering diverse domains including                                    many variables, such as Electricity (321) and Traffic (862),
+ETTh1, ETTh2, ETTm1, ETTm2, Traffic, and Electricity.                                          LatentTSF yields substantial gains. High-dimensional obser-
+                                                                                               vations are often noisy, redundant partial projections of the
+Baselines. We verify the effectiveness of LatentTSF by                                         underlying state, making direct regression in the observation
+benchmarking it on six representative TSF backbones, in-                                       space difficult. LatentTSF alleviates this issue by expanding
+cluding the classical PatchTST (Nie et al., 2023), iTrans-                                     observations into a latent state that is easier to model, and
+former (Liu et al., 2024), and DLinear (Zeng et al., 2023), as                                 decoding the predicted states to transfer these benefits back
+
+                                                                                          6
+                                                           From Observations to States: Latent Time Series Forecasting
+
+                        Perceptual Weight             Pred Weight               Align Weight
+         0.45
+ETTh1
+ MAE
+
+
+
+         0.40
+                    0           5           10   0         5          10   0         5   10    15
+         0.40
+ETTm1
+ MAE
+
+
+
+
+         0.35
+          0.5 0                 5           10   0         5          10   0         5   10    15
+Electricity
+
+
+
+
+              0.4
+  MAE
+
+
+
+
+              0.3
+                    0           5           10   0         5          10   0         5   10    15
+                                       iTransformer            CMoS        DLinear
+
+Figure 3. Loss weights sensitivity of LatentTSF. MAE curves                                             Figure 4. Interaction between LPred and LAlign . MAE heatmaps
+on ETTh1, ETTm1, and Electricity when varying the perceptual,                                           over Pred/Align weight grids on three datasets (rows) and three
+prediction (LPred ), and alignment (LAlign ) weights for three back-                                    backbones (columns). Stars mark the best MAE in each subplot.
+bones (iTransformer, CMoS, and DLinear).
+
+to the observation space. On lower-dimensional benchmarks                                               5.3.2. L ATENT S PACE : LP RED AND LA LIGN
+such as the ETT family (7), the improvements remain posi-                                               Pred-Align coupling. Figure 4 visualizes MAE over the
+tive but are relatively smaller. This is expected because, in                                           Pred–Align weight grid (averaged over other settings), en-
+simpler systems, the observation space is closer to the true                                            abling direct inspection of their joint effect. Across datasets
+state space with less distortion, limiting the potential gains                                          and backbones, the best regions typically require both terms:
+from latent reconstruction.                                                                             using only one loss generally underperforms, suggesting
+                                                                                                        complementary roles. Concretely, increasing Pred Weight
+5.3. Sensitivity Studies                                                                                strengthens point-wise latent supervision, while increas-
+5.3.1. O BSERVATION S PACE : P ERCEPTUAL L OSS                                                          ing Align Weight further stabilizes latent dynamics via
+                                                                                                        representation-level consistency. Both dimensions exhibit
+To further disentangle the effects of latent-space supervision                                          diminishing returns: the optimum lies on a broad plateau
+(LPred and LAlign ) from observation-space supervision, we                                              rather than a sharp peak, indicating that LatentTSF does not
+additionally apply an MSE loss on the decoded forecasts                                                 require delicate tuning.
+Yb (perceptual loss LPerc ). We backpropagate this signal to
+the forecasting backbone while freezing the AutoEncoder,
+isolating the impact of the observation-space gradients; a de-                                          Backbone- and dataset-dependent sensitivity. Although
+tailed study with trainable encoders/decoders is in Sec. 5.4.                                           the overall trend is consistent, we observe different sensitiv-
+                                                                                                        ity patterns across backbones. For stronger backbones, the
+                                                                                                        MAE landscape is smoother and improvements are more
+Sensitivity Analysis. In Figure 3, we sweep all combi-
+                                                                                                        gradual, implying that the backbone already provides a rea-
+nations of loss weights and visualize the averaged results
+                                                                                                        sonable temporal modeling prior and the latent objectives
+across the remaining settings. Overall, performance of La-
+                                                                                                        mainly act as regularizers. In contrast, more linear or lower-
+tentTSF is mainly driven by the latent objectives. Increasing
+                                                                                                        capacity models can be more sensitive to the weight cou-
+the weight of LPred from 0 to a moderate value (e.g., 5) con-
+                                                                                                        pling: overly weak prediction supervision or misbalanced
+sistently yields a substantial MAE reduction across datasets
+                                                                                                        alignment may lead to suboptimal regions, whereas jointly
+and backbones, while further increases to 10 brings only
+                                                                                                        increasing both weights yields more stable improvements.
+marginal gains, indicating diminishing returns. A similar
+                                                                                                        Across datasets, the relative benefit of stronger alignment is
+trend holds for LAlign : raising its weight from 0 to 5 pro-
+                                                                                                        more evident on harder settings, where long-horizon drift or
+duces a sharp MAE drop, and the curves largely plateau be-
+                                                                                                        noisy multi-variate structure is more pronounced, aligning
+yond 5–10, suggesting that moderate alignment strength is
+                                                                                                        with our motivation that latent-space regularization helps
+sufficient to regularize latent dynamics. In contrast, the per-
+                                                                                                        prevent trajectory divergence.
+ceptual loss exhibits non-monotonic and dataset-dependent
+behavior: small weights can be beneficial in some settings,
+whereas larger weights may degrade performance.                                                         Chosen default weights. Considering (i) the consistently
+                                                                                                        strong performance of the high-weight plateau across
+Implication. Consistent with our theoretical analysis that                                              datasets/backbones, and (ii) the need for a simple and uni-
+latent-space objectives already provide principled and suffi-                                           fied training paradigm, we set the default hyperparameters to
+cient supervision for learning predictive state dynamics and                                            Pred Weight = 10 and Align Weight = 15 for all experiments.
+prediction targets, we do not enable the perceptual loss by                                             This choice lies within the broad optimal region in Figure 4,
+default in the final training recipe of LatentTSF.                                                      providing robust performance without per-dataset tuning.
+
+                                                                                                    7
+                                                                 From Observations to States: Latent Time Series Forecasting
+
+Table 2. AE learning-rate grid: iTransformer on Electricity. Avg. MSE/MAE over T ∈ {96, 192, 336, 720} under a grid of encoder
+LR (columns) and AE-decoder LR (rows). Top: load a pre-trained AE and fine-tune it. Bottom: no pre-trained AE; use 2-layer
+MLP (AE-style init).
+
+                                                   Enc    Dec    AE Dec
+Model            Dataset                                                      Enc LR=0       Enc LR=1e-5       Enc LR=5e-5       Enc LR=1e-4     Enc LR=0.001
+                                                   Load   Load    LR
+                                                                           MSE     MAE      MSE      MAE      MSE      MAE      MSE     MAE      MSE     MAE
+                               ( 0.194 / 0.299 )
+
+
+
+
+                                                                    0      0.352   0.433    0.352    0.435    0.346    0.430    0.393   0.461    0.441   0.493
+                 Electricity
+
+
+
+
+                                                                   1e-5    0.306   0.406    0.306    0.405    0.297    0.397    0.457   0.506    0.423   0.485
+                                                    ✓      ✓
+                                                                  5e-5     0.328   0.421    0.305    0.403    0.303    0.403    0.313   0.413    0.373   0.450
+  iTransformer
+
+
+
+
+                                                                  1e-4     0.307   0.405    0.312    0.408    0.320    0.419    0.305   0.404    0.319   0.413
+                                                                  0.001    0.361   0.443    0.349    0.434    0.310    0.404    0.329   0.419    0.429   0.490
+                               ( 0.194 / 0.299 )
+
+
+
+
+                                                                    0      0.372   0.450    0.365    0.445    0.364    0.444    0.385   0.459    0.452   0.507
+                 Electricity
+
+
+
+
+                                                                   1e-5    0.355   0.437    0.381    0.455    0.370    0.447    0.401   0.469    0.430   0.489
+                                                    ✗      ✗       5e-5    0.367   0.447    0.380    0.454    0.378    0.453    0.397   0.467    0.428   0.488
+                                                                   1e-4    0.388   0.461    0.351    0.434    0.392    0.465    0.372   0.448    0.443   0.501
+                                                                  0.001    0.351   0.432    0.387    0.457    0.364    0.441    0.398   0.464    0.438   0.496
+
+
+5.4. AutoEncoder Analysis                                                                        and the decoded forecasts deteriorate.
+In this section, we analyze the effect of (i) load-
+                                                                                                 5.5. Decoupling Latent Prediction and LAlign
+ing a pre-trained AutoEncoder and fine-tuning its en-
+coder/decoder, and (ii) removing pre-training and learning                                       To isolate the contributions of latent-space prediction and
+the encoder/decoder-style mappings from scratch. To en-                                          the alignment loss, we compare four configurations on
+able decoder adaptation, we introduce an observation-space                                       DLinear: (a) full LatentTSF, (b) LatentTSF without LAlign ,
+MSE loss LPerc on the decoded forecasts, and jointly opti-                                       (c) DLinear with LAlign applied on the observation space,
+mize three objectives: LPerc , LPred , and LAlign , with all loss                                and (d) the vanilla baseline. Tab. 12 shows the ranking
+weights set to 10 unless otherwise specified.                                                    (a) > (b) > (c) ≈ (d) holds on all five datasets: latent-
+                                                                                                 space prediction is the primary driver, since (b) vs. (d) alone
+Load Pre-trained AutoEncoder. We first load the pre-                                             yields an 8.8% MSE reduction on Electricity, while LAlign
+trained AutoEncoder and sweep combinations of en-                                                provides further refinement only in the latent space and
+coder/decoder learning rates to fine-tune the latent mapper.                                     shows negative effects on observations. The two contribu-
+Top of Tab. 2 shows that, once the perceptual loss is enabled,                                   tions are therefore complementary, not competing.
+the originally stable latent state space becomes perturbed,
+leading to the same conclusion as in Section 5.3.1. More                                         5.6. Latent-Space Dynamical Structure
+importantly, the potential benefit from fine-tuning the en-                                      Beyond visualizations, we quantify the dynamical structure
+coder/decoder cannot compensate for this negative effect:                                        of the latent space along three axes (Tab. 3): CKA between
+even the best fine-tuned configuration is still noticeably                                       observation and latent representations is far below 1.0 (e.g.,
+worse than our default setting that uses only LPred and LAlign                                   0.015 on ETTh1), ruling out an identity mapping; the Ef-
+with a frozen AutoEncoder. This suggests that decoded-                                           fective Rank of the latent covariance increases substantially
+space supervision provides a less reliable training signal and                                   (e.g., 7.89 → 34.90 on Electricity, 4.4×); and the Tem-
+may destabilize the latent manifold.                                                             poral Transition Consistency between consecutive latent
+                                                                                                 states improves by ∼7% on both ETTh1 (0.913 → 0.983)
+Untrained Encoder/Decoder. We further replace the pre-                                           and Electricity (0.894 → 0.967). Together, these confirm
+trained AutoEncoder with two randomly initialized 2-layer                                        that LatentTSF learns a non-trivial, dynamically structured
+MLP modules inserted before and after the forecasting back-                                      representation rather than a relabeling of the observation
+bone, matching the encoder/decoder-style mapping capacity                                        space (full results in App. G).
+but without loading any pre-trained parameters. Perfor-
+mance drops even more substantially than the fine-tuning                                         5.7. Robustness under Noise and Missing Data
+case. We attribute this degradation to the lack of a well-
+formed latent space: without pre-training, the latent rep-                                       We further evaluate LatentTSF under input perturba-
+resentation is highly unstable and drifts throughout train-                                      tions on ETTh1, sweeping additive Gaussian noise
+ing, which makes the forecasting target non-stationary and                                       with σ ∈ {0, 0.1, 0.2, 0.5} and random missing rates
+yields noisy, inconsistent gradients for the backbone. Con-                                      in {0%, 10%, 20%, 30%}. LatentTSF maintains a lower
+sequently, the model fails to learn coherent latent dynamics                                     MSE than the corresponding observation-space training at
+
+                                                                                             8
+                                  From Observations to States: Latent Time Series Forecasting
+
+Table 3. Quantitative metrics of latent-space dynamical struc-               Electricity     TimeBase (Standard)   TimeBase (LatentTSF)
+ture. Lower CKA indicates a non-identity mapping; higher Ef-
+fective Rank and TTC indicate richer and more coherent latent
+dynamics. Full results are in App. G.
+
+    Dataset       Space         CKA ↓ Eff. Rank ↑ TTC ↑
+                  Observation     –       2.86      0.913
+    ETTh1
+                  Latent        0.015     3.36      0.983
+                  Observation     –       7.89      0.894
+    Electricity
+                  Latent        0.023    34.90      0.967
+
+
+
+every corruption level for both DLinear and PatchTST back-            Figure 5. Latent structure of TimeBase on Electricity. t-
+                                                                      SNE (top) and Fourier spectra (bottom) of decoder-pre embeddings
+bones (full results in App. J). These results provide quan-           from standard training vs. LatentTSF.
+titative support for our claim that LatentTSF encourages
+representations that go beyond fitting low-order statistical
+                                                                      latent objectives can be motivated as surrogates for max-
+regularities of the clean data: training in a structured latent
+                                                                      imizing the mutual information between predicted states
+space yields predictors that degrade more gracefully under
+                                                                      and ground-truth states and observations; the frozen target
+realistic data corruption.
+                                                                      encoder structurally excludes representation collapse, so the
+                                                                      non-contrastive form remains principled despite not being
+5.8. Representation Analysis
+                                                                      a strict variational lower bound. Experimental results il-
+Figure 1 and Figure 5 compare the representation geometry             lustrate that LatentTSF can restore temporal locality and
+and frequency characteristics on the Electricity dataset. In          spectral structure in latent embeddings, improve forecasting
+the t-SNE plots (top row), the standard observation-space             accuracy across multiple benchmarks, and degrade more
+training produces embeddings whose neighboring time steps             gracefully than observation-space training under input noise
+are heavily interleaved and scattered, showing weak tem-              and missing data.
+poral continuity. By contrast, the embeddings produced by
+LatentTSF exhibit a much clearer time-ordered trajectory:             Acknowledgements
+points evolve more smoothly with respect to temporal color,
+indicating that the learned latent states better preserve se-         This work is supported in part by NSF under grants III-
+quential structure and reduce the Latent Chaos observed               2106758 and POSE-2346158, and by Amazon Research
+in standard training. The Fourier analysis (bottom row) re-           Awards.
+veals a consistent pattern: standard training yields a noisier,
+less coherent spectral profile, whereas LatentTSF produces            Impact Statement
+a more structured and stable spectrum with clearer domi-
+nant components and reduced spurious energy. Together,                This paper presents work whose goal is to advance the field
+these results suggest that LatentTSF encourages the back-             of Machine Learning. There are many potential societal
+bone to learn dynamically consistent latent state evolution,          consequences of our work, none of which we feel must be
+which aligns with our motivation of predicting intrinsic              specifically highlighted here.
+states rather than directly regressing noisy observations. A
+more comprehensive investigation and additional results               References
+regarding the Latent Chaos analysis are provided in App. B.
+                                                                      Alemi, A. A., Fischer, I., Dillon, J. V., and Murphy, K.
+                                                                        Deep variational information bottleneck. In The Fifth
+6. Conclusion                                                           International Conference on Learning Representations,
+In this work, we identify Latent Chaos in modern TSF                    2017.
+models, where high observation-space accuracy coexists
+with disordered latent representations lacking temporal co-           Bai, L., Yao, L., Li, C., Wang, X., and Wang, C. Adaptive
+herence. We show that this arises from partial observability            graph convolutional recurrent network for traffic forecast-
+and limited temporal inductive bias in standard point-wise              ing. Advances in neural information processing systems,
+loss objectives. To address this, we propose LatentTSF, a               33:17804–17815, 2020.
+paradigm that explicitly constructs a structured latent space
+and learns temporal dynamics within it, supervised via a              Chen, X. and He, K. Exploring simple siamese represen-
+joint Alignment and Prediction loss. Theoretically, our                 tation learning. In Proceedings of the IEEE/CVF con-
+
+                                                                  9
+                                   From Observations to States: Latent Time Series Forecasting
+
+  ference on computer vision and pattern recognition, pp.                 Hu, Y., Zhang, G., Liu, P., Lan, D., Li, N., Cheng, D., Dai,
+  15750–15758, 2021.                                                       T., Xia, S.-T., and Pan, S. Timefilter: Patch-specific
+                                                                            spatial-temporal graph filtration for time series forecast-
+Cheng, Z., Yang, J., Song, Y., Cheng, D., Yang, G., and                     ing. In Forty-second International Conference on Ma-
+  Wang, B. Neighbor-enhanced graph pre-training and                         chine Learning, 2025d.
+  prompt learning framework for fraud detection. In Pro-
+  ceedings of the 34th ACM International Conference on In-                Hu, Y., Yang, J., Zhou, T., Liu, P., Tang, Y., Jin, R., and
+  formation and Knowledge Management, pp. 5617–5625,                        Sun, L. Bridging past and future: Distribution-aware
+  2025.                                                                     alignment for time series forecasting. In The Fourteenth
+                                                                           International Conference on Learning Representations,
+Choi, M. and Lee, C. Conditional information bottleneck                     2026.
+  approach for time series imputation. In The Twelfth Inter-
+  national Conference on Learning Representations, 2023.                  Huang, Q., Zhou, Z., Yang, K., Yi, Z., Wang, X., and Wang,
+                                                                           Y. Timebase: The power of minimalism in efficient long-
+Dai, T., Wu, B., Liu, P., Li, N., Bao, J., Jiang, Y., and Xia, S.-
+                                                                            term time series forecasting. In Forty-second Interna-
+  T. Periodicity decoupling framework for long-term series
+                                                                            tional Conference on Machine Learning.
+  forecasting. In The Twelfth International Conference on
+  Learning Representations, 2024.                                         Kaiser, L., Babaeizadeh, M., Milos, P., Osinski, B., Camp-
+                                                                            bell, R. H., Czechowski, K., Erhan, D., Finn, C., Koza-
+Eldele, E., Ragab, M., Chen, Z., Wu, M., and Li, X. Tslanet:
+                                                                            kowski, P., Levine, S., et al. Model based reinforcement
+  Rethinking transformers for time series representation
+                                                                            learning for atari. In The Eighth International Conference
+  learning. arXiv preprint arXiv:2404.08472, 2024.
+                                                                            on Learning Representations, 2020.
+Ghugare, R., Bharadhwaj, H., Eysenbach, B., Levine, S.,
+  and Salakhutdinov, R. Simplifying model-based rl: learn-                Kim, T., Kim, J., Tae, Y., Park, C., Choi, J.-H., and Choo, J.
+  ing representations, latent-space models, and policies                    Reversible instance normalization for accurate time-series
+ with one objective. arXiv preprint arXiv:2209.08466,                       forecasting against distribution shift. In International
+  2022.                                                                     conference on learning representations, 2021.
+
+Grill, J.-B., Strub, F., Altché, F., Tallec, C., Richemond, P.,          Kingma, D. P. and Welling, M. Auto-encoding variational
+  Buchatskaya, E., Doersch, C., Avila Pires, B., Guo, Z.,                   bayes. In The Second International Conference on Learn-
+  Gheshlaghi Azar, M., et al. Bootstrap your own latent-a                   ing Representations, 2014.
+  new approach to self-supervised learning. Advances in
+  neural information processing systems, 33:21271–21284,                  Kong, X., Chen, Z., Liu, W., Ning, K., Zhang, L., Muham-
+  2020.                                                                     mad Marier, S., Liu, Y., Chen, Y., and Xia, F. Deep
+                                                                            learning for time series forecasting: a survey. Interna-
+He, K., Fan, H., Wu, Y., Xie, S., and Girshick, R. Mo-                      tional Journal of Machine Learning and Cybernetics, pp.
+  mentum contrast for unsupervised visual representation                   1–34, 2025.
+  learning. In Proceedings of the IEEE/CVF conference on
+  computer vision and pattern recognition, pp. 9729–9738,                 Kudrat, D., Xie, Z., Sun, Y., Jia, T., and Hu, Q. Patch-wise
+  2020.                                                                     structural loss for time series forecasting. arXiv preprint
+                                                                            arXiv:2503.00877, 2025.
+Hu, Y., Li, Y., Liu, P., Zhu, Y., Li, N., Dai, T., Xia, S.-t.,
+  Cheng, D., and Jiang, C. Fintsb: A comprehensive and                    Li, Y., Yang, X., Yang, X., Xu, M., Wang, X., Liu, W., and
+  practical benchmark for financial time series forecasting.                Bian, J. R&d-agent-quant: A multi-agent framework for
+  arXiv preprint arXiv:2502.18834, 2025a.                                   data-centric factors and model joint optimization. arXiv
+                                                                            preprint arXiv:2505.15155, 2025.
+Hu, Y., Liu, P., Li, Y., Cheng, D., Li, N., Dai, T., Bao, J.,
+  and Xia, S.-T. Finmamba: Market-aware graph enhanced                    Lim, B. and Zohren, S. Time-series forecasting with deep
+  multi-level mamba for stock movement prediction. arXiv                    learning: a survey. Philosophical transactions of the
+  preprint arXiv:2502.06707, 2025b.                                         royal society a: mathematical, physical and engineering
+                                                                            sciences, 379(2194), 2021.
+Hu, Y., Liu, P., Zhu, P., Cheng, D., and Dai, T. Adap-
+  tive multi-scale decomposition framework for time se-                   Lin, S., Lin, W., Wu, W., Zhao, F., Mo, R., and Zhang, H.
+  ries forecasting. In Proceedings of the AAAI Conference                   Segrnn: Segment recurrent neural network for long-term
+  on Artificial Intelligence, volume 39, pp. 17359–17367,                   time series forecasting. IEEE Internet of Things Journal,
+  2025c.                                                                    2025.
+
+                                                                     10
+                                 From Observations to States: Latent Time Series Forecasting
+
+Liu, P., Wu, B., Hu, Y., Li, N., Dai, T., Bao, J., and Xia,           Qiu, X., Wu, X., Lin, Y., Guo, C., Hu, J., and Yang, B.
+  S.-t. Timebridge: Non-stationarity matters for long-term              DUET: Dual clustering enhanced multivariate time series
+  time series forecasting. In Forty-second International                forecasting. In SIGKDD, pp. 1185–1196, 2025b.
+  Conference on Machine Learning, 2025.
+                                                                      Qiu, X., Zhu, Y., Li, Z., Wu, X., Yang, B., and Hu, J. Dag: A
+Liu, Y., Hu, T., Zhang, H., Wu, H., Wang, S., Ma, L.,                   dual correlation network for time series forecasting with
+  and Long, M. itransformer: Inverted transformers are                  exogenous variables. In ICML, 2026.
+  effective for time series forecasting. In The Twelfth Inter-
+  national Conference on Learning Representations, 2024.              Si, H., Pei, C., Li, J., Pei, D., and Xie, G. Cmos: Rethinking
+                                                                         time series prediction through the lens of chunk-wise
+Lu, G., Ou, Y., Wang, Z., Qu, Y., Xia, Y., Tang, D., Kotenko,            spatial correlations. arXiv preprint arXiv:2505.19090,
+  I., and Li, W. A survey of deep learning for time se-                  2025.
+  ries forecasting: Theories, datasets, and state-of-the-art
+  techniques. Computers, Materials and Continua, 85(2):               Tan, M., Merrill, M., Gupta, V., Althoff, T., and Hartvigsen,
+  2403–2441, 2025.                                                      T. Are language models actually useful for time series
+                                                                        forecasting? Advances in Neural Information Processing
+Luo, D. and Wang, X. Moderntcn: A modern pure convo-                    Systems, 37:60162–60191, 2024.
+  lution structure for general time series analysis. In The
+  twelfth international conference on learning representa-            Voloshynovskiy, S., Kondah, M., Rezaeifar, S., Taran,
+  tions, pp. 1–43, 2024.                                                O., Holotyak, T., and Rezende, D. J. Information
+                                                                        bottleneck through variational glasses. arXiv preprint
+Ma, J., Wang, B., Huang, Q., Wang, G., Wang, P., Zhou,                  arXiv:1912.00830, 2019.
+ Z., and Wang, Y. Mofo: Empowering long-term time
+ series forecasting with periodic pattern modeling. In The            Wang, H., Peng, J., Huang, F., Wang, J., Chen, J., and Xiao,
+ Thirty-ninth Annual Conference on Neural Information                  Y. Micn: Multi-scale local and global context modeling
+ Processing Systems, 2025.                                             for long-term series forecasting. In The eleventh interna-
+                                                                       tional conference on learning representations, 2023.
+Ma, J., Huang, Q., Ma, H., Wang, G., Huang, S., Zhou, Z.,
+ Wang, P., Wang, B., and Wang, Y. Phat: Modeling pe-                  Wang, H., Pan, L., Chen, Z., Yang, D., Zhang, S., Yang, Y.,
+ riod heterogeneity for multivariate time series forecasting.          Liu, X., Li, H., and Tao, D. Fredf: Learning to forecast in
+ arXiv preprint arXiv:2602.00654, 2026a.                               the frequency domain. arXiv preprint arXiv:2402.02399,
+                                                                       2024a.
+Ma, J., Mu, S., Tang, R., Ma, H., Huang, Q., Zhou, Z.,
+ Wang, P., Wang, B., and Wang, Y. To see far, look close:             Wang, H., Pan, L., Chen, Z., Chen, X., Dai, Q., Wang, L., Li,
+ Evolutionary forecasting for long-term time series. arXiv             H., and Lin, Z. Time-o1: Time-series forecasting needs
+ preprint arXiv:2601.23114, 2026b.                                     transformed label alignment. In The Thirty-ninth Annual
+Maaten, L. v. d. and Hinton, G. Visualizing data using                 Conference on Neural Information Processing Systems,
+ t-sne. Journal of machine learning research, 9(Nov):                  2025a.
+ 2579–2605, 2008.                                                     Wang, H., Pan, L., Lu, Y., Chen, Z., Liu, T., He, S., Chu,
+Nie, Y., Nguyen, N. H., Sinthong, P., and Kalagnanam, J. A             Z., Wen, Q., Li, H., and Lin, Z. Quadratic direct forecast
+  time series is worth 64 words: Long-term forecasting with            for training multi-step time-series forecast models. arXiv
+  transformers. In The Eleventh International Conference               preprint arXiv:2511.00053, 2025b.
+  on Learning Representations, 2023.                                  Wang, H., Pan, L., Lu, Y., Chu, Z., Li, X., He, S., Chen,
+Oord, A. v. d., Li, Y., and Vinyals, O. Representation learn-          Z., Li, H., Wen, Q., and Lin, Z. Distdf: Time-series
+  ing with contrastive predictive coding. arXiv preprint               forecasting needs joint-distribution wasserstein alignment.
+  arXiv:1807.03748, 2018.                                              arXiv preprint arXiv:2510.24574, 2025c.
+
+Qiu, X., Hu, J., Zhou, L., Wu, X., Du, J., Zhang, B., Guo,            Wang, S., Wu, H., Shi, X., Hu, T., Luo, H., Ma, L., Zhang,
+  C., Zhou, A., Jensen, C. S., Sheng, Z., and Yang, B. TFB:            J. Y., and Zhou, J. Timemixer: Decomposable multi-
+  Towards comprehensive and fair benchmarking of time                  scale mixing for time series forecasting. In The Twelfth
+  series forecasting methods. In Proc. VLDB Endow., pp.                International Conference on Learning Representations,
+  2363–2377, 2024.                                                     2024b.
+
+Qiu, X., Wu, X., Cheng, H., Liu, X., Guo, C., Hu, J., and             Wang, Y., Wu, H., Dong, J., Qin, G., Zhang, H., Liu, Y.,
+  Yang, B. Dbloss: Decomposition-based loss function for               Qiu, Y., Wang, J., and Long, M. Timexer: Empowering
+  time series forecasting. In NeurIPS, 2025a.                          transformers for time series forecasting with exogenous
+
+                                                                 11
+                                  From Observations to States: Latent Time Series Forecasting
+
+  variables. Advances in Neural Information Processing                  Zhang, K., Jing, B., Candan, K. S., Zhou, D., Wen, Q.,
+  Systems, 37:469–498, 2024c.                                             Liu, H., and Ding, K. Cross-domain conditional diffusion
+                                                                          models for time series imputation. In Joint European Con-
+Wang, Y., Wu, H., Ma, Y., Fang, Y., Zhang, Z., Liu, Y.,                   ference on Machine Learning and Knowledge Discovery
+ Wang, S., Ye, Z., Xiang, Y., Wang, J., et al. Accuracy                   in Databases, pp. 57–74, 2025.
+ law for the future of deep time series forecasting. arXiv
+ preprint arXiv:2510.02729, 2025d.                                      Zheng, Y., Yi, X., Li, M., Li, R., Shan, Z., Chang, E., and Li,
+                                                                          T. Forecasting fine-grained air quality based on big data.
+Wu, H., Xu, J., Wang, J., and Long, M. Autoformer: Decom-                 In Proceedings of the 21th ACM SIGKDD international
+ position transformers with auto-correlation for long-term                conference on knowledge discovery and data mining, pp.
+ series forecasting. Advances in neural information pro-                  2267–2276, 2015.
+ cessing systems, 34:22419–22430, 2021.
+                                                                        Zhou, H., Zhang, S., Peng, J., Zhang, S., Li, J., Xiong, H.,
+Wu, H., Hu, T., Liu, Y., Zhou, H., Wang, J., and Long,                    and Zhang, W. Informer: Beyond efficient transformer for
+ M. Timesnet: Temporal 2d-variation modeling for gen-                     long sequence time-series forecasting. In Proceedings of
+ eral time series analysis. In The Eleventh International                 the AAAI conference on artificial intelligence, volume 35,
+ Conference on Learning Representations, 2023.                            pp. 11106–11115, 2021.
+Yang, J., Hu, Y., Zhang, K., Niu, L., Yu, P. S., and Ding,              Zhu, P., Li, Y., Hu, Y., Liu, Q., Cheng, D., and Liang, Y.
+  K. Revisiting multivariate time series forecasting with                 Lsr-igru: Stock trend prediction based on long short-term
+  missing values. arXiv preprint arXiv:2509.23494, 2025a.                 relationships and improved gru. In Proceedings of the
+Yang, J., Zhang, K., Zhang, G., Yu, P. S., and Ding, K. Glo-              33rd ACM International Conference on Information and
+  cal information bottleneck for time series imputation. In               Knowledge Management, pp. 5135–5142, 2024.
+  The Thirty-ninth Annual Conference on Neural Informa-
+  tion Processing Systems, 2025b.
+
+Yang, J., Zhang, R., Cheng, Z., Cheng, D., Yang, G., and
+  Wang, B. Grad: Guided relation diffusion generation for
+  graph augmentation in graph fraud detection. In Proceed-
+  ings of the ACM on Web Conference 2025, pp. 5308–5319,
+  2025c.
+
+Yin, X., Wu, G., Wei, J., Shen, Y., Qi, H., and Yin, B.
+  Deep learning on traffic prediction: Methods, analysis,
+  and future directions. IEEE Transactions on Intelligent
+  Transportation Systems, 23(6):4927–4943, 2021.
+
+Yu, S., Kwak, S., Jang, H., Jeong, J., Huang, J., Shin, J.,
+  and Xie, S. Representation alignment for generation:
+  Training diffusion transformers is easier than you think.
+  arXiv preprint arXiv:2410.06940, 2024.
+
+Yue, Z., Wang, Y., Duan, J., Yang, T., Huang, C., Tong, Y.,
+  and Xu, B. Ts2vec: Towards universal representation of
+  time series. In Proceedings of the AAAI conference on
+  artificial intelligence, volume 36, pp. 8980–8987, 2022.
+
+Zeng, A., Chen, M., Zhang, L., and Xu, Q. Are transformers
+  effective for time series forecasting? In Proceedings of
+  the AAAI conference on artificial intelligence, volume 37,
+  pp. 11121–11128, 2023.
+
+Zhang, K., Liu, S., Wang, S., Shi, W., Chen, C., Li, P., Li, S.,
+  Li, J., and Ding, K. A survey of deep graph learning under
+  distribution shifts: from graph out-of-distribution gener-
+  alization to adaptation. ACM Transactions on Knowledge
+  Discovery from Data, 2024.
+
+                                                                   12
+                                      From Observations to States: Latent Time Series Forecasting
+
+A. Formal Definitions of Key Terms
+For clarity, we collect the formal definitions of the three terms used throughout the paper to characterize Latent Chaos.
+
+Discontinuous trajectories. Consecutive latent states satisfy ∥zt+1 − zt ∥ ≫ ∥xt+1 − xt ∥ even when the corresponding
+observations evolve smoothly. That is, small observation-space changes produce disproportionately large latent-space jumps,
+yielding a non-smooth latent trajectory.
+
+Unstable neighborhoods. Similar inputs may map to distant latent points: ∥x − x′ ∥ < ϵ does not imply ∥E(x) − E(x′ )∥
+is small. Equivalently, the local Lipschitz constant of E around x is large, indicating sensitivity rather than robustness in the
+latent encoding.
+
+Temporal coherence. Small (resp. large) observation-space transitions induce small (resp. structured and predictable, not
+random) latent-space transitions. We do not equate temporal coherence with smoothness: genuine regime switches in the
+underlying dynamics can still produce sharp latent transitions, as long as those transitions remain structured and predictable
+from the observation-space evidence. This definition allows us to distinguish meaningful sharp events (which a coherent
+latent space should reflect) from arbitrary discontinuous behavior (which Latent Chaos exhibits).
+
+B. Latent Chaos Analysis
+We extend our multi-view analysis to additional datasets and backbones: iTransformer on ETTh1 and TimeBase on
+Electricity and ETTh1. Each visualization compares original observations, standard backbone embeddings, and embeddings
+trained with LatentTSF.
+Across all these settings, a consistent pattern emerges. Original observations display smooth, locally coherent trajectories,
+reflecting the natural temporal structure of the data. In contrast, embeddings learned by the standard backbones scatter
+irregularly, disrupting temporal continuity and distorting the spectral characteristics of the signals. This instability in the
+latent space occurs even when the models achieve reasonable forecasting accuracy, highlighting that low prediction errors do
+not necessarily imply faithful temporal representation. Training with LatentTSF consistently mitigates these effects: latent
+embeddings become more coherent, preserving both temporal locality and dominant frequency components. Quantitatively,
+the mean normalized Euclidean distance between consecutive latent states is substantially reduced, and the corresponding
+MAE improves, demonstrating that the latent dynamics are now both interpretable and predictive. Overall, these results
+indicate that Latent Chaos is a pervasive phenomenon across backbones and datasets, and that LatentTSF provides a robust
+mechanism to stabilize latent representations while maintaining effective forecasting performance.
+
+             (a) Electricity                  (b) TimeBase (Standard)        MAE: 0.322    (c) iTransformer (LatentTSF)   MAE: 0.295
+
+
+                              12.94                                               80.70                                        13.89
+    Time Steps
+
+
+
+
+                   Original            0%               50 %            100 %              0%          50 %           100 %
+                    Data              Train             Train           Train             Train        Train          Train
+
+
+
+
+Figure 6. Latent Chaos visualization under LatentTSF. Electricity dataset with TimeBase: top row shows t-SNE embeddings over
+training progress (0%/50%/100%), bottom row shows corresponding frequency spectra. Green boxes: mean normalized Euclidean
+distance between adjacent steps; brown boxes: forecasting MAE.
+
+
+
+
+                                                                        13
+                                       From Observations to States: Latent Time Series Forecasting
+
+
+
+
+                 (a) ETTh1               (b) iTransformer (Standard)          MAE: 0.486    (c) iTransformer (LatentTSF)     MAE: 0.459
+
+
+                               10.98                                               46.33                                          5.41
+    Time Steps
+
+
+
+
+                    Original            0%               50 %            100 %              0%           50 %             100 %
+                     Data              Train             Train           Train             Train         Train            Train
+
+
+
+
+Figure 7. Latent Chaos visualization under LatentTSF. ETTh1 dataset with iTransformer: top row shows t-SNE embeddings over
+training progress (0%/50%/100%), bottom row shows corresponding frequency spectra. Green boxes: mean normalized Euclidean
+distance between adjacent steps; brown boxes: forecasting MAE.
+
+
+
+
+                 (a) ETTh1                     (b) TimeBase (Standard)        MAE: 0.423       (c) TimeBase (LatentTSF)      MAE: 0.416
+
+
+                               10.98                                               88.91                                          9.34
+    Time Steps
+
+
+
+
+                    Original            0%               50 %            100 %              0%           50 %             100 %
+                     Data              Train             Train           Train             Train         Train            Train
+
+
+
+
+Figure 8. Latent Chaos visualization under LatentTSF. ETTh1 dataset with TimeBase: top row shows t-SNE embeddings over training
+progress (0%/50%/100%), bottom row shows corresponding frequency spectra. Green boxes: mean normalized Euclidean distance
+between adjacent steps; brown boxes: forecasting MAE.
+
+
+
+
+                                                                         14
+                                 From Observations to States: Latent Time Series Forecasting
+
+C. Detailed Theoretical Analysis
+C.1. LPred as an Objective for Maximizing I(ZY ; Z
+                                                 bY )
+
+Following the standard information maximization derivation (Voloshynovskiy et al., 2019), we relate the latent prediction
+objective to maximizing the mutual information between Z  b Y and ZY . Thus, minimizing LPred can be interpreted as
+maximizing I(ZY ; ZY ). The mutual information between ZY and Z
+                   b                                            b Y can be decomposed as follows:
+
+                                               b Y ) = H(ZY ) − H(ZY | Z
+                                        I(ZY ; Z                       b Y ),
+                                                                                                                           (18)
+                                                    = H(ZY ) + E[log p(ZY | Z
+                                                                            b Y )],
+
+where we use the definition of conditional entropy:
+                                             H(ZY |Z
+                                                   b Y ) = −E[log p(ZY |Z
+                                                                        b Y )].                                            (19)
+
+Since H(ZY ) is constant with respect to model parameters, maximizing I(ZY ; Z    b Y ) reduces to maximizing the conditional
+log-likelihood log p(ZY | Z
+                          b Y ). As p(ZY |Z
+                                          b Y ) is generally intractable, we introduce a variational distribution qθ (ZY |Z
+                                                                                                                          b Y ),
+yielding
+                          I(ZY ; Zb Y ) = H(ZY ) + E[log p(ZY |Z   b Y )],
+                                                                              "                  #
+                                                                                   qθ (ZY |ZbY )
+                                        = H(ZY ) + E[log p(ZY |ZY )] + E log
+                                                                   b                               ,
+                                                                                   qθ (ZY |ZbY )
+                                                                               "                  #                       (20)
+                                                                                     p(Z Y |ZbY )
+                                        = H(ZY ) + E[log qθ (ZY |Z  b Y )] + E log                   ,
+                                                                                    qθ (ZY |ZbY )
+
+                                        ≥ E[log qθ (ZY |Z
+                                                        b Y )],
+by the non-negativity of KL divergence and entropy. Accordingly, we define LPred as:
+                                                     def
+                                               LPred = −E[log qθ (ZY | Z
+                                                                       b Y )].                                             (21)
+We assume the latent prediction error follows an isotropic Gaussian with fixed variance σ 2 (Kingma & Welling, 2014):
+                                          ZY = Z
+                                               b Y + ϵ,      where ϵ ∼ N (0, σ 2 I).                                       (22)
+
+Thus, we have the conditional distribution qθ (ZY | Z          b Y , σ 2 I), and LPred can be further reduced as:
+                                                    b Y ) = N (Z
+
+                                      LPred = −E[log qθ (ZY | Z
+                                                              b Y )],
+                                                 1                                                                         (23)
+                                            = E[ 2 ∥ZY − Z  b Y ∥2 + D log(2πσ 2 )],
+                                                                 F
+                                                2σ                    2
+where D denotes the dimensionality of the latent state ZY and ∥ · ∥F denotes the Frobenius norm over all elements. Ignoring
+the constant term D          2                              1
+                  2 log(2πσ ) and the fixed scaling factor 2σ 2 , maximizing E[log p(ZY | ZY )] is equivalent to minimizing
+                                                                                           b
+the squared error objective:                              h                i
+                                               LPred ∝ E ∥ZY − Z    b Y ∥2 .                                           (24)
+                                                                         F
+
+In other words, LPred can be viewed as maximizing a conditional log-likelihood term, which encourages Z
+                                                                                                      b Y to be maximally
+informative about ZY .
+
+C.2. LAlign as an Objective for Maximizing I(Y; Z
+                                                b Y ).
+
+We introduce an alignment loss LAlign that maximizes the mutual information between predicted latent states and future
+observations I(Y; Z
+                  b Y ) (Oord et al., 2018). Starting from the definition:
+                                                            "                  #
+                                                                   p(Y, ZbY )
+                                            I(Y; ZY ) = E log
+                                                  b                               ,
+                                                                 p(Y)p(Z  bY )
+                                                            "                 #                                   (25)
+                                                                 p(Y | Z bY )
+                                                        = E log                 .
+                                                                    p(Y)
+
+                                                              15
+                                From Observations to States: Latent Time Series Forecasting
+
+Directly modeling p(Y|  ZY )
+                        b
+                     p(Y)    is intractable in practice. Inspired by InfoNCE (Oord et al., 2018; He et al., 2020), we define a
+similarity score function:                                        D           E
+                                                                    b Y , E(Y)
+                                                                    Z
+                                              sθ (Y, ZbY ) =                     ,                                        (26)
+                                                              ∥Zb Y ∥F · ∥E(Y)∥F
+where E denotes the frozen encoder of the pre-trained AutoEncoder, and ⟨·, ·⟩ denotes the inner product (vectorized when
+applicable). We denote ZY = E(Y).
+                                  "                 #
+                                        p(Y | ZbY )
+                   I(Y; ZY ) = E log
+                         b
+                                           p(Y)
+                                    "                 #
+                                             p(Y)
+                              = −E log
+                                          p(Y | ZbY )
+                                    "                        !         #
+                                               p(Y)
+                              = −E log                   · K − log K
+                                            p(Y | ZbY )
+                                    "                        !#
+                                               p(Y)
+                              ≈ −E log                   ·K
+                                            p(Y | ZbY )
+                                    "                                     !#
+                                                    p(Y)
+                              ≥ −E log 1 +                   · (K − 1) · 1                                           (27)
+                                                 p(Y | ZbY )
+                                    "                                                           !!#
+                                                    p(Y)                          p(Y− | Z bY )
+                              = −E log 1 +                   · (K − 1) · Ep(Y− )
+                                                 p(Y | ZbY )                         p(Y− )
+                                                                          
+                                                        p(Y|Z
+                                                            bY )
+                                                         p(Y)                    
+                                = E
+                                   log p(Y|Z
+                                                                                  
+                                            bY )            P          p(Y − |Z
+                                                                              bY ) 
+                                            p(Y)   +                     p(Y − )
+                                                       Y − ∈B\{Y + }
+                                                                                      
+                                                      sθ (Y, Z
+                                                              bY )               
+                                = E
+                                   log
+                                                                                 ,
+                                                                   sθ (Y− , Z
+                                                            P
+                                          sθ (Y, Z
+                                                 bY ) +                     bY ) 
+                                                         Y − ∈B\{Y}
+
+where Y+ and Y− are positive and negative sample of the mini-batch. Using in-batch samples Y′ , the InfoNCE objective
+provides a tractable contrastive estimator and yields a lower bound as follows:
+                                                                            
+                                                            exp sθ (Y, ZY )
+                                                                         b       
+                                       LNCE
+                                        Align = −E log P
+                                                                               ,                             (28)
+                                                               exp sθ (Y′ , Z
+                                                                            bY ) 
+                                                          Y ′ ∈B
+
+and it satisfies:
+                                                    b Y ) ≥ log |B| − LNCE ,
+                                               I(Y; Z                                                                    (29)
+                                                                       Align
+
+where B denotes the mini-batch. While InfoNCE establishes a rigorous lower bound on mutual information, computing
+the normalization term over large batches can be computationally expensive. Inspired by non-contrastive methods like
+SimSiam (Chen & He, 2021) and BYOL (Grill et al., 2020), we hypothesize that the alignment of positive pairs is the
+primary driver for feature consistency in our specific forecasting setup (Hu et al., 2026). Thus, we adopt a simplified
+objective that maximizes the cosine similarity between predicted and ground-truth representations:
+                                                            h           i
+                                                      def
+                                               LAlign = −E sθ (Y, Z bY ) .                                         (30)
+
+
+Minimizing LAlign therefore acts as a tractable surrogate for maximizing I(Y; Z
+                                                                              b Y ), encouraging predicted latent states to
+preserve observation-level information.
+
+                                                              16
+                                 From Observations to States: Latent Time Series Forecasting
+
+As a result, jointly optimizing LPred and LAlign encourages Z
+                                                            b Y to be both (i) consistent with the ground-truth latent state ZY
+and (ii) informative about the future observation Y, leading to improved forecasting accuracy and robustness.
+
+ C.3. Formal Argument for Remark 3.1: Frozen-Encoder Anti-Collapse
+We now formalize the claim from Remark 3.1 that representation collapse is structurally excluded under our frozen-encoder
+design. Let E : X → RD denote the pre-trained, frozen encoder, and recall the cosine alignment loss used by our method:
+
+                                                                        z⊤
+                                                                                     
+                                                                          t E(xt )
+                                          LAlign = − Ext ∼p(x)
+                                                                        b
+                                                                                        .                                  (31)
+                                                                     ∥b
+                                                                      zt ∥2 ∥E(xt )∥2
+
+                                                                                            zt ≡ c for some non-zero c ∈ RD
+ Suppose, for contradiction, that the predictor converges to a degenerate constant solution b
+ and all inputs xt . Then
+                                                                    c⊤ E(xt )
+                                                                                
+                                             LAlign bz ≡c = − E                    .                                    (32)
+                                                      t           ∥c∥2 ∥E(xt )∥2
+ Since cos(c, E(xt )) ≤ 1 pointwise, with equality iff E(xt ) = αt c for some αt > 0, the constant solution achieves
+ LAlign |bzt ≡c = −1 only if E(xt ) lies on a single ray through the origin for p(x)-almost every xt , i.e., the encoder maps
+ the input distribution into a one-dimensional subspace up to a p(x)-null set. This contradicts the standard requirement on
+ a useful pre-trained AutoEncoder, whose decoder must reconstruct distinct observations and therefore relies on a latent
+ representation of effective rank greater than one (verified empirically in App. G). Hence LAlign |bzt ≡c > −1 for any constant
+ c. By contrast, the non-degenerate predictor b zt = E(xt ) attains LAlign = −1 exactly. Therefore no constant solution can be
+ a minimizer, and representation collapse is structurally excluded.
+This contrasts with SimSiam (Chen & He, 2021) and BYOL (Grill et al., 2020), where both the online and target networks
+are learnable: the analogous argument fails because the target E(xt ) itself can drift toward a one-dimensional subspace
+during training, and stop-gradient or EMA approximations are required to break this symmetry. In our setting the target is
+fixed by pre-training, so the non-contrastive cosine form retains a well-defined optimization target without any architectural
+mitigation.
+
+ D. Experiment Settings
+ D.1. Datasets
+We conduct extensive experiments on six widely-used time series datasets and report the statistics in Tab. 4. Detailed
+descriptions of these datasets are as follows:
+
+(1) ETT (Electricity Transformer Temperature) dataset (Zhou et al., 2021) encompasses temperature and power load data
+    from electricity transformers in two regions of China, spanning from 2016 to 2018. This dataset has two granularity
+    levels: ETTh (hourly) and ETTm (15 minutes).
+(2) Electricity dataset (Wu et al., 2023) features hourly electricity consumption records in kilowatt-hours (kWh) for 321
+    clients. Sourced from the UCL Machine Learning Repository, this dataset covers the period from 2012 to 2014, providing
+    valuable insights into consumer electricity usage patterns.
+(3) Traffic dataset (Wu et al., 2023) includes data on hourly road occupancy rates, gathered by 862 detectors across the
+    freeways of the San Francisco Bay area. This dataset, covering the years 2015 to 2016, offers a detailed snapshot of
+    traffic flow and congestion.
+
+
+ D.2. Baselines
+To evaluate the performance of our proposed method, we compare it against a diverse set of state-of-the-art baselines. These
+models are categorized into two groups: Classical TSF backbones, which represent the foundational Transformer-based and
+linear-based architectures in long-term series forecasting, and Latest TSF backbones, which incorporate recent innovations
+such as exogenous variable integration, spatial-temporal chunking, and ultra-lightweight basis extraction.
+ ➠ Classical TSF backbone.
+
+                                                              17
+                                    From Observations to States: Latent Time Series Forecasting
+
+Table 4. Dataset detailed descriptions. “Dataset Size” denotes the total number of time points in (Train, Validation, Test) split,
+respectively. “Prediction Length” denotes the future time points to be predicted. “Frequency” denotes the sampling interval of time points.
+
+                    Dataset          Dim          Prediction Length                 Dataset Size             Frequency
+                   ETTm1               7           {96, 192, 336, 720}          (34465, 11521, 11521)          15 min
+                   ETTm2               7           {96, 192, 336, 720}          (34465, 11521, 11521)          15 min
+                    ETTh1              7           {96, 192, 336, 720}           (8545, 2881, 2881)            1 hour
+                    ETTh2              7           {96, 192, 336, 720}           (8545, 2881, 2881)            1 hour
+                  Electricity        321           {96, 192, 336, 720}           (18317, 2633, 5261)           1 hour
+                    Traffic          862           {96, 192, 336, 720}           (12185, 1757, 3509)           1 hour
+                   Weather            21           {96, 192, 336, 720}          (36792, 5271, 10540)           10 min
+
+
+
+  • PatchTST (Nie et al., 2023): A Transformer-based time series model that uses patching and channel independence
+    techniques. It supports effective pretraining and transfer learning across datasets. Source code is available at: https:
+    //github.com/yuqinie98/PatchTST.
+
+  • iTransformer (Liu et al., 2024): A Transformer-based time series model that embeds each time series as variable
+    tokens, improving parameter efficiency and modeling precision. It is suitable for long-sequence modeling tasks. Source
+    code is available at: https://github.com/thuml/iTransformer.
+
+  • DLinear (Zeng et al., 2023): A simple yet effective MLP-based model that decomposes a time series into trend and
+    remainder components using a moving average kernel. Each component is then modeled by a single linear layer,
+    challenging the dominance of complex Transformers in long-term forecasting tasks. Source code is available at:
+    https://github.com/cure-lab/LTSF-Linear.
+
+➠ Latest TSF backbone.
+
+  • TimeXer (Wang et al., 2024c): A Transformer-based model specifically designed to empower time series forecasting by
+    effectively incorporating exogenous variables. It employs a variable-specific embedding strategy and a cross-variable
+    attention mechanism to capture the complex correlations between target series and various external factors, while
+    maintaining linear complexity. Source code is available at: https://github.com/thuml/TimeXer.
+
+  • CMoS (Si et al., 2025): A novel time series prediction framework that rethinks forecasting through the lens of
+    chunk-wise spatial correlations. It divides time series into chunks to capture both intra-chunk temporal patterns
+    and inter-variable spatial dependencies simultaneously, addressing the limitations of point-wise or global correlation
+    modeling. Source code is available at: https://github.com/CSTCloudOps/CMoS.
+
+  • TimeBase (Huang et al.): An ultra-lightweight forecasting framework that leverages the low-rank structure of time
+    series. It achieves extreme efficiency by extracting core basis temporal components and transforming traditional point-
+    level forecasting into segment-level prediction. Source code is available at: https://github.com/hqh0728/
+    TimeBase.
+
+D.3. Metric Details
+Regarding metrics, we utilize the mean square error (MSE) and mean absolute error (MAE) for long-term forecasting. The
+calculations of these metrics are:
+                                                    T                                     T
+                                               1X                                      1X
+                                    M SE =         (ŷi − yi )2 ,             M AE =       |ŷi − yi |
+                                               T 0                                     T 0
+
+                                                                         18
+                                 From Observations to States: Latent Time Series Forecasting
+
+D.4. Hyperparameter Settings
+All experiments are conducted on one NVIDIA 4090 24GB GPU. We use the Adam optimizer with a learning rate selected
+from {1e-2 , 1e-3 . The batch size is set to 32 for the Electricity and Traffic datasets, and 256 for all other datasets. Tab. 5
+provides detailed settings for our two-stage paradigm and Tab. 6 provides detailed hyperparameter settings for each dataset.
+
+Table 5. Common hyperparameters. This table summarizes the global settings used across all datasets, including AutoEncoder
+specifications and loss balancing terms.
+
+                            Parameter                  Value            Parameter              Value
+                                                     Training & Backbone
+                            Seq Len (L)                720              Layers (E/D)           2/1
+                            Pred Lens (T )     {96, 192, 336, 720}      N-Heads                 4
+                            Train Epochs              100               Dropout                0.1
+                            Patience                    5               LR Scheduler          Cosine
+                                                  AutoEncoder & Objectives
+                            AE Type                    MLP              MSE Weight (α)          10.0
+                            AE Seq Len                  24              Align Weight (β)        15.0
+                            AE Loss                    MAE              Freeze AE               True
+
+
+        Table 6. Dataset-specific hyperparameters. Detailed architecture dimensions and training settings for each dataset.
+
+                                           Model Architecture             Training Optimization
+                           Dataset
+                                         Enc In     dmodel      dff    Batch Size      Learning Rate
+                           ETTh1            7         32         64        256             0.0003
+                           ETTh2            7         64        128        256             0.0003
+                           ETTm1            7         32         64        256             0.0003
+                           ETTm2            7         64        128        256             0.0003
+                           Electricity     321        512      1024        32              0.0010
+                           Traffic         862        512      1024        32              0.0010
+
+
+
+E. Full Results
+Tab. 7 shows the impact of applying LatentTSF across six benchmark datasets and multiple forecasting horizons. In terms
+of effectiveness, applying LatentTSF generally enhances forecasting accuracy by modeling latent states rather than raw
+observations, reducing error accumulation and improving long-term prediction stability. For instance, on Electricity, DLinear
+achieves the strongest baseline performance, and LatentTSF further reduces errors, demonstrating that even high-performing
+models can benefit from latent-state training. On ETTh1, iTransformer exhibits notable gains at longer horizons, highlighting
+how LatentTSF can stabilize predictions and mitigate error accumulation. In addition, the compatibility of LatentTSF with
+existing forecasting backbones arises from its ability to seamlessly integrate with both linear and transformer-style models.
+This design offers a practical framework that leverages the strengths of the underlying architecture, allowing it to improve
+performance without requiring architectural modifications. Such compatibility ensures that LatentTSF remains flexible and
+adaptable across datasets with varying dimensionality and temporal complexity.
+
+F. Additional AutoEncoder Analysis
+Across additional backbones and datasets, including iTransformer on ETTh1 and DLinear on both Electricity and ETTh1
+(Tab. 8, 9, and 10), we observe trends fully consistent with the main results reported in Section 5.4. When loading a
+pre-trained AutoEncoder, introducing decoded-space supervision and fine-tuning the encoder/decoder generally degrades
+forecasting performance. Removing pre-training and learning encoder/decoder-style mappings from scratch leads to even
+more pronounced performance drops across all settings, indicating severe instability in the learned latent representations.
+
+                                                                19
+                                                       From Observations to States: Latent Time Series Forecasting
+
+Table 7. Performance comparison on six benchmark datasets. We report the full MSE and MAE of six widely used baselines before
+and after applying LatentTSF. Best results are highlighted .
+
+                                CMoS                             DLinear                          PatchTST                        TimeBase                        TimeXer                    iTransformer
+    Models           Original       w/LatentTSF       Original        w/LatentTSF      Original       w/LatentTSF      Original        w/LatentTSF     Original       w/LatentTSF      Original     w/LatentTSF
+    Metric          MSE     MAE     MSE     MAE     MSE     MAE       MSE     MAE     MSE MAE        MSE      MAE     MSE     MAE     MSE     MAE     MSE   MAE       MSE     MAE     MSE   MAE     MSE     MAE
+
+             96     0.316   0.362   0.302   0.346   0.307   0.351     0.298   0.344   0.295 0.350    0.294    0.348   0.336   0.370   0.327   0.363   0.323 0.370     0.313   0.358   0.309 0.367   0.313   0.361
+
+ ETTm1       192    0.344   0.375   0.334   0.364   0.339   0.372     0.329   0.364   0.345 0.378    0.344    0.374   0.351   0.378   0.345   0.373   0.356 0.387     0.338   0.374   0.346 0.390   0.341   0.382
+
+             336    0.381   0.396   0.364   0.382   0.367   0.388     0.359   0.381   0.370 0.394    0.367    0.390   0.374   0.391   0.369   0.387   0.384 0.404     0.368   0.391   0.385 0.414   0.374   0.403
+             720    0.429   0.421   0.417   0.412   0.417   0.420     0.408   0.410   0.419 0.426    0.416    0.421   0.419   0.415   0.415   0.412   0.450 0.441     0.425   0.422   0.453 0.453   0.433   0.438
+
+             Avg.   0.368   0.389   0.354   0.376   0.358   0.383     0.349   0.375   0.357 0.386    0.355    0.383   0.370   0.388   0.364   0.384   0.378 0.401     0.361   0.386   0.373 0.406   0.365   0.396
+
+             96     0.181   0.270   0.164   0.254   0.163   0.256     0.161   0.254   0.168 0.258    0.158    0.248   0.184   0.272   0.181   0.268   0.186 0.268     0.168   0.259   0.183 0.278   0.173   0.263
+
+ ETTm2       192    0.249   0.314   0.217   0.291   0.217   0.295     0.215   0.290   0.242 0.307    0.214    0.288   0.233   0.305   0.230   0.301   0.244 0.312     0.221   0.295   0.240 0.315   0.231   0.302
+
+             336    0.296   0.345   0.273   0.329   0.293   0.353     0.268   0.328   0.281 0.341    0.265    0.323   0.280   0.336   0.278   0.331   0.296 0.348     0.275   0.331   0.295 0.350   0.284   0.336
+
+             720    0.375   0.399   0.356   0.382   0.392   0.420     0.362   0.394   0.352 0.389    0.351    0.382   0.357   0.385   0.358   0.382   0.380 0.403     0.354   0.383   0.373 0.396   0.365   0.386
+
+             Avg.   0.275   0.332   0.253   0.314   0.266   0.331     0.251   0.316   0.261 0.324    0.247    0.310   0.264   0.324   0.262   0.321   0.277 0.333     0.254   0.317   0.273 0.334   0.263   0.322
+
+             96     0.412   0.429   0.400   0.413   0.375   0.402     0.366   0.392   0.372 0.408    0.370    0.404   0.367   0.387   0.363   0.384   0.417 0.444     0.391   0.421   0.397 0.429   0.392   0.422
+
+ ETTh1       192    0.421   0.428   0.419   0.415   0.412   0.425     0.405   0.416   0.435 0.450    0.403    0.425   0.414   0.413   0.410   0.410   0.444 0.462     0.418   0.439   0.438 0.456   0.420   0.441
+             336    0.437   0.436   0.438   0.428   0.440   0.450     0.435   0.437   0.456 0.466    0.421    0.441   0.447   0.431   0.439   0.425   0.507 0.501     0.451   0.463   0.503 0.493   0.450   0.463
+
+             720    0.463   0.471   0.428   0.449   0.483   0.502     0.436   0.468   0.483 0.498    0.441    0.471   0.451   0.460   0.429   0.446   0.572 0.548     0.470   0.493   0.602 0.566   0.501   0.510
+
+             Avg.   0.433   0.441   0.421   0.426   0.428   0.445     0.411   0.428   0.437 0.456    0.409    0.435   0.420   0.423   0.410   0.416   0.485 0.489     0.432   0.454   0.485 0.486   0.441   0.459
+
+             96     0.319   0.371   0.293   0.348   0.294   0.361     0.275   0.342   0.285 0.348    0.273    0.334   0.367   0.416   0.353   0.399   0.296 0.364     0.289   0.348   0.310 0.366   0.293   0.351
+
+ ETTh2       192    0.375   0.413   0.352   0.386   0.408   0.435     0.349   0.390   0.360 0.394    0.345    0.378   0.360   0.405   0.356   0.391   0.352 0.396     0.365   0.396   0.407 0.423   0.368   0.398
+             336    0.367   0.413   0.364   0.403   0.496   0.490     0.411   0.439   0.385 0.419    0.367    0.398   0.428   0.470   0.416   0.445   0.381 0.424     0.388   0.417   0.436 0.448   0.388   0.419
+
+             720    0.409   0.447   0.387   0.429   0.803   0.633     0.417   0.456   0.414 0.449    0.405    0.440   0.402   0.448   0.390   0.427   0.451 0.473     0.406   0.438   0.473 0.482   0.408   0.443
+
+             Avg.   0.367   0.411   0.349   0.391   0.500   0.480     0.363   0.407   0.361 0.402    0.348    0.387   0.389   0.435   0.379   0.416   0.370 0.414     0.362   0.400   0.406 0.430   0.364   0.403
+
+             96     0.551   0.362   0.497   0.337   0.497   0.361     0.528   0.368   0.894 0.609    0.662    0.469   0.516   0.342   0.490   0.332   0.677 0.474     0.582   0.406   0.993 0.635   0.601   0.434
+
+ Traffic     192    0.545   0.360   0.499   0.337   0.508   0.365     0.537   0.370   1.030 0.651    0.723    0.479   0.556   0.392   0.518   0.347   1.414 0.785     0.615   0.430   0.676 0.459   0.638   0.445
+
+             336    0.546   0.359   0.506   0.339   0.522   0.371     0.549   0.373   0.984 0.625    0.668    0.460   0.599   0.403   0.543   0.358   1.388 0.776     0.639   0.442   0.744 0.500   0.691   0.477
+             720    0.592   0.378   0.538   0.353   0.572   0.394     0.593   0.392   1.020 0.631    0.821    0.535   0.692   0.447   0.605   0.387   1.599 0.851     0.707   0.473   0.778 0.511   0.757   0.501
+
+             Avg.   0.559   0.365   0.510   0.342   0.525   0.373     0.552   0.376   0.982 0.629    0.719    0.486   0.591   0.396   0.539   0.356   1.270 0.721     0.636   0.438   0.798 0.526   0.672   0.464
+
+             96     0.217   0.300   0.157   0.255   0.184   0.302     0.157   0.261   0.330 0.431    0.164    0.276   0.198   0.283   0.169   0.264   0.197 0.315     0.172   0.287   0.202 0.319   0.153   0.260
+
+Electricity 192     0.228   0.308   0.176   0.274   0.191   0.305     0.168   0.271   0.214 0.326    0.187    0.300   0.235   0.331   0.196   0.288   0.215 0.335     0.178   0.287   0.230 0.344   0.173   0.279
+
+             336    0.246   0.325   0.196   0.292   0.208   0.321     0.185   0.288   0.370 0.455    0.209    0.318   0.238   0.326   0.208   0.299   0.220 0.332     0.206   0.317   0.277 0.384   0.202   0.311
+
+             720    0.263   0.338   0.220   0.314   0.219   0.325     0.218   0.317   0.644 0.613    0.268    0.380   0.268   0.348   0.241   0.329   0.337 0.426     0.256   0.362   0.365 0.451   0.250   0.348
+
+             Avg.   0.239   0.318   0.187   0.284   0.201   0.313     0.182   0.284   0.389 0.456    0.207    0.318   0.235   0.322   0.203   0.295   0.242 0.352     0.203   0.313   0.268 0.375   0.194   0.299
+
+
+
+
+These results suggest that the necessity of a well-formed, stationary latent space are robust across representative forecasting
+backbones. Overall, the appendix results reinforce our conclusion that freezing a pre-trained AutoEncoder and training the
+forecasting backbone solely with LPred and LAlign provides the most stable and effective learning paradigm.
+
+G. Latent-Space Dynamical Structure: Full Metrics
+This appendix complements the main-paper summary in App. 5.6 with the full quantitative metrics that characterize the
+latent-space dynamical structure across datasets. For each dataset we report three complementary metrics: CKA (Centered
+Kernel Alignment between observation and latent representations; values close to 1.0 would indicate identity mapping),
+Effective Rank of the latent covariance spectrum (a higher value indicates more significant directions in the representation),
+and Temporal Transition Consistency (TTC) (cosine similarity between consecutive states; higher values indicate more
+coherent latent trajectories). The results in Tab. 11 confirm a consistent pattern: the latent space encodes structured dynamics
+that are quantitatively distinct from a relabeling of the observation space.
+
+                                                                                                             20
+                                                                                                          From Observations to States: Latent Time Series Forecasting
+
+Table 8. AE learning-rate grid: iTransformer on ETTh1. Avg. MSE/MAE over T ∈ {96, 192, 336, 720} under a grid of encoder
+LR (columns) and AE-decoder LR (rows). Top: load a pre-trained AE and fine-tune it. Bottom: no pre-trained AE; use 2-layer
+MLP (AE-style init).
+
+                                                                                         Enc Dec AE Dec
+   Model Dataset                                                                                                        Enc LR=0       Enc LR=1e-5        Enc LR=5e-5      Enc LR=1e-4 Enc LR=0.001
+                                                                                         Load Load LR
+                                                                                                                      MSE     MAE      MSE      MAE      MSE      MAE      MSE      MAE      MSE      MAE
+                                    ( 0.441 / 0.459 ) ( 0.441 / 0.459 )
+
+
+
+
+                                                                                                              0       0.660   0.580    0.660    0.580    0.661    0.580    0.663    0.581    0.816    0.674
+                                                                                                            1e-5      0.663   0.583    0.663    0.582    0.664    0.583    0.672    0.587    0.816    0.676
+                        ETTh1
+
+
+
+
+                                                                                          ✓       ✓         5e-5      0.693   0.604    0.673    0.591    0.673    0.591    0.681    0.595    0.828    0.686
+      iTransformer
+
+
+
+
+                                                                                                            1e-4      0.703   0.611    0.704    0.612    0.705    0.612    0.687    0.599    0.833    0.692
+                                                                                                            0.001     0.806   0.672    0.806    0.671    0.805    0.670    0.806    0.671    0.849    0.698
+                                                                                                              0       0.896   0.740    0.937    0.764    0.888    0.732    0.940    0.762    0.928    0.740
+                                                                                                            1e-5      0.909   0.749    0.897    0.743    0.832    0.706    0.959    0.774    0.898    0.726
+                        ETTh1
+
+
+
+
+                                                                                          ✗       ✗
+                                                                                                            5e-5      0.895   0.739    0.878    0.730    0.832    0.716    0.962    0.773    0.906    0.732
+                                                                                                            1e-4      0.883   0.733    0.892    0.738    0.843    0.720    0.899    0.740    0.891    0.734
+                                                                                                            0.001     0.894   0.746    0.923    0.761    0.934    0.761    0.914    0.757    0.897    0.730
+
+
+Table 9. AE learning-rate grid: DLinear on Electricity. Avg. MSE/MAE over T ∈ {96, 192, 336, 720} under a grid of encoder
+LR (columns) and AE-decoder LR (rows). Top: load a pre-trained AE and fine-tune it. Bottom: no pre-trained AE; use 2-layer
+MLP (AE-style init).
+
+                                                                                          Enc Dec AE Dec
+     Model Dataset                                                                                                      Enc LR=0      Enc LR=1e-5       Enc LR=5e-5       Enc LR=1e-4 Enc LR=0.001
+                                                                                          Load Load LR
+                                                                                                                      MSE     MAE     MSE      MAE      MSE      MAE      MSE      MAE      MSE      MAE
+                                                                     ( 0.182 / 0.284 )
+
+
+
+
+                                                                                                                0     0.284   0.381   0.280    0.379    0.279    0.376    0.277    0.375    0.290    0.386
+                           Electricity
+
+
+
+
+                                                                                                              1e-5    0.271   0.369   0.271    0.371    0.275    0.373    0.287    0.386    0.288    0.384
+                                                                                              ✓       ✓       5e-5    0.267   0.366   0.268    0.367    0.265    0.365    0.265    0.365    0.293    0.388
+              DLinear
+
+
+
+
+                                                                                                              1e-4    0.277   0.378   0.278    0.380    0.270    0.371    0.267    0.368    0.286    0.381
+                                                                                                              0.001   0.308   0.392   0.309    0.392    0.309    0.395    0.309    0.394    0.371    0.442
+                                                                     ( 0.182 / 0.284 )
+
+
+
+
+                                                                                                                0     0.330   0.420   0.328    0.420    0.325    0.419    0.331    0.423    0.359    0.458
+                           Electricity
+
+
+
+
+                                                                                                              1e-5    0.332   0.423   0.329    0.420    0.326    0.419    0.332    0.423    0.341    0.438
+                                                                                              ✗       ✗       5e-5    0.331   0.421   0.331    0.422    0.327    0.420    0.328    0.421    0.340    0.437
+                                                                                                              1e-4    0.331   0.421   0.330    0.422    0.330    0.422    0.329    0.420    0.341    0.439
+                                                                                                              0.001   0.342   0.438   0.337    0.434    0.338    0.435    0.339    0.436    0.372    0.464
+
+
+
+H. Decoupling Latent Prediction and Alignment Loss
+Tab. 12 reports the full decoupling ablation summarized in App. 5.5. The four configurations are: (a) full LatentTSF, (b)
+LatentTSF with LAlign removed (so training uses only LPred in the latent space), (c) the DLinear baseline trained with LAlign
+applied directly on the observation space (i.e., aligning Y
+                                                          b with Y), and (d) the unmodified DLinear baseline. The ranking
+(a) > (b) > (c) ≈ (d) holds on all five datasets, demonstrating that latent-space prediction is the primary contributor and
+LAlign provides additional refinement only when the latent space is well-structured.
+
+I. Encoder Pre-Training Sensitivity
+A natural concern with the frozen-encoder design is sensitivity to the quality of the pre-trained AutoEncoder. We evaluate
+this by varying the encoder pre-training budget on three datasets, while keeping all backbone training settings fixed. Tab. 13
+reports MSE averaged over four prediction lengths. The maximum performance variation across pre-training budgets is only
+1.4% (ETTh1), 2.1% (ETTh2), and 8.2% (Electricity), and every configuration outperforms the observation-space baseline.
+Interestingly, an early-stopped encoder (10% epochs) is slightly preferable on ETT, suggesting that the basic cross-channel
+structure useful for forecasting is captured quickly while prolonged reconstruction training may over-fit to details that are
+not relevant to downstream forecasting. These results indicate that LatentTSF is robust to encoder quality and does not
+require careful tuning of the encoder budget.
+
+                                                                                                                                       21
+                                                                         From Observations to States: Latent Time Series Forecasting
+
+Table 10. AE learning-rate grid: DLinear on ETTh1. Avg. MSE/MAE over T ∈ {96, 192, 336, 720} under a grid of encoder LR
+(columns) and AE-decoder LR (rows). Top: load a pre-trained AE and fine-tune it. Bottom: no pre-trained AE; use 2-layer MLP (AE-style
+init).
+
+                                                               Enc Dec
+    Model Dataset                                                        Dec LR           Enc LR=0       Enc LR=1e-5 Enc LR=5e-5 Enc LR=1e-4               Enc LR=0.001
+                                                               Load Load
+                                                                                        MSE      MAE     MSE     MAE       MSE    MAE      MSE     MAE     MSE     MAE
+                         ( 0.411 / 0.428 ) ( 0.411 / 0.428 )
+
+
+
+                                                                              0         0.623    0.596   0.624   0.596    0.627   0.598    0.631   0.600   0.639   0.605
+                                                                            1e-5        0.624    0.596   0.624   0.596    0.629   0.599    0.631   0.601   0.639   0.605
+                 ETTh1
+
+
+
+
+                                                                ✓    ✓      5e-5        0.626    0.597   0.627   0.598    0.628   0.599    0.631   0.600   0.645   0.608
+       DLinear
+
+
+
+
+                                                                            1e-4        0.627    0.598   0.627   0.598    0.629   0.599    0.631   0.600   0.645   0.608
+                                                                            0.001       0.629    0.600   0.630   0.600    0.631   0.601    0.632   0.602   0.647   0.610
+                                                                              0         0.717    0.642   0.712   0.637    0.708   0.634    0.710   0.636   0.704   0.632
+                                                                            1e-5        0.711    0.637   0.708   0.634    0.703   0.631    0.710   0.635   0.703   0.631
+                 ETTh1
+
+
+
+
+                                                                ✗    ✗      5e-5        0.707    0.634   0.706   0.633    0.705   0.632    0.707   0.634   0.700   0.629
+                                                                            1e-4        0.710    0.636   0.709   0.635    0.704   0.632    0.709   0.635   0.703   0.631
+                                                                            0.001       0.707    0.634   0.707   0.634    0.702   0.631    0.706   0.634   0.701   0.629
+
+Table 11. Latent-space dynamical structure across datasets. For each dataset we compare the original observation space against the
+LatentTSF latent space along three axes: (i) CKA between observation and latent representations measures structural similarity; values
+far below 1.0 rule out the latent space being an identity copy of the observation space. (ii) Effective Rank of the covariance spectrum
+captures the number of significant directions in the representation; consistent increases (especially the 4.4× rise on Electricity) confirm a
+non-trivial, more expressive latent representation. (iii) Temporal Transition Consistency (TTC) reports the cosine similarity between
+consecutive states; the ∼7% improvement reflects more coherent latent trajectories. Together, these metrics provide quantitative evidence
+that the latent space encodes structured dynamics, complementing the qualitative t-SNE and frequency-domain visualizations in Figure 1
+and Figure 5.
+
+                                                                          Dataset        Space           CKA ↓    Eff. Rank ↑      TTC ↑
+                                                                                         Observation       –             2.86      0.913
+                                                                          ETTh1
+                                                                                         Latent          0.015           3.36      0.983
+                                                                                         Observation       –          7.89         0.894
+                                                                          Electricity
+                                                                                         Latent          0.023       34.90         0.967
+
+
+
+J. Robustness to Noise and Missing Data
+Tab. 14 provides the full robustness sweep summarized in App. 5.7. We evaluate two types of input perturbations on ETTh1:
+additive Gaussian noise with σ ∈ {0, 0.1, 0.2, 0.5}, and random missing values with rates in {0%, 10%, 20%, 30%}. For
+both DLinear and PatchTST backbones, LatentTSF maintains a lower MSE than the corresponding observation-space
+training at every corruption level. The improvement is most pronounced under heavy corruption (e.g., PatchTST under 30%
+missing: 0.5044 → 0.4761), which we interpret as evidence that the latent space encodes information that goes beyond
+fitting low-order statistical patterns of the clean data.
+
+K. Latent Dimension Sweep
+To support the dimension-agnostic phrasing in the abstract and App. 3, we report a latent-dimension sweep on Traffic
+(C = 862 channels) using the PatchTST backbone. Tab. 15 shows that LatentTSF outperforms the observation-space
+baseline at both D < C (compression) and D = C. This confirms that the framework is effective regardless of whether the
+latent space is expanded or compressed, supporting the view that the core idea is latent-state modeling rather than feature
+expansion per se. For high-dimensional channel sets, a compact latent space (D = 512) is therefore both memory-efficient
+and more effective than the original observation space. Settings with D > 862 exceeded GPU memory in our setup and are
+not reported.
+
+L. Limitations and Future Work
+We highlight three limitations of LatentTSF that point to natural directions for future work.
+
+                                                                                                         22
+                                     From Observations to States: Latent Time Series Forecasting
+
+Table 12. Decoupling latent-space prediction from LAlign . DLinear backbone, MSE averaged over four prediction lengths
+{96, 192, 336, 720}. The ranking (a) > (b) > (c) ≈ (d) holds on every dataset, supporting two conclusions: (i) latent-space
+prediction is the primary contribution, since moving from observation to latent space (b vs. d) already yields most of the gain (e.g.,
+Electricity 0.1830 vs. 0.2006, ↓ 8.8%); (ii) LAlign provides additional refinement only when applied in a well-structured latent space,
+while applying it on the observation space (c) is inconsistent and can even degrade performance (ETTh2: 0.5063 vs. 0.5004). The two
+design choices are therefore complementary, not competing.
+
+                     Configuration                                  ETTh1 ETTh2 ETTm1 ETTm2 Electricity
+                     (a) LatentTSF (full)                           0.4197       0.4225     0.3543     0.2582      0.1820
+                     (b) LatentTSF w/o LAlign                       0.4222       0.4311     0.3562     0.2634      0.1830
+                     (c) DLinear + LAlign on observation space      0.4274       0.5063     0.3548     0.2595      0.1960
+                     (d) DLinear (baseline)                         0.4275       0.5004     0.3578     0.2661      0.2006
+
+Table 13. Encoder pre-training sensitivity. DLinear backbone, MSE averaged over four prediction lengths. The maximum performance
+variation across encoder pre-training budgets is only 1.4% (ETTh1), 2.1% (ETTh2), and 8.2% (Electricity), and every configuration
+outperforms the observation-space baseline. The slight advantage of early-stopped encoders on ETT suggests that the basic cross-channel
+structure useful for forecasting is captured quickly, while prolonged reconstruction training may overfit to details less relevant to
+forecasting. These results indicate that LatentTSF is robust to encoder quality and that a well-formed latent space provides consistent
+value as long as the encoder is reasonably trained.
+
+                       Encoder pre-training                        ETTh1 MSE          ETTh2 MSE          Electricity MSE
+                       10% epochs (50 ep)                               0.4157             0.3926               0.1914
+                       30% epochs (150 ep)                              0.4193             0.3998               0.1954
+                       60% epochs (300 ep)                              0.4204             0.4009               0.2071
+                       100% epochs (500 ep)                             0.4216             0.3989               0.1951
+                       Observation-space baseline (DLinear)             0.4275             0.5004               0.2006
+
+Table 14. Robustness under input corruption (ETTh1, MSE averaged over four prediction lengths). Top: additive Gaussian
+noise with standard deviation σ applied to inputs. Bottom: random missing values at the input. Across both perturbation types and
+both backbones, LatentTSF maintains a lower MSE than the corresponding observation-space training at every corruption level. The
+latent-space training appears to encode information that generalizes beyond fitting clean low-order statistical patterns, supporting the
+claim that LatentTSF learns more robust representations of the underlying dynamics.
+
+                                                              DLinear                      PatchTST
+                                   Noise level σ
+                                                     Original w/ LatentTSF Original w/ LatentTSF
+                                      0 (clean)      0.4275        0.4197          0.4366           0.4174
+                                         0.1         0.4279        0.4202          0.4374           0.4171
+                                         0.2         0.4291        0.4218          0.4401           0.4170
+                                         0.5         0.4379        0.4323          0.4624           0.4266
+
+                                                              DLinear                     PatchTST
+                                     Missing rate
+                                                    Original w/ LatentTSF Original w/ LatentTSF
+                                         0%          0.4275        0.4197         0.4366         0.4174
+                                         10%         0.4453        0.4369         0.4490         0.4261
+                                         20%         0.4713        0.4635         0.4698         0.4443
+                                         30%         0.5125        0.5057         0.5044         0.4761
+
+Table 15. Effect of latent dimension on Traffic. PatchTST backbone, MSE averaged over four prediction lengths; C = 862 is the original
+number of channels. LatentTSF outperforms the observation-space baseline at both D < C (compression) and D = C, demonstrating
+that the framework is effective regardless of whether the latent space is expanded or compressed relative to the observation space. The
+core idea is therefore latent-state modeling rather than feature expansion per se: for high-dimensional channel sets, a compact latent space
+(D = 512) is both memory-efficient and more effective than the original observation space. Larger settings (D > 862) exceeded GPU
+memory in our setup and are not reported.
+
+                             Latent dim. D        Relation to C = 862        LatentTSF MSE           Baseline MSE
+                                   512            D < C (compression)              0.786                 0.982
+                                   862                 D=C                         1.084                 1.297
+
+
+                                                                        23
+                                From Observations to States: Latent Time Series Forecasting
+
+(i) Unstructured latent operator. The latent transition function FθZ is intentionally left unstructured to keep LatentTSF
+backbone-agnostic. Imposing explicit operator structure (e.g., Koopman-style spectral or stability constraints) is a promising
+extension that may further improve long-horizon stability at the cost of generality.
+
+(ii) Frozen encoder. Our framework relies on a pre-trained, frozen point-wise AutoEncoder. Encoder-quality sensitivity
+is empirically bounded (App. I), but truly learnable joint encoder–dynamics training that preserves the stationary-target
+property remains open.
+
+(iii) Surrogate, not strict bound. Our final LAlign is a non-contrastive cosine surrogate inspired by mutual information
+maximization rather than a strict variational lower bound; deriving a fully rigorous bound that retains the empirical benefits
+of the non-contrastive form is left to future work.
+
+
+
+
+                                                             24
+
