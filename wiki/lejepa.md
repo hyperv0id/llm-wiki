@@ -7,8 +7,8 @@ tags:
   - joint-embedding
   - statistics
 created: 2026-10-13
-last_updated: 2026-10-13
-source_count: 1
+last_updated: 2026-11-30
+source_count: 2
 confidence: medium
 status: active
 ---
@@ -51,6 +51,10 @@ $$\mathcal{L}_{\mathrm{LeJEPA}}=\frac{\lambda}{V}\sum_{v=1}^{V}\mathrm{SIGReg}(\
 - 迁移对比实验仅以 I-JEPA 系列模型为基线；与 DINOv2/v3 的对比仅局限于域内小数据集场景，表内未包含 IN-1K 规模下的对照基线[^src-lejepa]。
 - 在自然图像小数据集（flowers102、cifar10/100、food101、inet10）上，I-JEPA ViT-H/22K 迁移表现依然高于小架构的域内预训练，LeJEPA 域内预训练的性能优势主要体现在非自然图像领域（Table 5）[^src-lejepa]。
 
+## 领域应用延伸
+
+在时间序列事件预测中，[[source-2605-11130-hepa|HEPA]] 复用 LeJEPA 的「权重共享编码器 + [[sigreg|SIGReg]] 分布正则 + 潜空间预测误差」设计来替代动量编码器与截断梯度，不同之处在于将下游的冻结线性探针替换为「冻结编码器 + 仅微调步长条件预测器与离散生存风险头（输出跨未来步长单调递增的累积事件概率）」；其检查点消融同样观察到在具备长前兆的退化任务上，预训练损失越低则下游排序性能越高，而无前兆的短窗口突变任务中该相关性失效[^src-2605-11130-hepa]。
+
 ## Related Pages
 
 - [[sigreg]] — 防塌缩正则的统计构造
@@ -58,5 +62,7 @@ $$\mathcal{L}_{\mathrm{LeJEPA}}=\frac{\lambda}{V}\sum_{v=1}^{V}\mathrm{SIGReg}(\
 - [[jepa]] — JEPA 架构与本页所替换的启发式背景
 - [[vicreg]] — 矩统计正则及其在本框架下的退化位置
 - [[non-contrastive-ssl]] — 非对比路线谱系
+- [[latent-space-future-state-prediction]] — 时序潜空间预测与 HEPA 的谱系落点
 
 [^src-lejepa]: [[source-lejepa]]
+[^src-2605-11130-hepa]: [[source-2605-11130-hepa]]

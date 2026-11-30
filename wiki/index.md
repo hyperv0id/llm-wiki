@@ -35,6 +35,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[source-2602-01219-mita]] — MiTA: Mixture of Top-k Attention，把 attention 读成宽度 N 的 fast-weight MLP，按压缩/路由两条路缩放，用 landmark query 取 top-k KV 作形变专家 + 窄共享专家（BUPT，arXiv 2026；PDF 转换全文 raw/2602.01219-mita.md）
 - [[source-2602-16681-vetime]] — VETime: 跨模态补丁级时序对齐（TIC+PTA）与多尺度对比融合，TSB-AD 26 数据集零样本均排单变量 2.05/多变量 1.58、推理较 VLM 快约 100 倍（清华 & 华为 2012 & Datadog, arXiv:2602.16681, NeurIPS 2026 投稿格式）
 - [[source-2605-07319]] — Generative Modeling with Flux Matching：全新生成建模范式，推广得分函数为任意生成向量场 (Pao-Huang et al., Stanford, arXiv 2026)
+- [[source-2605-11130-hepa]] — HEPA: 实例归一化+分块因果 Transformer + LeJEPA 权重共享/SIGReg 潜空间前兆预训练，冻结编码器仅微调步长条件预测器与离散生存风险头（198K 参数），全量 h-AUROC 胜 10/14 基准而局部通道异常与缓漂偏弱（Petersen et al., arXiv:2605.11130v4, 2026-06；ICML26 Poster 著录见报告）
 - [[source-2606-27282-ltsf-linear-models]] — How Good Can Linear Models Be for Time-Series Forecasting?（SearchCast）：闭式 Ridge + 四轴预处理分组搜索，7/8 线性类最优、6/8 胜非线性基线；lookback–horizon 幂律 +0.46 至 −0.19（arXiv:2606.27282v2, PDF 标注 Preprint, ICLR 2027 投稿著录来自用户）
 - [[source-2607-01918]] — Zeus: Towards Tuning-Free Foundation Model for Time Series Analysis，U 形多尺度 encoder-only + MOTM 掩码预训练，五任务 tuning-free（ICML 2026; PDF raw/2607.01918.pdf）
 - [[source-adafre]] — AdaFre: Adaptive Frequency Pathways for Spatiotemporal Forecasting（Qin et al., AAAI 2026），DFT 有效频带均匀切分 + 频率特异谱嵌入 + 节点级 top-2 频带路由 + 频率均衡损失，PeMSD3/4/7/8 MAE 14.27/17.89/18.58/12.99 全最优
@@ -1211,7 +1212,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[knowledge-guided-conditioning]] — Knowledge-Guided Conditioning，统计先验双线性调制内生–外生注意力
 - [[langevin-dynamics]] — 朗之万动力学 (Langevin Dynamics)，基于分数函数的 MCMC 采样方法
 - [[laplacian-kernel-temporal-regularization]] — Laplacian 核时域正则：度 2τ 无向 circulant 图 Laplacian 第一列 + circular convolution，Parseval 频域等价，QV 正则为其有向度 2 特例 (LCR, arXiv 2022/2024)
-- [[latent-space-future-state-prediction]] — 潜空间未来状态预测：以编码/自重构真值未来所得隐态作为监督目标，分单阶段独立未来自重构锚点（TimeAlign）、先冻逐时刻 AE 再纯潜空间训预测器（LatentTSF）与先联合学协变量条件动力学配 VICReg 再训解码器（WorldTS）三支
+- [[latent-space-future-state-prediction]] — 潜空间未来状态预测：以编码/自重构真值未来所得隐态作为监督目标，分单阶段独立未来自重构锚点（TimeAlign）、先冻逐时刻 AE 再纯潜空间训预测器（LatentTSF）、先联合学协变量条件动力学配 VICReg 再训解码器（WorldTS）与无观测解码的权重共享+SIGReg 事件生存曲面微调（HEPA）四支
 - [[lcr]] — LCR，非深度低秩 + Laplacian 正则凸优化插补：全局 circulant nuclear norm + 局部 Laplacian 核 circular convolution 正则，O(T log T) FFT 求解，PeMS-4W（11160×8064、约 9000 万观测）大规模验证 (arXiv 2022/2024)
 - [[leaf-kdtree]] — variant of KDTree ensuring all points in leaf nodes for spatial partitioning + BFS-based spatial locality (PatchSTG, KDD 2025)
 - [[learnable-frequency-scaling]] — learnable per-dimension frequency scaling in RoPE

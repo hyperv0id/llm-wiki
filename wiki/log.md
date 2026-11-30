@@ -4838,3 +4838,10 @@ Tier 2 轻量化入库（ICLR 2026，arXiv:2509.14181v4，Tsinghua / UIC / DAMO 
 创建的页面：[[source-timealign]]
 更新的页面：[[latent-space-future-state-prediction]]（并入 TimeAlign 单阶段独立重构 vs LatentTSF/WorldTS 二维矩阵对比，source_count 2→3）, [[instance-normalization]]（重构为 4 轴二维对照矩阵并补入 TimeAlign 瓶颈接力 $\Delta$，source_count 12→13）, [[direct-forecast]]（合并训练目标与表示校准二维矩阵，source_count 11→12）, [[distdf]]（矩阵化并补入 ICLR 2026 零推理开销分布感知跨槽位正交对照，source_count 5→6）, [[worldts]], [[world-model]], [[jepa]]（将原有纯文本 TimeAlign 补全为内链）, [[index]]
 ingest 报告：[[ingest-reports/2026-11-30-timealign|WHY 报告]]
+
+
+## [2026-11-30] ingest | HEPA: Horizon-Conditioned Event Predictive Architecture
+Tier 2 轻量化入库（arXiv:2605.11130v4, 2026-06，PDF 页脚标 Preprint，用户著录为 ICML26 Poster；ETH Zurich / Forgis / University of Vienna；组合实例归一化、分块因果 Transformer、LeJEPA 权重共享+SIGReg 与离散时间生存分析，未新建子模块独立 `technique` 页）。针对剩余寿命（RUL）与异常检测割裂、故障标注稀缺及数值重建易耗费容量拟合噪声的问题，HEPA 在潜空间预训练步长条件未来窗口预测以提取前兆并借 SIGReg 防塌缩，下游冻结编码器仅微调约 198K 参数的预测器与线性风险头输出单调累积事件概率曲面。14 项基准中全量 h-AUROC 有 10 项优于基线，长前兆任务上预训练损失与排序表现负相关；但 2% 标注高保留率集中于生命周期数据（全库 10% 标注优势数降至 6/14），作用在累积概率曲面上的正样本加权 BCE 扭曲概率校准，主对比未单列子模块独立消融，且在无前兆突变、局部通道异常（MBA、BATADAL）、缓漂集（SMAP、ETTm1）及 C-MAPSS 原生 RMSE 上弱于专用基线。
+创建的页面：[[source-2605-11130-hepa]]
+更新的页面：[[latent-space-future-state-prediction]]（并入 HEPA 为第四分支并按两条设计轴重构，source_count 3→4）, [[jepa]]（补时序事件预测延伸与受限边界，source_count 6→7）, [[lejepa]]（补跨领域延伸与检查点消融实证，source_count 1→2）, [[index]]
+ingest 报告：[[ingest-reports/2026-11-30-2605-11130-hepa|WHY 报告]]
