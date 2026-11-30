@@ -78,7 +78,7 @@ Sobal 等人针对 JEPA 在固定干扰噪声下的表征行为展开实证检�
 
 ## 范围
 
-失效实证基于单点 toy 环境与线性探针，复杂场景下的表现仍待验证。层级扩展见 [[hierarchical-jepa]]，作为世界模型的定位见 [[world-model]]，能量模型背景见 [[energy-based-model]]。「编码未来观测、在表征空间预测」的思想也已落地到时序预测（TimeAlign、[[source-2602-00297-latenttsf|LatentTSF]]、[[worldts|WorldTS]]），其中 LatentTSF 通过首阶段预训练并冻结自编码器来规避联合训练中的表征塌缩[^src-2602-00297-latenttsf]，见 [[latent-space-future-state-prediction]][^src-worldts]。
+失效实证基于单点 toy 环境与线性探针，复杂场景下的表现仍待验证。层级扩展见 [[hierarchical-jepa]]，作为世界模型的定位见 [[world-model]]，能量模型背景见 [[energy-based-model]]。「编码未来观测、在表征空间预测」的思想也已落地到时序预测（[[source-timealign|TimeAlign]]、[[source-2602-00297-latenttsf|LatentTSF]]、[[worldts|WorldTS]]），其中 LatentTSF 通过首阶段预训练并冻结自编码器来规避联合训练中的表征塌缩[^src-2602-00297-latenttsf]，见 [[latent-space-future-state-prediction]][^src-worldts]。
 
 ## Related Pages
 

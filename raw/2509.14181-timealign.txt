@@ -1,0 +1,1903 @@
+                                         Published as a conference paper at ICLR 2026
+
+
+
+
+                                         B RIDGING PAST AND F UTURE :      D ISTRIBUTION -
+                                         AWARE A LIGNMENT FOR T IME S ERIES F ORECASTING
+                                          Yifan Hu1,∗, Jie Yang3,∗ , Tian Zhou2,♠ , Peiyuan Liu1 , Yujin Tang4 , Rong Jin2 , Liang Sun2,†
+                                          1
+                                            Tsinghua University 2 DAMO Academy, Alibaba Group
+                                          3
+                                            University of Illinois Chicago 4 Dartmouth College
+                                          {huyf0122,yangjie.workmail,peiyuanliu.edu,tangyujin0275}@gmail.com
+                                          {tian.zt,liang.sun}@alibaba-inc.com
+arXiv:2509.14181v4 [cs.LG] 25 Mar 2026
+
+
+
+
+                                                                                                 A BSTRACT
+
+                                                      Although contrastive and other representation-learning methods have long been
+                                                      explored in vision and NLP, their adoption in modern time series forecasters re-
+                                                      mains limited. We believe they hold strong promise for this domain. To unlock
+                                                      this potential, we explicitly align past and future representations, thereby bridging
+                                                      the distributional gap between input histories and future targets. To this end, we
+                                                      introduce TimeAlign, a lightweight, plug-and-play framework that establishes a
+                                                      new representation paradigm, distinct from contrastive learning, by aligning aux-
+                                                      iliary features via a simple reconstruction task and feeding them back into any base
+                                                      forecaster. Extensive experiments across eight benchmarks verify its superior per-
+                                                      formance. Further studies indicate that the gains arise primarily from correcting
+                                                      frequency mismatches between historical inputs and future outputs. Addition-
+                                                      ally, we provide two theoretical justifications for how reconstruction improves
+                                                      forecasting generalization and how alignment increases the mutual information
+                                                      between learned representations and predicted targets. Code is in available at
+                                                      https://github.com/TROUBADOUR000/TimeAlign.
+
+
+                                         1       I NTRODUCTION
+
+                                         Representation learning techniques have been widely explored for time series forecasting (TSF) (Yue
+                                         et al., 2022; Eldele et al., 2024; Liu & Chen, 2024; Yang et al., 2025a), inspired by their success in
+                                         vision (Chen & He, 2021; Yu et al., 2025; Yao et al., 2025) and language tasks (Liu et al., 2023b;
+                                         Dong et al., 2024). They enable forecasters to gain a deeper understanding of the underlying pat-
+                                         terns by automatically deriving efficient representations from time series data. However, for the
+                                         forecasting task, mapping embeddings extracted from history to future distributions is inherently
+                                         challenging under distribution shift. Consequently, models often rely on simplistic direct predictive
+                                         mappings rather than cultivating richer future-aligned representations, leaving the potential of rep-
+                                         resentation learning largely underexploited in modern forecasters. We argue that this discrepancy is
+                                         not merely an implementation issue, but rather stems from a fundamental limitation of the prevailing
+                                         forecasting paradigm as shown in Fig. 2(a). Below, we thoroughly analyze several failure modes in
+                                         modern forecasting and propose a novel prediction–reconstruction–alignment solution.
+                                         ❶ A shortcut through low-frequency periodicity. We find that models often exploit this by overem-
+                                         phasizing low-frequency periodic components (Huang et al., 2025; Cai et al., 2024). When repre-
+                                         sentation embeddings are optimized solely under error-driven objectives, such as mean squared error
+                                         (MSE) or mean absolute error (MAE), the resulting predictions tend to oscillate around the learned
+                                         mean, following dominant periodic patterns (see Fig. 1(a)). Besides, the similarity within the pre-
+                                         dicted patches is so high that it indicates the forecast is just a repetition of the low-frequency periodic
+                                         signals extracted from the past (see Fig. 1(b)). Furthermore, as in Fig. 2(c), our empirical analysis
+                                         across multiple datasets reveals that high-frequency components in the true values are significant,
+                                         as they reflect abrupt variations beyond simple periodic repetition and are indispensable for robust
+                                         forecasting. However, these high-frequency signals are often underestimated in the predictions.
+                                             ∗                        ♠                  †
+                                                 Equal contribution       Project lead       Corresponding author
+
+
+                                                                                                       1
+Published as a conference paper at ICLR 2026
+
+
+
+
+   (a) Visualization of predictions   (b) Token-wise Cosine Similarity       (c) Spectrogram Map   (d) Visualization of distribution
+
+
+
+
+Figure 1: Comparison among history, ground truth, forecast with and without alignment using dif-
+ferent visualization perspectives. (a) Time Series Visualization. (b) Token (Patch)-wise Cosine
+Similarity. (c) Spectrogram Map. (d) t-SNE Embedding Space. More examples are in Sec. F.
+
+❷ Distributional mismatch between past and future. As illustrated in Fig. 1(d), the distribution
+of learned, high-dimensional representations often differs from the distribution of predicted tar-
+gets (Kim et al., 2022). In practice, these embeddings tend to favour the statistical characteristics
+of the past over the future. This discrepancy arises from the inherent shift in distribution between
+historical sequences and the signals to be forecasted (Fan et al., 2023). Consequently, mapping em-
+beddings extracted from history directly to the target distribution becomes challenging (Dai et al.,
+2024b; Liu et al., 2023a). To overcome this issue, the representation learning process requires addi-
+tional constraints to ensure that the learned embeddings faithfully capture historical patterns and are
+also informative for future prediction.
+❸ Structural Flaw of the Unidirectional Paradigm. Most prevailing prediction paradigm (Fig. 2(a))
+is fundamentally unidirectional, mapping historical input solely to the prediction target Wu et al.
+(2025a); Qiu et al. (2025d); Liu et al. (2026). This structural constraint inherently limits the model’s
+ability to retain crucial target information. Consequently, as representations are sequentially encoded
+through deep layers, the process inadvertently acts like a frequency smoother, discarding subtle
+frequency structures. And these fine-grained details often encode sudden variations triggered by
+time-varying external events Qiu et al. (2025b); Wang et al. (2025b). After being smoothed out,
+such information cannot be exploited during forecasting, resulting in a consistently low frequency
+correlation between predictions and ground truth (see Fig. 2(d)). Therefore, modeling fine-grained
+dynamics effectively is essential for enhancing robustness against abrupt fluctuations.
+Collectively, these three observations underscore fundamental limitations of the current paradigm
+and thus prompt the following question: is it possible to design a forecasting framework that can
+bridge the gap between the past and the future, mitigating distributional shifts while faithfully
+capturing multi-frequency dynamics?
+To this end, we introduce TimeAlign, which forecasts with an auxiliary reconstruction branch for
+guidance, as shown in Fig. 2(b), illustrating the prediction–reconstruction–alignment pipeline. The
+intuition behind reconstruction is twofold. Firstly, unlike forecasting, reconstruction embeddings
+are naturally aligned with the target distribution since the reconstruction task involves recovering
+inputs from themselves. Secondly, to faithfully recover signals, reconstruction encourages atten-
+tion to spectral details, retaining both coarse periodic structures and fine-grained, high-frequency
+variations. Furthermore, we demonstrate that representations optimized under reconstruction loss
+exhibit stronger forecasting generalization (see the proof in Sec. B). Consequently, by jointly train-
+ing the predict and reconstruct branches and aligning their intermediate embeddings, we constrain
+the predictive representations to be distribution-aware and detail-preserving.
+As for alignment, TimeAlign employs two complementary mechanisms. Global alignment reduces
+the distributional discrepancy between prediction and reconstruction representations, while local
+alignment enforces fine-grained consistency at the token level. Together, these modules enrich the
+
+
+                                                                         2
+ Published as a conference paper at ICLR 2026
+
+
+
+
+           ℒ𝒑𝒓𝒆𝒅               ℒ𝒓𝒆𝒄𝒐𝒏                    ℒ𝒑𝒓𝒆𝒅
+                Grad.        Grad.                             Grad.   Avg. IMP=45.04%                                                          Avg. IMP=14.16%
+            Pred.               Recon.                      Pred.
+            Head                Head                        Head
+                                             Alignment
+             𝑯𝒙                      𝑯𝒚
+                                                    Proj.
+                                                             𝑯𝒙
+                                          Stop-                                                                  Knee-point
+                                          Grad.
+         Backbone ℱ"         Encoder 𝒢!              Backbone ℱ"                                           Low      High
+
+                                      Training- Training &                                                 Knee-point
+                                        Only     Inference
+             Past              Future                      Past                                            Detection
+           Input 𝑿             Input 𝒀                   Input 𝑿
+                                                                                                                              (d) High-Frequency Similarity
+     (a) Original paradigm            (b) Our paradigm                   (c) High-Frequency Energy Ratio                            with GroundTruth
+
+ Figure 2: (a) The original paradigm of deep learning forecasters. Distributions are extracted from
+ history and mapped to the prediction space. (b) The paradigm of TimeAlign. Joint optimization of
+ the predict and reconstruct branches provides distributional alignment. (c) High-frequency energy
+ ratio. For different datasets, the threshold between high- and low-frequency bands is determined
+ adaptively via knee-point detection of the cumulative energy distribution. (d) High-frequency sim-
+ ilarity. Pearson correlations are computed on the high-frequency components between the ground
+ truth and the history, the forecast with and without alignment. IMP. means improvement.
+
+ predictive representation space, enabling the forecaster to capture both periodic low-frequency sig-
+ nals and high-frequency dynamics. Importantly, alignment reflects a deeper principle. Predictive
+ representations inherently contain mutual information with future targets, yet conventional objec-
+ tives underutilize it. Our analyses confirm that TimeAlign acts as an implicit mutual information
+ enhancer, aligning predictive representations more closely with targets (see the proof in Sec. C).
+ Extensive experiments demonstrate TimeAlign effectively bridges past and future and delivers more
+ reliable forecasts across diverse datasets. In a nutshell, our contributions are summarized as follows:
+① Paradigm Shift. We revisit the representation learning in the current dominant forecasting
+  paradigm and reveal its key limitations. It overemphasizes low-frequency periodicity, suffers from
+  distribution mismatch, and discards informative fine-grained components. To fill these gaps, we
+  introduce a new paradigm incorporating alignment between prediction and reconstruction.
+② Technical Contribution. We present TimeAlign, a dual-branch framework that consists of a
+  predict branch and a reconstruct branch, distribution-aware aligning their latent representations
+  through global and local objectives to bridge the past and future effectively.
+③ In Theory and In Practice. We provide two theoretical guarantees: (i) reconstruction improves the
+  forecasting generalization, and (ii) alignment enhances the mutual information between predictive
+  representations and future targets. Extensive experiments across diverse benchmarks further vali-
+  date these insights, establishing state-of-the-art performance in both accuracy and robustness.
+
+ 2      R ELATED W ORKS
+ 2.1      D EEP L EARNING IN T IME S ERIES F ORECASTING
+ Recently, deep learning has become the dominant paradigm for TSF, with a variety of neural archi-
+ tectures including CNN (Donghao & Xue, 2024; Wu et al., 2023; Wang et al., 2022), Linear (Huang
+ et al., 2025; Hu et al., 2025c; Si et al., 2025; Huang et al., 2024), Transformer (Liu et al., 2024b;
+ 2025; Dai et al., 2024a), GNN (Hu et al., 2025d; Huang et al., 2023), etc. Despite architectural diver-
+ sity, these methods generally follow an encoder–decoder paradigm: they embed historical sequences
+ into latent representations and map them to predictive targets (see Fig. 2(a)). However, as shown in
+ Fig. 1, this paradigm tends to overemphasize low-frequency patterns while neglecting fine-grained
+ structures, and it suffers from distribution mismatch between history and future. To address these
+ limitations, we propose TimeAlign, which jointly optimizes predict and reconstruct branches and
+ aligns their embeddings, thereby bridging the gap between the past and the future more effectively.
+
+ 2.2      R EPRESENTATION L EARNING
+ Representation learning is crucial for enabling models to capture meaningful and transferable fea-
+ tures. Across domains, it has been used to introduce inductive biases that extend beyond task-
+ specific objectives. For instance, in diffusion models (Yang et al., 2025c; Yu et al., 2025; Jiang
+ et al., 2025), learned representations serve as structured noise priors that improve sample quality
+
+
+                                                                                  3
+Published as a conference paper at ICLR 2026
+
+
+
+
+and stability, while in vision and language, aligning task-specific embeddings with pre-trained ones
+enriches feature spaces and boosts downstream performance (Yao et al., 2025; Leng et al., 2025).
+However, in TSF, error-driven training often yields biased embeddings that smooth away subtle but
+critical dynamics Yue et al. (2022); Eldele et al. (2024), limiting their predictive value. We argue
+that auxiliary mechanisms are needed to enforce consistency between predictive and reconstructive
+signals, thereby preserving fine-grained temporal cues and alleviating distribution mismatch.
+
+3     M ETHOD
+3.1   P ROBLEM D EFINITION
+
+In TSF task, let X = {x1 , x2 , ..., xC } ∈ RC×L be the history input series, where C denotes the
+number of channels and L denotes the look-back horizon. xi ∈ RL represents one of the channels.
+The objective is to construct a model Fθ (·) that predicts the future sequences Ŷpred ∈ RC×T ,
+where T denotes the forecasting horizon. The forecasting process is given by Ŷpred = Fθ (X). A
+lower error between Ŷpred and ground truth Y indicates stronger forecasting capability of the model
+Fθ (·). However, X and Y often exhibit distribution shift. Instead of predicting patterns in Y using
+learnable statistics derived from X, our focus is to leverage direct constraint from Y to guide model
+optimization, thereby achieving robust and efficient distribution alignment between Ŷpred and Y.
+To this end, we introduce an auxiliary reconstruction task. Specifically, the reconstruction model is
+defined as Gϕ (·) that directly maps Y to its reconstruction Ŷrecon = Gϕ (Y). Here, Gϕ (·) learns a
+compact representation of the target distribution without relying on past inputs, and the reconstruct
+representation Hy serves as a guidance for aligning the latent space Hx of Fθ (·).
+
+3.2   S TRUCTURE OVERVIEW
+
+As illustrated in Fig. 3, our proposed TimeAlign consists of four components: (i) Predict Branch
+employs a backbone encoder to map X to Ŷpred , active in both training and inference. The backbone
+is plug-and-play and replaceable by any forecasting architecture. In our default setup, it shares the
+same lightweight encoder as the Reconstruct Branch to highlight the effect of alignment. (ii) Recon-
+struct Branch leverages a lightweight encoder to reconstruct Ŷrecon from Y, thereby capturing a
+compact representation aligned with the target distribution. This branch is used only during training.
+(iii) Distribution-Aware Alignment explicitly aligns Hx and Hy via global and local mechanisms,
+providing distributional constraint for optimization. (iv) A Simple Encoder serves as the minimal
+yet effective design for the Reconstruct Branch and default Predict Branch.
+
+3.3   P REDICT B RANCH
+
+The predict branch follows the standard deep learning paradigm for TSF, extracting temporal rep-
+resentations from historical input and mapping them into the future horizon. In TimeAlign, we
+deliberately adopt a minimal encoder design to demonstrate that the improvements stem from align-
+ment rather than architectural complexity. Importantly, the encoder here can be replaced by more
+sophisticated backbones, enabling TimeAlign to serve as a plug-and-play module.
+Given the history input X ∈ RC×L , we first divide it into patches and project them onto embeddings
+Xp = Linear(Patching(X)) ∈ R(C·N )×D , where N is the number of patches and the Reconstruct
+Branch share the same N with the Predict Branch. Xp is then processed by an M -layer encoder,
+where each layer consists of a linear–activation–linear block with residual connection:
+                    Hlx = Hl−1   + Linear σ Linear(Hl−1
+                                                              
+                            x                            x )     , l = 1, . . . , M             (1)
+with H0x = Xp and σ is an activation function. Finally, a prediction head projects the latent repre-
+sentation into the forecasting results Ŷpred = Linear(HM
+                                                        x ).
+
+
+3.4   R ECONSTRUCT B RANCH
+
+The reconstruct branch provides explicit constraint from the target distribution by reconstructing the
+ground truth from itself. This design captures the intrinsic structure of Y, thereby offering a reliable
+
+
+                                                   4
+Published as a conference paper at ICLR 2026
+
+
+
+
+   (ii) Reconstruct Branch                                        Bridging Past                                              (iii) Distribution-Aware Alignment
+                     (Training-Only)                               and Future
+                                                                                                                                  Z             𝑯𝒚                       Patch-wise
+                                    𝒀𝒑 ∈ ℝ(𝑪∗𝑵)×𝑫      ×𝑛 Layers                                           ) 𝒓𝒆𝒄𝒐𝒏 ∈ ℝ𝑪×𝑻
+                                                                                                           𝒀                                                               Cosine
+                     𝐘 ∈ ℝ𝑪×𝑻                                            Recon. Hidden                                                                                                       Local
+                                                                                                                                                                         Similarity
+                                                                         Representation
+
+
+
+
+                                                                                          Reconstruction
+                                                                                                                                                                                           Alignment
+   𝒕𝑳7𝑻                                                                  𝑯9 ∈ ℝ(𝑪∗𝑵)×𝑫                                                                                                         ℒ𝒍𝒐𝒄
+
+
+
+
+                                         Embedding
+
+
+
+
+                                                                                                           DeNorm
+                                                                                              Head
+                                                          Encoder
+                                           Patch
+                                Norm                                                                                                                                     Y
+
+
+
+
+                                                            (iv)
+      Future Input
+                                                                                                                                  O                                                           Global
+                                                                                  Stop                                                                                     Matrix
+                                                                                                                             X                                             Distance Alignment
+                                                                                  Grad                                                                                                 ℒ𝒈𝒍𝒐
+                                                           𝓖𝝓                                                       ℒ𝒓𝒆𝒄𝒐𝒏                     𝑯𝒙                         Similarity
+
+                                                                                                                             Weight Based Dynamic Loss
+                                   With the same             (iii) Distribution-
+                                                                                                ℒ = ℒ𝒑𝒓𝒆𝒅 +                                           After weighting                   Before weighting
+           𝒕𝑳                    number of patches 𝑵         Aware Alignment
+                                                                                                    ℒ𝒓𝒆𝒄𝒐𝒏 +                     𝜶 % ℒ𝒍𝒐𝒄
+                                                                                                  𝝀 / ℒ𝒂𝒍𝒊𝒈𝒏
+                                                                                                                                                                                                   𝛁ℒ𝒈𝒍𝒐
+      Past Input
+
+
+
+
+                                                                                                                                 𝜷 % ℒ𝒈𝒍𝒐                        𝜷 % 𝛁ℒ𝒈𝒍𝒐
+                                                                            Proj.                                                                          𝜶 % 𝛁ℒ𝒍𝒐𝒄                       𝛁ℒ𝒍𝒐𝒄
+                                                                                                                    ℒ𝒑𝒓𝒆𝒅
+                                         Embedding
+
+
+
+                                                                                                                             (iv) A Simple Encoder
+                                           Patch
+
+
+
+
+                                                            Backbone
+                                                                                                                                                                                            Plug-and-
+
+
+
+
+                                                                                                           DeNorm
+                                                                                          Prediction
+                                                                                                                                                                                              Play
+                                Norm
+
+
+
+
+                                                                                            Head
+           𝒕𝟏
+                                                                          Pred. Hidden
+
+
+
+
+                                                                                                                                                                              Dropout
+                                                                                                                                                                Linear
+                                                                                                                                      Linear
+
+
+                                                                                                                                                    GeLU
+                     𝐗 ∈ ℝ𝑪×𝑳                                            Representation
+                                       𝑿𝒑 ∈ ℝ(𝑪∗𝑵)×𝑫        𝓕𝜽           𝑯𝒙 ∈ ℝ(𝑪∗𝑵)×𝑫
+   (i) Predict Branch
+                                                                                                           ) 𝒑𝒓𝒆𝒅 ∈ ℝ𝑪×𝑻
+                                                                                                           𝒀
+                (Training and Inference)
+
+Figure 3: Overall architecture of TimeAlign. (i) Predict Branch maps history to forecasts (both
+training and inference), with a replaceable backbone. (ii) Reconstruct Branch reconstructs targets
+to capture the distribution (training-only). (iii) Distribution-Aware Alignment aligns predict and
+reconstruct representations via global and local mechanisms. (iv) A Simple Encoder is the default
+lightweight design in Reconstruct Branch and default Predict Branch.
+
+
+distributional Hy reference for alignment. Unlike the predict branch, the reconstruct branch is only
+active during training and discarded at inference.
+Similarly, given the future sequence Y ∈ RC×T , we embed it in the same way of patch embedding
+Yp = Linear(Patching(Y)) ∈ R(C·N )×D . It is then encoded by the same M -layer encoder:
+                    Hly = Hl−1   + Linear σ Linear(Hl−1
+                                                        
+                              y                      y )    , l = 1, . . . , M             (2)
+with H0y = Yp . Finally, a reconstruction head then maps the latent representation back into the
+target space Ŷrecon = Linear(HM
+                               y ).
+
+The hidden representations Hx and Hy are structured by deep transformations and normalization
+layers. In the spirit of the Central Limit Theorem (CLT), these compounding effects typically enforce
+the distribution of Hx and Hy to be approximately Gaussian. This structured property is key to the
+theoretical generalization advantages discussed in Sec. B.
+
+3.5                  D ISTRIBUTION -AWARE A LIGNMENT
+
+Although the predict and reconstruct branches encode their respective inputs independently, the
+latent spaces still diverge due to distributional shift between the history X and the target Y. To
+explicitly bridge this gap, we introduce a distribution-aware alignment module that aligns the repre-
+sentations of the two branches at each layer. We consider the i-th layer as an example below.
+
+Alignment with an Additional Mapping. Instead of aligning the raw hidden states directly, we
+introduce an additional linear mapping applied to the predict branch before alignment:
+                                                                       H̃ix = Linear(Hix ) ∈ R(C·N )×D .                                                                                                   (3)
+This mapping layer, implemented as a lightweight Linear layer, serves to temporally reposition
+and normalize the highly abstracted features of the predict branch, making them more compatible
+with the representations from the reconstruct branch. Importantly, gradients from the alignment
+loss are only propagated to the predict branch via this Linear layer, leaving the reconstruct branch
+unaffected (Chen & He, 2021). This asymmetric gradient flow ensures that the reconstruct branch
+provides a stable supervisory signal without being distorted by the alignment procedure.
+
+Local vs. Global Complementarity. To ensure fine-grained fidelity and distributional consis-
+tency, we introduce two complementary objectives, including local alignment to capture patch-wise
+similarity and global alignment to capture relational structure (Yao et al., 2025; Yang et al., 2025b).
+
+
+                                                                                          5
+Published as a conference paper at ICLR 2026
+
+
+
+
+Local alignment ensures that individual patch-level features capture similar semantics, while
+global alignment enforces consistency in the overall relational structure of representations (Yang
+et al., 2026). Specifically, local alignment preserves fine-grained similarity between correspond-
+ing patches, which is crucial for capturing sharp transitions and high-frequency details. Notably,
+such similarity measures spectral energy projection, thereby leveraging multi-frequency informa-
+tion. hix,j is the j-th item in Hix and n = C · N L:
+                                         n
+                                      1 X                               
+                            Lilocal = 2    GELU 1 − h̃ix,j · hiy,j − δloc .                     (4)
+                                     n j=1
+
+Meanwhile, global alignment aims to make the relative distance matrices within the features as
+similar as possible, ensuring that large-scale temporal dependencies and low-frequency dynamics
+are also aligned. ⊤ means the transpose. We subtract margins δloc and δglo to relax the constraint:
+                                n
+                             1 X
+                  Liglobal = 2     GELU( h̃ix,j (h̃ix,j )⊤ − hiy,j (hiy,j )⊤ − δglo ).           (5)
+                            n j=1                                           1
+
+
+These margins are used to relax the constraint, which is a common technique in metric learning.
+They create a “buffer” where, if two representations are already close enough, the loss becomes
+zero. This prevents the model from overfitting on easy samples and focuses its optimization effort
+on harder-to-align pairs, leading to more stable training.
+
+Weight-Based Dynamic Loss.         Finally, the overall alignment objective is a weighted fusion
+                                              M
+                                           1 X
+                                                 αLilocal + βLiglobal .
+                                                                     
+                                Lalign =                                                            (6)
+                                           M i=1
+We adopt an adaptive scheme to prevent domination of either objective and stabilizes optimization
+across different datasets and regimes. The dynamic weights α and β are computed as
+                                  Llocal + Lglobal      Llocal + Lglobal
+                            α=                     , β=                  .                    (7)
+                                       Llocal               Lglobal
+
+Combining local and global alignment under an asymmetric mapping design encourages the predict
+branch to capture detailed, patch-level similarities while respecting global relational structures. This
+dual alignment, guided by the stable target distribution from the reconstruct branch, enhances the
+robustness and fidelity of the forecasting process.
+
+3.6   O PTIMIZATION O BJECTIVE
+
+The full optimization combines the prediction loss, reconstruction loss, and alignment loss:
+                                    L = Lpred + Lrecon + λLalign                                 (8)
+where Lpred and Lrecon are error-based MAE objectives and λ is a scaling weight. This joint training
+paradigm enables the predict branch to benefit directly from distributional constraint provided by
+the reconstruct branch.
+
+4     T HEORETICAL A NALYSIS
+4.1   I MPROVE GENERALIZATION WITH RECONSTRUCTION ERROR MINIMIZATION
+
+The following theorem characterizes the advantage of reconstruction-guided estimation. Let M∗ be
+the optimal forecasting solution, M1 the empirical estimator obtained from the training examples,
+and M2 the estimator derived from the one-dimensional representation via reconstruction error
+minimization. Given the concentration bounds, the reconstruction-based estimator M2 achieves a
+strictly tighter approximation to M∗ than M1 . The proof can be found in Sec. B.
+                                  |M2 − M∗ |F      |M1 − M∗ |F
+                                               ≪                                              (9)
+                                    |M∗ |F             |M∗ |F
+where | · |F denotes the Frobenius norm.
+
+
+                                                   6
+Published as a conference paper at ICLR 2026
+
+
+
+
+4.2   T IME A LIGN IS AN IMPLICIT MUTUAL INFORMATION ENHANCER
+
+To understand the mechanism of Lalign from a structural perspective, we reformulate the role of
+our dual loss objectives through the lens of Mutual Information Maximization (MIM).The conven-
+tional prediction loss, Lpred , provides a variational lower bound on the mutual information I(Y; Hx ),
+implicitly guiding the representation learning. Our core alignment of TimeAlign acts as a comple-
+mentary mechanism, ensuring that the predictive representation Hx (hx ) is explicitly enriched by
+maximizing its mutual information with the ground truth Y(y)5. This effectively enhances the total
+information flow used for forecasting. The mutual information is formulated as:
+                                                                         
+                                                              p(y, hx )
+                                 I(Y; Hx ) = Ep(y,hx ) log                  .                     (10)
+                                                            p(hx ) · p(y)
+
+MIM in Prediction Loss. Following the derivations introduced in previous IB-relevant works (Choi
+& Lee, 2023; Alemi et al., 2016), we can obtain a lower bound for the informative term, which aims
+to maximize the mutual information between Hx and Y (see full derivation in Sec. C.1):
+                                              Z
+                                   Fθ (y|hx )
+        I(Y; Hx ) = Ep(y,hx ) log              +      p(hx ) · DKL [p(y|hx )||Fθ (y|hx )] dhx
+                                      p(y)         hx                                          (11)
+                                              def
+                   ≥ Ep(y,hx ) [log Fθ (y|hx )] = −Lpred ,
+where the inequality holds due to the non-negativity of the KL divergence and entropy.
+MIM in Alignment Loss. To further enhance the mutual information, we introduce a comple-
+mentary formulation that explicitly targets the mutual information between Hx and Y. Inspired
+by the InfoNCE objective from contrastive learning (Oord et al., 2018), we derive an alternative
+lower bound of I(Y; Hx ) (see the full derivation in Sec. C.2). Furthermore, instead of predicting y
+directly, we model a density ratio f (y, hx ) = exp(proj(hx )⊤ · Gϕ (y)) that preserves mutual infor-
+mation I(Y ; Z), as it is proportional to p(y|z)
+                                           p(y) . This yields the following Alignment loss.
+                                                                                       
+                                    p(y)                                          p(y)
+  I(Y; Hx ) = −Ep(y,hx ) log               · N − log N ≈ −Ep(y,hx ) log                   ·N
+                                  p(y|hx )                                       p(y|hx )        (12)
+                                          ⊤
+                                                     def
+            = −Ep(y,hx ) exp proj(hx ) · Gϕ (y) = −Lalign .
+
+In summary, jointly optimizing Lpred and Lalign effectively maximizes the mutual information
+I(Y; Hx ), thereby enabling more accurate and robust representation learning. To further refine
+Lalign , we adopt the complementary local and global strategies discussed in Sec. 3.5, which together
+ensure both fine-grained fidelity and distributional consistency.
+
+
+5     E XPERIMENT
+
+In this section, we conduct extensive experiments to validate the superiority of our TimeAlign in
+effective forecasting performance, plug-and-play capability, and competitive efficiency. More
+experimental details can be found in Sec. D and Sec. E.
+
+5.1   E XPERIMENT S ETUP
+
+Datasets. We conduct experiments on eight widely used real-world datasets, including the Electric-
+ity Transformer Temperature (ETT) dataset with its four subsets (ETTh1, ETTh2, ETTm1, ETTm2),
+as well as Weather, Electricity, Traffic, and Solar (Miao et al., 2025; 2024). The statistics of the
+datasets are shown in Sec. D.2.
+Baselines. We compare TimeAlign with several SOTA baselines representing the latest advances
+in TSF, including TimeMixer (Wang et al., 2024), iTransformer (Liu et al., 2024b), PatchTST (Nie
+et al., 2023), Crossformer (Zhang & Yan, 2023), TVNet (Li et al., 2025), ModernTCN (Donghao &
+Xue, 2024), TimesNet (Wu et al., 2023), and lightweight methods like DLinear (Zeng et al., 2023),
+CMoS (Si et al., 2025), TimeBase (Huang et al., 2025) and Leddam (Yu et al., 2024).
+
+
+                                                    7
+Published as a conference paper at ICLR 2026
+
+
+
+
+            TimeAlign    CMoS       TimeBase      TVNet     iTransformer TimeMixer     Leddam      ModernTCN PatchTST Crossformer TimesNet         DLinear
+ Models
+              (Ours)     (2025)       (2025)       (2025)      (2024b)      (2024)      (2024)       (2024)     (2023)       (2023)      (2023)     (2023)
+
+ Metric     MSE   MAE   MSE   MAE   MSE   MAE   MSE   MAE   MSE    MAE   MSE     MAE   MSE   MAE   MSE   MAE   MSE   MAE   MSE   MAE   MSE   MAE   MSE   MAE
+
+ ETTm1 0.340 0.367 0.354 0.378 0.357 0.380 0.348 0.379 0.362 0.391 0.355 0.380 0.354 0.381 0.351 0.381 0.353 0.382 0.420 0.435 0.400 0.406 0.356 0.378
+ ETTm2 0.243 0.302 0.259 0.316 0.250 0.314 0.251 0.311 0.269 0.329 0.257 0.318 0.265 0.320 0.253 0.314 0.256 0.317 0.518 0.501 0.292 0.330 0.259 0.324
+ ETTh1     0.406 0.420 0.403 0.416 0.396 0.414 0.407 0.421 0.439 0.448 0.427 0.441 0.415 0.430 0.404 0.420 0.418 0.436 0.440 0.463 0.458 0.450 0.424 0.439
+ ETTh2     0.336 0.382 0.331 0.383 0.345 0.397 0.324 0.377 0.374 0.406 0.349 0.397 0.345 0.391 0.322 0.379 0.351 0.404 0.809 0.658 0.390 0.427 0.431 0.447
+ Weather 0.214 0.244 0.220 0.261 0.219 0.263 0.221 0.261 0.233 0.271 0.226 0.264 0.226 0.264 0.224 0.264 0.226 0.264 0.228 0.287 0.259 0.287 0.242 0.293
+Electricity 0.154 0.244 0.158 0.250 0.167 0.0.258 0.165 0.254 0.164 0.261 0.185 0.284 0.162 0.256 0.156 0.253 0.159 0.253 0.181 0.279 0.192 0.295 0.166 0.264
+ Traffic   0.378 0.240 0.396 0.270 0.417 0.278 0.396 0.268 0.397 0.282 0.409 0.279 0.452 0.283 0.396 0.270 0.397 0.275 0.523 0.284 0.620 0.336 0.418 0.287
+  Solar    0.192 0.214 0.210 0.257 0.236 0.270 0.228 0.277 0.202 0.248 0.193 0.264 0.223 0.264 0.228 0.281 0.194 0.245 0.205 0.232 0.244 0.334 0.224 0.226
+
+Table 1: Long-term forecasting results. The input length L is searched from {336, 512, 720} and
+the results are averaged across four forecasting horizons T ∈ {96, 192, 336, 720}. The best and
+second-best results are highlighted in bold and underlined, respectively. See Tab. 6 for full results.
+
+ Case       Local Align        Global Align          ETTm1                  ETTm2                   Weather            Electricity          Traffic
+                w/                 w/             MSE MAE                MSE MAE                 MSE MAE             MSE MAE            MSE MAE
+   ①            ×                   ×             0.349 0.370            0.252 0.308             0.225 0.254         0.159 0.248        0.390 0.249
+   ②            ✓                   ×             0.344 0.372            0.245 0.305             0.220 0.249         0.157 0.247        0.383 0.244
+   ③            ×                  ✓              0.342 0.369            0.244 0.303             0.218 0.247         0.157 0.246        0.383 0.245
+   ④            ✓                  ✓              0.340 0.367            0.243 0.302             0.214 0.244         0.154 0.244        0.378 0.240
+Table 2: Full results of ablation on the effect of removing alignment in local and global perspective.
+✓ indicates the use of alignment, while × means alignment is retained.
+
+Implementation Details. All experiments are performed on one NVIDIA V100 32GB GPU. We
+select two common metrics in TSF: MAE and MSE. Moreover, a grid search is conducted on the
+look-back length of {96, 192, 336, 512, 720}. For each setting, the results are averaged over three
+runs with random seeds. For additional details on hyperparameters, please refer to Sec. D.3.
+
+
+5.2        F ORECSATING P ERFORMANCE
+As shown in Tab. 1, TimeAlign delivers effective forecasting performance across most datasets.
+The only exceptions are ETTh1 and ETTh2, yet its performance remains highly competitive. Most
+notably, on the ETTm1 and ETTm2 datasets known for severe distribution shifts (Qiu et al., 2024),
+TimeAlign substantially outperforms current SOTA methods. Owing to the Distribution-Aware
+Alignment Module, TimeAlign aligns predict representations with evolving distributions, thereby
+enabling more detailed modeling of the target and further boosting accuracy. Overall, compared to
+the second best method TVNet, TimeAlign reduces MSE/MAE by 3.27%/5.20%, with a Wilcoxon
+test p-value of 1.37e−8 confirming significance at 99% confidence. The full error bars are in Tab. 7.
+
+
+5.3        A BLATION S TUDIES
+We validate the effectiveness of each architectural design in TimeAlign through the following abla-
+tion studies: ① w/o Align signifies the Predict Branch alone without alignment. ② w/ Local only
+denotes the Local Alignment is retained. ③ w/ Global only denotes only the Global Alignment is
+retained. ④ w/ Align encompasses both Local and Global Alignment mechanisms.
+The results in Tab. 2 reveal that the combination of Local and Global Alignment is essential for
+accurately reconciling the predict representations with the target distribution, yielding the best per-
+formance. Interestingly, Global Alignment alone outperforms Local Alignment alone; the former
+provides a coarse-grained distribution-level pull that is more effective at high-level representation
+calibration, while the latter focuses on fine-grained, point-wise corrections. As expected, removing
+both alignment strategies results in the worst accuracy. Furthermore, we observe that w/o Align is
+already a SOTA-level Baseline, showing that TimeAlign achieves consistent performance improve-
+ments on top of the already-SOTA-level baseline. This proves that our TimeAlign module is not a
+trick that only works on a weak baseline. It is a powerful module that can take a strong, efficient,
+SOTA-level architecture and make it even better.
+Additionally, the effectiveness of Reconstruct can be found in Sec. E.5.
+
+
+                                                                             8
+Published as a conference paper at ICLR 2026
+
+
+
+
+  Models           iTransformer                         +TimeAlign                       DLinear                        +TimeAlign
+  Metric       MSE     MAE     SIM       MSE       MAE       SIM      ∆IMP      MSE       MAE        SIM      MSE     MAE         SIM       ∆IMP
+  ETTm1        0.362   0.391   0.862     0.355    0.384     0.865    +1.80%     0.356     0.378     0.869     0.352   0.373    0.872      +1.05%
+  ETTm2        0.269   0.329   0.970     0.260    0.317     0.974    +3.44%     0.259     0.324     0.973     0.252   0.311    0.976      +2.61%
+  ETTh1        0.439   0.448   0.825     0.428    0.448     0.828    +2.45%     0.424     0.439     0.841     0.414   0.433    0.840      +2.41%
+  ETTh2        0.374   0.406   0.958     0.363    0.402     0.962    +2.87%     0.431     0.447     0.960     0.418   0.431    0.960      +3.07%
+  Weather      0.233   0.271   0.777     0.240    0.274     0.777    −3.00%     0.242     0.293     0.778     0.238   0.280    0.775      +1.55%
+ Electricity   0.164   0.261   0.914     0.163    0.255     0.916    +0.76%     0.166     0.264     0.912     0.164   0.260    0.916      +1.20%
+  Traffic      0.397   0.282   0.845     0.390    0.260     0.848    +1.95%     0.418     0.287     0.832     0.418   0.285    0.833      +0.12%
+   Solar       0.202   0.248   0.852     0.204    0.243     0.853    −0.87%     0.224     0.226     0.848     0.214   0.219    0.852      +4.15%
+
+Table 3: Full results of long-term forecasting with TimeAlign as a plugin. All results are averaged
+across four different prediction lengths: O ∈ {96, 192, 336, 720}. ∆IMP denotes TimeAlign’s
+performance gain, either positive or negative.
+                                   ECL                                                            (i) Distribution Mismatch
+
+
+
+
+                                                             MAE=0.187                          MAE=0.204                               MAE=0.207
+                                                                                                MAE=0.200                               MAE=0.198
+
+
+
+
+                                  Traffic                                                         (ii) Distribution Calibration
+
+
+
+
+                                            MAE=0.190                        MAE=0.226                            MAE=0.229
+                                                                             MAE=0.215                            MAE=0.216
+
+
+
+
+                                  ETTm1                                                           (iii) Distribution Absence
+
+
+
+
+                                                             MAE=0.244                            MAE=0.247                             MAE=0.246
+                                                                                                  MAE=0.245                             MAE=0.240
+
+
+
+Figure 4: The t-SNE visualization illustrates the distribution of the history, the ground truth and
+the forecasts produced by TimeAlign, iTransformer (Liu et al., 2024b), DLinear (Zeng et al., 2023),
+iTransformer+TimeAlign and DLinear+TimeAlign on the ECL, Traffic, and ETTm1 datasets. The
+TimeAlign forecasts almost perfectly overlap with the ground truth manifold, whereas the predic-
+tions from vanilla iTransformer and DLinear exhibit obvious distributional divergence. Plugging in
+TimeAlign visibly collapses this gap, steering backbones toward the target distribution.
+
+5.4    P LUG - AND -P LAY E XPERIMENT
+TimeAlign can be seamlessly integrated into diverse forecasting backbones. For encoder-based
+models, the encoder first maps the history X into a latent embedding X ′ via patch embedding (Nie
+et al., 2023), value-wise convolution (Liu et al., 2024b; Wu et al., 2021), or linear projection (Huang
+et al., 2025). A parallel reconstruct branch with the same architecture projects the target Y into
+the same space Y ′ , enabling alignment between prediction and reconstruction representations. This
+guides the backbone beyond point-wise error minimization toward representations more informative
+of the target. To verify the plug-and-play capability, we augment both iTransformer (Liu et al.,
+2024b) and DLinear (Zeng et al., 2023) and further quantify distributional discrepancy using cosine
+
+
+                                                                         9
+Published as a conference paper at ICLR 2026
+
+
+
+
+                                                                                   iTransformer+Align
+                                                                                     7320MB 158ms
+
+
+                                                                                        iTransformer
+                                                                                       6672MB 142ms
+
+
+
+
+Figure 5: Left: Model efficiency comparison under ETTm2 and ECL datasets. Right: Training
+iteration vs. MSE plot. Model training becomes more efficient and effective.
+
+similarity (SIM), and ensure a fair comparison by searching the input length L as Sec. 5.1. As
+shown in Tab. 3, TimeAlign consistently improves forecasting accuracy by 1%–4% across most
+benchmarks, while increasing cosine similarity between predictions and ground truth. This dual
+benefit of low error and high distributional similarity enhances forecast reliability. Performance dips
+on Weather and Solar datasets are caused by extreme outliers and zero-imputed values, which distort
+the learned distribution, inflate alignment loss and impair local alignment, respectively. Moreover,
+these excessively complex architectures hinder the alignment module from effectively correcting the
+hierarchically extracted representations, leading to inferior performance compared to TimeAlign.
+Furthermore, Fig. 5 (right) visualizes the training trajectories of the vanilla and TimeAlign-
+augmented iTransformer. With the plug-in, TimeAlign guides the encoder towards distributionally
+coherent minima, slightly increasing GPU memory usage, preserving the original per-iteration la-
+tency, and greatly accelerating convergence. On the Traffic dataset, the augmented one reaches the
+same validation loss 3,000 iterations earlier than the vanilla iTransformer.
+
+5.5   A NALYSIS OF D ISTRIBUTION -AWARE A LIGNMENT
+Fig. 4 presents t-SNE visualizations of the distributions of the history X, ground truth Y, and fore-
+casts from various methods on ECL, Traffic, and ETTm1. (a) X and Y exhibit a clear distribution
+shift with partial overlap. (b) Our Ŷpred bridge this gap, matching Y’s range and fine-grained struc-
+ture, including peripheral outlier clusters, highlighting the effectiveness of TimeAlign. (c) and (d)
+contrast the vanilla and TimeAlign-augmented iTransformer and DLinear, respectively.
+Furthermore, we categorize the discrepancies between Ŷ and Y into three patterns. (i) Distribution
+Mismatch: Ŷ resembles X more than Y; (ii) Distribution Calibration: global shapes align but local
+modes diverge; (iii) Distribution Absence: Ŷ misses some modes of Y. Incorporating TimeAlign
+markedly reduces all three artifacts. On ECL, DLinear’s forecasts shift from X’s skew to Y ’s man-
+ifold; on Traffic, both iTransformer’s and DLinear’s predictions recenter around Y ’s true mean; on
+ETTm1, absent regions are recovered, yielding almost identical distributions of Y. These qualitative
+results confirm TimeAlign is a robust plug-in for distribution alignment across backbones.
+
+5.6   E FFECTIVENESS AND E FFICIENCY
+Another key advantage of TimeAlign lies in its competitive efficiency, delivering superior perfor-
+mance with few time cost. Using official configurations and the same batch size, Fig. 5 shows that
+as a purely Linear architecture, TimeAlign surpasses all Transformer- and CNN-based methods in
+both speed and memory usage, while achieving SOTA training times among Linear-based models.
+
+6     C ONCLUSION
+This paper introduces TimeAlign, a distribution-aware alignment framework for time series fore-
+casting. By coupling prediction and reconstruction with global and local alignment, TimeAlign
+effectively bridges the gap between past and future, preserving critical frequency components and
+boosting forecasting accuracy. Theoretical evidence demonstrates that reconstruction improves fore-
+casting generalization, while alignment increases the mutual information between learned represen-
+tations and predicted targets. Extensive experiments validate the effectiveness of TimeAlign across
+diverse benchmarks. We believe that our findings open up promising avenues for reconsidering
+representation learning in time series forecasting.
+
+
+                                                  10
+Published as a conference paper at ICLR 2026
+
+
+
+
+7   E THICS STATEMENT
+As our work only focuses on the time series forecasting problem, there is no potential ethical risk.
+
+8   R EPRODUCIBILITY STATEMENT
+In the main text, we have formally defined the model architecture with equations. All the implemen-
+tation details, including dataset descriptions, metrics, and experiment configurations, are provided
+in the manuscript.
+
+ACKNOWLEDGMENTS
+This work was supported by DAMO Academy through DAMO Academy Research Intern Program.
+
+R EFERENCES
+Alexander A Alemi, Ian Fischer, Joshua V Dillon, and Kevin Murphy. Deep variational information
+  bottleneck. arXiv preprint arXiv:1612.00410, 2016.
+Wanlin Cai, Yuxuan Liang, Xianggen Liu, Jianshuai Feng, and Yuankai Wu. Msgnet: Learning
+ multi-scale inter-series correlations for multivariate time series forecasting. Proceedings of the
+ AAAI Conference on Artificial Intelligence, 2024.
+Xinlei Chen and Kaiming He. Exploring simple siamese representation learning. In Proceedings
+  of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), pp. 15750–
+  15758, June 2021.
+MinGyu Choi and Changhee Lee. Conditional information bottleneck approach for time series
+ imputation. In The Twelfth International Conference on Learning Representations, 2023.
+Tao Dai, Beiliang Wu, Peiyuan Liu, Naiqi Li, Jigang Bao, Yong Jiang, and Shu-Tao Xia. Periodicity
+  decoupling framework for long-term series forecasting. International Conference on Learning
+  Representations, 2024a.
+Tao Dai, Beiliang Wu, Peiyuan Liu, Naiqi Li, Xue Yuerong, Shu-Tao Xia, and Zexuan Zhu. DDN:
+  Dual-domain dynamic normalization for non-stationary time series forecasting. In The Thirty-
+  eighth Annual Conference on Neural Information Processing Systems, 2024b. URL https:
+  //openreview.net/forum?id=RVZfra6sZo.
+Sijun Dong, Libo Wang, Bo Du, and Xiaoliang Meng. Changeclip: Remote sensing change detection
+   with multimodal vision-language representation learning. ISPRS Journal of Photogrammetry and
+   Remote Sensing, 208:53–69, 2024.
+Luo Donghao and Wang Xue. ModernTCN: A modern pure convolution structure for general time
+  series analysis. International Conference on Learning Representations, 2024.
+Emadeldeen Eldele, Mohamed Ragab, Zhenghua Chen, Min Wu, and Xiaoli Li. Tslanet: Re-
+  thinking transformers for time series representation learning. In ICML, 2024. URL https:
+  //openreview.net/forum?id=CGR3vpX63X.
+Wei Fan, Pengyang Wang, Dongkun Wang, Dongjie Wang, Yuanchun Zhou, and Yanjie Fu. Dish-
+ TS: a general paradigm for alleviating distribution shift in time series forecasting. In Proceedings
+ of the AAAI Conference on Artificial Intelligence, volume 37, pp. 7522–7529, 2023.
+Kaiming He, Haoqi Fan, Yuxin Wu, Saining Xie, and Ross Girshick. Momentum contrast for
+  unsupervised visual representation learning. In Proceedings of the IEEE/CVF conference on
+  computer vision and pattern recognition, pp. 9729–9738, 2020.
+Yifan Hu, Yuante Li, Peiyuan Liu, Yuxia Zhu, Naiqi Li, Tao Dai, Shu tao Xia, Dawei Cheng, and
+  Changjun Jiang. Fintsb: A comprehensive and practical benchmark for financial time series
+  forecasting. arXiv preprint arXiv:2502.18834, 2025a.
+
+
+                                                 11
+Published as a conference paper at ICLR 2026
+
+
+
+
+Yifan Hu, Peiyuan Liu, Yuante Li, Dawei Cheng, Naiqi Li, Tao Dai, Jigang Bao, and Xia Shu-Tao.
+  Finmamba: Market-aware graph enhanced multi-level mamba for stock movement prediction.
+  arXiv preprint arXiv:2502.06707, 2025b.
+Yifan Hu, Peiyuan Liu, Peng Zhu, Dawei Cheng, and Tao Dai. Adaptive multi-scale decomposi-
+  tion framework for time series forecasting. In Proceedings of the AAAI Conference on Artificial
+  Intelligence, volume 39, pp. 17359–17367, 2025c.
+Yifan Hu, Guibin Zhang, Peiyuan Liu, Disen Lan, Naiqi Li, Dawei Cheng, Tao Dai, Shu-Tao
+  Xia, and Shirui Pan. Timefilter: Patch-specific spatial-temporal graph filtration for time se-
+  ries forecasting. In Forty-second International Conference on Machine Learning, 2025d. URL
+  https://openreview.net/forum?id=490VcNtjh7.
+Qihe Huang, Lei Shen, Ruixin Zhang, Shouhong Ding, Binwu Wang, Zhengyang Zhou, and Yang
+  Wang. Crossgnn: Confronting noisy multivariate time series via cross interaction refinement.
+  Advances in Neural Information Processing Systems, 36:46885–46902, 2023.
+Qihe Huang, Lei Shen, Ruixin Zhang, Jiahuan Cheng, Shouhong Ding, Zhengyang Zhou, and Yang
+  Wang. Hdmixer: Hierarchical dependency with extendable patch for multivariate time series
+  forecasting. In Proceedings of the AAAI conference on artificial intelligence, volume 38, pp.
+  12608–12616, 2024.
+Qihe Huang, Zhengyang Zhou, Kuo Yang, Zhongchao Yi, Xu Wang, and Yang Wang. Timebase:
+  The power of minimalism in efficient long-term time series forecasting. In Forty-second Interna-
+  tional Conference on Machine Learning, 2025. URL https://openreview.net/forum?
+  id=GhTdNOMfOD.
+Dengyang Jiang, Mengmeng Wang, Liuzhuozheng Li, Lei Zhang, Haoyu Wang, Wei Wei, Guang
+  Dai, Yanning Zhang, and Jingdong Wang. No other representation component is needed:
+  Diffusion transformers can provide representation guidance by themselves. arXiv preprint
+  arXiv:2505.02831, 2025.
+Taesung Kim, Jinhee Kim, Yunwon Tae, Cheonbok Park, Jang-Ho Choi, and Jaegul Choo. Re-
+  versible instance normalization for accurate time-series forecasting against distribution shift. In
+  International Conference on Learning Representations, 2022.
+Diederik P Kingma. Adam: A method for stochastic optimization. arXiv preprint arXiv:1412.6980,
+  2014.
+Xingjian Leng, Jaskirat Singh, Yunzhong Hou, Zhenchang Xing, Saining Xie, and Liang Zheng.
+  Repa-e: Unlocking vae for end-to-end tuning with latent diffusion transformers. arXiv preprint
+  arXiv:2504.10483, 2025.
+Chenghan Li, Mingchen Li, and Ruisheng Diao. TVNet: A novel time series analysis method based
+  on dynamic convolution and 3d-variation. In The Thirteenth International Conference on Learn-
+  ing Representations, 2025. URL https://openreview.net/forum?id=MZDdTzN6Cy.
+Jiexi Liu and Songcan Chen. Timesurl: Self-supervised contrastive learning for universal time
+   series representation learning. Proceedings of the AAAI Conference on Artificial Intelligence,
+   38, 2024. doi: 10.1609/aaai.v38i12.29299. URL https://ojs.aaai.org/index.php/
+   AAAI/article/view/29299.
+Peiyuan Liu, Tian Zhou, Liang Sun, and Rong Jin. Mitigating time discretization challenges with
+  weatherode: A sandwich physics-driven neural ode for weather forecasting. arXiv preprint
+  arXiv:2410.06560, 2024a.
+Peiyuan Liu, Beiliang Wu, Yifan Hu, Naiqi Li, Tao Dai, Jigang Bao, and Shu-Tao Xia. Time-
+  bridge: Non-stationarity matters for long-term time series forecasting. In Forty-second Interna-
+  tional Conference on Machine Learning, 2025. URL https://openreview.net/forum?
+  id=pyKO0ZZ5lz.
+Xvyuan Liu, Xiangfei Qiu, Xingjian Wu, Zhengyu Li, Chenjuan Guo, Jilin Hu, and Bin Yang.
+  Rethinking irregular time series forecasting: A simple yet effective baseline. In AAAI, 2026.
+
+
+                                                 12
+Published as a conference paper at ICLR 2026
+
+
+
+
+Yong Liu, Tengge Hu, Haoran Zhang, Haixu Wu, Shiyu Wang, Lintao Ma, and Mingsheng Long.
+  iTransformer: Inverted transformers are effective for time series forecasting. International Con-
+  ference on Learning Representations, 2024b.
+
+Zhiding Liu, Mingyue Cheng, Zhi Li, Zhenya Huang, Qi Liu, Yanhu Xie, and Enhong Chen. Adap-
+  tive normalization for non-stationary time series forecasting: A temporal slice perspective. Ad-
+  vances in Neural Information Processing Systems, 36, 2023a.
+
+Zhiyuan Liu, Yankai Lin, and Maosong Sun. Representation learning for natural language process-
+  ing. Springer Nature, 2023b.
+
+Hao Miao, Yan Zhao, Chenjuan Guo, Bin Yang, Kai Zheng, Feiteng Huang, Jiandong Xie, and
+  Christian S Jensen. A unified replay-based continuous learning framework for spatio-temporal
+  prediction on streaming data. In ICDE, pp. 1050–1062, 2024.
+
+Hao Miao, Ronghui Xu, Yan Zhao, Senzhang Wang, Jianxin Wang, Philip S Yu, and Christian S
+  Jensen. A parameter-efficient federated framework for streaming time series anomaly detection
+  via lightweight adaptation. TMC, 2025.
+
+Yuqi Nie, Nam H. Nguyen, Phanwadee Sinthong, and Jayant Kalagnanam. A time series is worth
+  64 words: Long-term forecasting with transformers. In International Conference on Learning
+  Representations, 2023.
+
+Peisong Niu, Ziqing Ma, Tian Zhou, Weiqi Chen, Lefei Shen, Rong Jin, and Liang Sun. Uti-
+  lizing strategic pre-training to reduce overfitting: Baguan - a pre-trained weather forecasting
+  model. In Proceedings of the 31st ACM SIGKDD Conference on Knowledge Discovery and
+  Data Mining V.2, KDD ’25, pp. 2186–2197, New York, NY, USA, 2025. Association for Com-
+  puting Machinery. ISBN 9798400714542. doi: 10.1145/3711896.3737178. URL https:
+  //doi.org/10.1145/3711896.3737178.
+
+Aaron van den Oord, Yazhe Li, and Oriol Vinyals. Representation learning with contrastive predic-
+  tive coding. arXiv preprint arXiv:1807.03748, 2018.
+
+Adam Paszke, Sam Gross, Francisco Massa, Adam Lerer, James Bradbury, Gregory Chanan, Trevor
+  Killeen, Zeming Lin, Natalia Gimelshein, Luca Antiga, et al. Pytorch: An imperative style,
+  high-performance deep learning library. Advances in Neural Information Processing Systems, 32,
+  2019.
+
+Xiangfei Qiu, Jilin Hu, Lekui Zhou, Xingjian Wu, Junyang Du, Buang Zhang, Chenjuan Guo, Aoy-
+  ing Zhou, Christian S. Jensen, Zhenli Sheng, and Bin Yang. Tfb: Towards comprehensive and fair
+  benchmarking of time series forecasting methods. In Proc. VLDB Endow., pp. 2363–2377, 2024.
+
+Xiangfei Qiu, Zhe Li, Wanghui Qiu, Shiyan Hu, Lekui Zhou, Xingjian Wu, Zhengyu Li, Chenjuan
+  Guo, Aoying Zhou, Zhenli Sheng, Jilin Hu, Christian S. Jensen, and Bin Yang. Tab: Unified
+  benchmarking of time series anomaly detection methods. In Proc. VLDB Endow., pp. 2775–2789,
+  2025a.
+
+Xiangfei Qiu, Xingjian Wu, Hanyin Cheng, Xvyuan Liu, Chenjuan Guo, Jilin Hu, and Bin Yang.
+  Dbloss: Decomposition-based loss function for time series forecasting. In NeurIPS, 2025b.
+
+Xiangfei Qiu, Xingjian Wu, Yan Lin, Chenjuan Guo, Jilin Hu, and Bin Yang. Duet: Dual clustering
+  enhanced multivariate time series forecasting. In SIGKDD, pp. 1185–1196, 2025c.
+
+Xiangfei Qiu, Yuhan Zhu, Zhengyu Li, Xingjian Wu, Bin Yang, and Jilin Hu. Dag: A dual
+  correlation network for time series forecasting with exogenous variables. arXiv preprint
+  arXiv:2509.14933, 2025d.
+
+Wanneng Shu, Ken Cai, and Neal Naixue Xiong. A short-term traffic flow prediction model based on
+ an improved gate recurrent unit neural network. IEEE Transactions on Intelligent Transportation
+ Systems, 23(9):16654–16665, 2021.
+
+
+                                                13
+Published as a conference paper at ICLR 2026
+
+
+
+
+Haotian Si, Changhua Pei, Jianhui li, Dan Pei, and Gaogang Xie. CMos: Rethinking time series
+  prediction through the lens of chunk-wise spatial correlations. In Forty-second International
+  Conference on Machine Learning, 2025. URL https://openreview.net/forum?id=
+  eyjrms4HHm.
+Hao Wang, Zhiyu Wang, Yunlong Niu, Zhaoran Liu, Haozhe Li, Yilin Liao, Yuxin Huang, and
+  Xinggao Liu. An accurate and interpretable framework for trustworthy process monitoring. IEEE
+  Transactions on Artificial Intelligence, 5(5):2241–2252, 2023.
+Hao Wang, Haoxuan Li, Xu Chen, Mingming Gong, Zhichao Chen, et al. Optimal transport for
+  time series imputation. In The Thirteenth International Conference on Learning Representations,
+  2025a.
+Hao Wang, Lichen Pan, Yuan Shen, Zhichao Chen, Degui Yang, Yifei Yang, Sen Zhang, Xinggao
+  Liu, Haoxuan Li, and Dacheng Tao. FreDF: Learning to forecast in the frequency domain. In
+  The Thirteenth International Conference on Learning Representations, 2025b. URL https:
+  //openreview.net/forum?id=4A9IdSa1ul.
+Hao Wang, Licheng Pan, Zhichao Chen, Xu Chen, Qingyang Dai, Lei Wang, Haoxuan Li, and
+  Zhouchen Lin. Time-o1: Time-series forecasting needs transformed label alignment. 2025c.
+Hao Wang, Zhichao Che, Licheng Pan, Xiaoyu Jiang, Yichen Song, Qunshan He, and Xinggao Li.
+  Deepfilter: A transformer-style framework for accurate and efficient process monitoring. IEEE
+  Transactions on Artificial Intelligence, pp. 1–13, 2026.
+Huiqiang Wang, Jian Peng, Feihu Huang, Jince Wang, Junhui Chen, and Yifei Xiao. MICN: Multi-
+  scale local and global context modeling for long-term series forecasting. In International Confer-
+  ence on Learning Representations, 2022.
+Shiyu Wang, Haixu Wu, Xiaoming Shi, Tengge Hu, Huakun Luo, Lintao Ma, James Y Zhang, and
+  Jun Zhou. TimeMixer: Decomposable multiscale mixing for time series forecasting. International
+  Conference on Learning Representations, 2024.
+Haixu Wu, Jiehui Xu, Jianmin Wang, and Mingsheng Long. Autoformer: Decomposition trans-
+  formers with auto-correlation for long-term series forecasting. Advances in Neural Information
+  Processing Systems, 34:22419–22430, 2021.
+Haixu Wu, Tengge Hu, Yong Liu, Hang Zhou, Jianmin Wang, and Mingsheng Long. TimesNet:
+  Temporal 2d-variation modeling for general time series analysis. In International Conference on
+  Learning Representations, 2023.
+Xingjian Wu, Xiangfei Qiu, Hanyin Cheng, Zhengyu Li, Jilin Hu, Chenjuan Guo, and Bin Yang.
+  Enhancing time series forecasting through selective representation spaces: A patch perspective.
+  In NeurIPS, 2025a.
+Xingjian Wu, Xiangfei Qiu, Hongfan Gao, Jilin Hu, Bin Yang, and Chenjuan Guo. K2 VAE: A
+  koopman-kalman enhanced variational autoencoder for probabilistic time series forecasting. In
+  ICML, 2025b.
+Xingjian Wu, Xiangfei Qiu, Zhengyu Li, Yihang Wang, Jilin Hu, Chenjuan Guo, Hui Xiong, and
+  Bin Yang. CATCH: Channel-aware multivariate time series anomaly detection via frequency
+  patching. In ICLR, 2025c.
+Jie Yang, Yifan Hu, Kexin Zhang, Luyang Niu, Philip S Yu, and Kaize Ding. Revisiting multivariate
+   time series forecasting with missing values. arXiv preprint arXiv:2509.23494, 2025a.
+Jie Yang, Kexin Zhang, Guibin Zhang, Philip S Yu, and Kaize Ding. Glocal information bottleneck
+   for time series imputation. arXiv preprint arXiv:2510.04910, 2025b.
+Jie Yang, Rui Zhang, Ziyang Cheng, Dawei Cheng, Guang Yang, and Bo Wang. Grad: Guided
+   relation diffusion generation for graph augmentation in graph fraud detection. In Proceedings of
+   the ACM on Web Conference 2025, pp. 5308–5319, 2025c.
+
+
+                                                14
+Published as a conference paper at ICLR 2026
+
+
+
+
+Jie Yang, Yifan Hu, Yuante Li, Kexin Zhang, Kaize Ding, and Philip S Yu. From observations to
+   states: Latent time series forecasting. arXiv preprint arXiv:2602.00297, 2026.
+Jingfeng Yao, Bin Yang, and Xinggang Wang. Reconstruction vs. generation: Taming optimization
+   dilemma in latent diffusion models. In Proceedings of the Computer Vision and Pattern Recogni-
+   tion Conference, pp. 15703–15712, 2025.
+Guoqi Yu, Jing Zou, Xiaowei Hu, Angelica I Aviles-Rivero, Jing Qin, and Shujun Wang. Revitaliz-
+  ing multivariate time series forecasting: Learnable decomposition with inter-series dependencies
+  and intra-series variations modeling. In International Conference on Machine Learning, 2024.
+Sihyun Yu, Sangkyung Kwak, Huiwon Jang, Jongheon Jeong, Jonathan Huang, Jinwoo Shin, and
+  Saining Xie. Representation alignment for generation: Training diffusion transformers is easier
+  than you think. In The Thirteenth International Conference on Learning Representations, 2025.
+  URL https://openreview.net/forum?id=DJSZGGZYVi.
+Zhihan Yue, Yujing Wang, Juanyong Duan, Tianmeng Yang, Congrui Huang, Yunhai Tong, and
+  Bixiong Xu. Ts2vec: Towards universal representation of time series. In Proceedings of the AAAI
+  conference on artificial intelligence, volume 36, pp. 8980–8987, 2022.
+Ailing Zeng, Muxi Chen, Lei Zhang, and Qiang Xu. Are transformers effective for time series
+  forecasting? In Proceedings of the AAAI conference on artificial intelligence, volume 37, pp.
+  11121–11128, 2023.
+Yunhao Zhang and Junchi Yan. Crossformer: Transformer utilizing cross-dimension dependency for
+  multivariate time series forecasting. In International Conference on Learning Representations,
+  2023.
+Haoyi Zhou, Shanghang Zhang, Jieqi Peng, Shuai Zhang, Jianxin Li, Hui Xiong, and Wancai Zhang.
+  Informer: Beyond efficient transformer for long sequence time-series forecasting. In Proceedings
+  of the AAAI conference on artificial intelligence, volume 35, pp. 11106–11115, 2021.
+Tian Zhou, Ziqing Ma, Qingsong Wen, Xue Wang, Liang Sun, and Rong Jin. FEDformer: Frequency
+  enhanced decomposed transformer for long-term series forecasting. In International Conference
+  on Machine Learning, pp. 27268–27286. PMLR, 2022.
+
+
+
+
+                                               15
+Published as a conference paper at ICLR 2026
+
+
+
+
+A    LLM USAGE
+We used Large Language Models (LLMs) as auxiliary tools to assist with the writing process. They
+were used solely to polish the language and improve readability, with no influence over the research
+design, experimental implementation or analysis. We conceived and executed all methodological
+contributions, experiments, and conclusions independently.
+
+B    I MPROVE G ENERALIZATION WITH R ECONSTRUCTION E RROR
+     M INIMIZATION
+In this section, we discuss how the representation derived from the minimization of reconstruction
+error can be used to improve the generalization error. Let (xi , yi ), i = 1, . . . , n be the set of training
+examples, where the latent input pattern xi ∈ Rd sampled from an Gaussian distribution N (0, Id )
+and the output vector yi = (yi,1 , . . . , yi,d ) ∈ Rd is constructed as follows:
+                                               
+                                    yi,j =           w ⊤ xi      j=1                                      (13)
+                                                   ∼ N (0, σ 2 ) j > 1
+We now consider learning a linear regression model to map the input x to output y. It is clear that
+the optimal solution is given by
+                                           M∗ = e1 w⊤                                         (14)
+The empirical estimator learned from the training examples {(xi , yi )}ni=1 is given by
+                        n
+                                 !−1    n                        n
+                                                                            !−1     n
+            ⊤       1X         ⊤     1X        ⊤      ⊤     1X            ⊤      1X
+         M1 =              xi xi           xi yi = we1 +             xi xi             xi zi⊤ (15)
+                    n i=1            n i=1                  n i=1                n i=1
+where zi,1 = 0 and zi,j = yi,j for j ∈ [2, . . . , d]. Using the matrix concentration inequality, we
+have, with a probability 1 − 2δ
+                                  n                   r
+                               1X        ⊤              6d     d
+                                     xi xi − I ≤           log := ϵa                            (16)
+                               n i=1                     n     δ
+                                                           2
+Since
+                                             n             2
+                                             X
+                                                   zi x⊤
+                                                       i       ∼ σ 2 χ2n(d−1)                            (17)
+                                             i=1
+we have, with a probability 1 − δ
+                         n              2                               s                    !
+                         X                                                     3         1
+                                zi x⊤
+                                    i       ≥ n(d − 1)σ        2
+                                                                   1−                log                 (18)
+                          i=1
+                                                                            n(d − 1)     δ
+                                        F
+As a result, with a probability at least 1 − 3δ, we have
+
+                                               n
+                                                           !−1          n
+           |M1 − M∗ |    1                  1X     1X
+                      =                           xi x⊤
+                                                      i  zi xi
+             |M∗ |      |M∗ |               n i=1  n i=1
+                                     r          !−1 v
+                                                    u             s                !
+                             σ         6d     d     ud − 1             3         1
+                          ≥       1+      log       t          1−            log                         (19)
+                            |w|        n      δ         n           n(d − 1)     δ
+                                   r !
+                                 σ   d
+                          =Ω
+                                |w| n
+
+Our second approach is to first learn one dimension representation for each yi by minimizing the
+reconstruction error, and then learn a linear regression model from the derived one dimension repre-
+sentation. The one dimension representation is derived by minimizing the following reconstruction
+error:
+                                                             2
+                                           min      Y − vu⊤ F                                   (20)
+                                             u∈Rn ,v∈Rd
+
+
+                                                           16
+Published as a conference paper at ICLR 2026
+
+
+
+
+where Y = (y1 , . . . , yn ) ∈ Rd×n . Evidently, v and u are the left and right singular vectors of Y
+with the largest singular value. We first write Y Y ⊤ as
+                                           n
+                                                       !
+                           1    ⊤      1 X ⊤ 2                   1X ⊤
+                             YY =              w xi      e1 e⊤
+                                                             1 +        zi zi                     (21)
+                           n           n i=1                     n i=1
+Using the Davis–Kahan sin θ theorem, we have
+                                                        1
+                                                             zi zi⊤ 2
+                                                            P
+                                    sin θ(v, e1 ) ≤ 1 Pn i=1
+                                                        n
+                                                                     2                             (22)
+                                                              ⊤
+                                                    n  i=1 (w xi )
+
+Using the matrix concentration inequality, we have, with a probability 1 − 2δ,
+                                 n                      r           !
+                              1X ⊤              2          6d     1
+                                    zi zi ≤ σ 1 +             log                                  (23)
+                              n i=1                         n     δ
+                                                2
+Since
+                                          n
+                                          X
+                                                (w⊤ xi )2 ∼ |w|2 χ2n                               (24)
+                                          i=1
+we have, with a probability 1 − δ
+                                  n                            r             !
+                              1X ⊤ 2                               3     1
+                                    (w xi ) ≥          1−            log         |w|2              (25)
+                              n i=1                                n     δ
+As a result, with a probability at least 1 − 2δ,
+                                                                   q
+                                                              6d     1
+                                                      σ2    1+ n log δ
+                                 sin θ(v, e1 ) ≤                                                   (26)
+                                                     |w|2 1 − 3 log 1
+                                                             q
+                                                                       n     δ
+
+As a result, the one dimension representation u = (u1 , . . . , un ) = Y ⊤ v, where each ui is given by
+                                 ui = v ⊤ yi = w⊤ xi + (v − e1 )⊤ yi                               (27)
+Using the one dimension representation u, we obtain a new estimator M2 given by
+                n
+                         !−1      n                              n
+                                                                          !−1    n
+      ⊤      1X        ⊤      1X            ⊤    ⊤      ⊤     1X        ⊤     1X
+  M2 =             xi xi             xi ui v = (v e1 )wv +          xi xi           xi zi⊤ vv ⊤
+             n i=1            n i=1                           n i=1           n i=1
+                                                                                             (28)
+First, we have, with a probability 1 − δ
+  (v ⊤ e1 )wv ⊤ − we⊤             ⊤
+                      1 F ≤ 1 − v e1 |w| + |w||v − e1 |
+                          q                                   
+                                2                            2
+  ≤ |1 − cos θ(v, e1 )| + sin θ(v, e1 ) + (1 − cos θ(v, e1 )) |w|
+                                                                                       
+                          p                                 θ(v, e1 )       θ(v, e1 )
+  = |1 − cos θ(v, e1 )| + 2 − 2 cos θ(v, e1 ) |w| = 2 sin2              + sin             |w| (29)
+                                                                 2               2
+                                 q
+                            2 1+   6d     1
+                         4σ         n log δ
+  ≤ 4 sin θ(v, e1 )|w| ≤          q
+                         |w| 1 − 3 log 1
+                                          n      δ
+
+Second, since
+                                      n                              n
+                                  1X                            1X
+                                        xi zi⊤ vv ⊤        ≤          xi zi⊤                       (30)
+                                  n i=1                         n i=1
+                                                       F                         2
+using the matrix concentration inequality, we have, with a probability 1 − 2δ,
+                             n                      r           r
+                         1X         ⊤      4σ     d       n         2     d
+                                zi xi ≤       log     log + σ         log                          (31)
+                         n i=1             3n     δ        δ        n     δ
+                                          2
+
+
+                                                      17
+Published as a conference paper at ICLR 2026
+
+
+
+
+Hence, with a probability 1 − 3δ, we have
+       n
+                 !−1     n                    r          !−1                                 r             !
+   1X          ⊤     1X         ⊤    ⊤          6d     d                        4       d        2     d
+         xi xi              xi zi vv    ≤σ 1−      log                            log3/2 +         log
+   n i=1             n i=1                      n      δ                       3n       δ        n     δ
+                                          F
+                                                                                                       (32)
+Finally, with a probability 1 − 3δ, we have
+                                 q                                      !−1                                !
+                                     6d    1
+                              1 +    n log δ
+                                                         r                                    r
+|M2 − M∗ |F         σ     σ                                  6d     d           4       d        2        d 
+                 ≤                 q         +      1−           log               log3/2 +         log
+   |M∗ |F          |w|  |w| 1 − 3 log 1                      n      δ          3n       δ        n     δ 
+                                      n       δ
+                          2
+                                         
+                          σ       σ
+                =Ω            +    √
+                         |w|2   |w| n
+                                                                                                       (33)
+where | · |F denotes the Frobenius norm. And when
+                                                 r
+                                                          d
+                                              σ ≪ |w|                                                  (34)
+                                                          n
+we have
+                                   |M2 − M∗ |F   |M1 − M∗ |F
+                                               ≪                                                       (35)
+                                     |M∗ |F        |M∗ |F
+Therefore, under the stated assumptions, the reconstruction-based estimator M2 achieves a strictly
+tighter approximation to M∗ than M1
+
+C     D ETAILED D ERIVATION OF M UTUAL I NFORMATION M AXIMIZATION
+This section provides a detailed derivation showing that our proposed method, TimeAlign, is
+grounded in the principle of Mutual Information Maximization (MIM). We demonstrate that our
+loss functions, Lpred and Lalign , are formulated to maximize the mutual information between the
+representation Hx and the ground truth Y.
+
+C.1   D ERIVATION OF P REDICTION L OSS LPRED
+
+Here, we illustrate the entire derivation of the mutual information I(Y; Hx ) in Eq. 11. We begin by
+deriving the prediction loss, Lpred . As presented in Eq. 11, this loss is directly related to the mutual
+information term I(Y; Hx ). Using variational inference, we establish a lower bound for this term:
+                                                          
+                                               p(y, hx )
+                 I(Y; Hx ) = Ep(y,hx ) log                   ,
+                                             p(y) · p(hx )
+                                                              
+                                             p(y|hx ) · p(hx )
+                           = Ep(y,hx ) log                       ,
+                                               p(y) · p(hx )
+                                                     
+                                             p(y|hx )
+                           = Ep(y,hx ) log              ,                                             (36)
+                                               p(y)
+                                                                   
+                                             p(y|hx ) · Fθ (y|hx )
+                           = Ep(y,hx ) log                            ,
+                                               p(y) · Fθ (y|hx )
+                                                                                      
+                                             Fθ (y|hx )                        p(y|hx )
+                           = Ep(y,hx ) log                + Ep(y,hx ) log                  .
+                                                p(y)                          Fθ (y|hx )
+The second term is the Kullback-Leibler (KL) divergence between the true posterior p(y|hx ) and
+the variational approximation Fθ (y|hx ). The equation can thus be rewritten as follows:
+                                           Z Z
+                                Fθ (y|hx )                               p(y|hx )
+    I(Y; Hx ) = Ep(y,hx ) log               +          p(y, hx ) · log              dy dhx ,
+                                   p(y)          hx y                   F θ (y|hx )
+                                           Z Z
+                                Fθ (y|hx )                                       p(y|hx )
+              = Ep(y,hx ) log               +          p(y|hx ) · p(hx ) · log               dy dhx , (37)
+                                   p(y)          hx y                           F θ (y|hx )
+                                           Z
+                                Fθ (y|hx )
+              = Ep(y,hx ) log               +       p(hx ) · DKL [p(y|hx )||Fθ (y|hx )] dhx .
+                                   p(y)          hx
+
+
+                                                   18
+Published as a conference paper at ICLR 2026
+
+
+
+
+Since the KL divergence term is non-negative (DKL [·||·] ≥ 0), we can establish a lower bound for
+the mutual information as follows:
+                                             Z
+                                  Fθ (y|hx )
+      I(Y; Hx ) = Ep(y,hx ) log                +     p(hx ) · DKL [p(y|hx )||Fθ (y|hx )] dhx ,
+                                     p(y)         hx
+                                            
+                                  Fθ (y|hx )
+                ≥ Ep(y,hx ) log                ,                                               (38)
+                                     p(y)
+                = Ep(y,hx ) [log Fθ (y|hx )] − Ep(y,hx ) [log p(y)] ,
+                                             def
+                ≥ Ep(y,hx ) [log Fθ (y|hx )] = −Lpred .
+
+As we assume that prediction errors follow a Laplace distribution with fixed scale parameter b:
+                                                T                      
+                                                   1            ∥ϵ − 0∥1
+                       y = ŷ + ϵ, where ϵ ∼            exp −               .                   (39)
+                                                  2b                b
+                                             
+                          1 T
+                               exp − ∥y−ŷ∥
+                            
+Therefore, Fθ (y|hx ) = 2b                b
+                                            1
+                                                . The derived prediction loss can be further simpli-
+fied to the form of MAE loss:
+                                                           
+                                                  1
+               Lpred = −Ep(y,hx ) −T log(2b) − ∥y − ŷ∥1 ∝ Ep(y,hx ) [∥y − ŷ∥1 ] ,             (40)
+                                                  b
+where ŷ denotes the predict results generated by the model, and T is the forecasting horizon.
+
+C.2   D ERIVATION OF A LIGNMENT L OSS LALIGN
+
+In addition to the prediction loss, we introduce an alignment loss, Lalign , to further maximize the
+mutual information between the representation Hx and the ground truth Y. Inspired by contrastive
+learning, we derive an alternative lower bound for I(Y; Hx ) based on the InfoNCE objective (Oord
+et al., 2018):
+                                                     
+                                         p(y, hx )
+           I(Y; Hx ) = Ep(y,hx ) log                        ,
+                                       p(y) · p(hx )
+                                                         
+                                       p(y|hx ) · p(hx )
+                     = Ep(y,hx ) log                            ,
+                                         p(y) · p(hx )
+                                              
+                                       p(y|hx )
+                     = Ep(y,hx ) log                 ,
+                                         p(y)
+                                                
+                                           p(y)
+                     = −Ep(y,hx ) log                   ,
+                                         p(y|hx )
+                                                                
+                                           p(y)
+                     = −Ep(y,hx ) log              · N − log N ,
+                                         p(y|hx )
+                                                       
+                                           p(y)
+                     ≈ −Ep(y,hx ) log              ·N         ,
+                                         p(y|hx )                                                (41)
+                                                                     
+                                                p(y)
+                     ≥ −Ep(y,hx ) log 1 +                 · (N − 1) · 1 ,
+                                              p(y|hx )
+                                                                                        
+                                                p(y)                            p(yj |hx )
+                     = −Ep(y,hx ) log 1 +                 · (N − 1) · Ep(yj )                  ,
+                                              p(y|hx )                           p(yj )
+                                                                   
+                                                   p(y|hx )
+                                                   p(y)                  
+                    = Ep(y,hx ) 
+                                log  p(y|h )
+                                                        P                  ,
+                                                                   p(yj |hx ) 
+                                              x
+                                           p(y)    +                 p(yj )
+                                                       yj ∈Y   neg
+
+                                                                            
+                                                    f (y, hx )
+                    = Ep(y,hx ) log                                        .
+                                                      P                   
+                                         f (y, hx ) +          f (yj , hx )
+                                                        yj ∈Yneg
+
+
+                                                   19
+ Published as a conference paper at ICLR 2026
+
+
+
+
+ Here, f (y, hx ) = exp(proj(hx )⊤ · Gϕ (y)) is a density ratio that is proportional to p(y|h x)
+                                                                                          p(y) . Following
+ common practice (Choi & Lee, 2023), we use an in-batch negative sampling strategy, where negative
+ samples are drawn from other instances in the same mini-batch.
+ Furthermore, inspired by recent advances in contrastive learning (He et al., 2020; Chen & He, 2021),
+ we simplify Eq. 41 as follows:
+                     I(Y; Hx ) ≈ −Ep(y,hx ) [f (y, hx )] ,
+                                                                    def                              (42)
+                               = −Ep(y,hx ) exp proj(hx )⊤ · Gϕ (y) = −Lalign .
+                                            
+
+ Therefore, we get a simpler alignment loss in Eq. 12, which further enhances the mutual information
+ between the representation Hx and the ground truth Y.
+
+ D     E XPERIMENT DETAILS
+ D.1    M ETRIC D ETAILS
+
+ We use Mean Squared Error (MSE) and Mean Absolute Error (MAE) as evaluation metrics. Given
+ the ground truth values Yi and the predicted values Ŷi , these metrics are defined as follows:
+
+                                     N                                 N
+                              1 X                               1 X
+                        MSE =       (Yi − Ŷi )2 ,        MAE =       |Yi − Ŷi |                      (43)
+                              N i=1                             N i=1
+
+ where N is the total number of predictions.
+
+ D.2    DATASETS
+
+ Time series forecasting is a fundamental problem with a wide range of applications in areas such as
+ climate modeling (Niu et al., 2025; Liu et al., 2024a; Wang et al., 2026; 2023), finance analysis (Hu
+ et al., 2025a;b; Wu et al., 2025b), traffic flow prediction (Shu et al., 2021; Miao et al., 2024; Qiu
+ et al., 2025c; Wu et al., 2025c) and so on. From these areas, we choose several widely-used time
+ series datasets and conduct extensive experiments on TSF. We report the statistics in Tab. 4. Detailed
+ descriptions of these datasets are as follows:
+
+(1) ETT (Electricity Transformer Temperature) dataset (Zhou et al., 2021) encompasses temperature
+    and power load data from electricity transformers in two regions of China, spanning from 2016
+    to 2018. This dataset has two granularity levels: ETTh (hourly) and ETTm (15 minutes).
+(2) Weather dataset (Wu et al., 2023) captures 21 distinct meteorological indicators in Germany,
+    meticulously recorded at 10-minute intervals throughout 2020. Key indicators in this dataset
+    include air temperature, visibility, among others, offering a comprehensive view of the weather
+    dynamics.
+(3) Electricity dataset (Wu et al., 2023) features hourly electricity consumption records in kilowatt-
+    hours (kWh) for 321 clients. Sourced from the UCL Machine Learning Repository, this dataset
+    covers the period from 2012 to 2014, providing valuable insights into consumer electricity usage
+    patterns.
+(4) Traffic dataset (Wu et al., 2023) includes data on hourly road occupancy rates, gathered by 862
+    detectors across the freeways of the San Francisco Bay area. This dataset, covering the years
+    2015 to 2016, offers a detailed snapshot of traffic flow and congestion.
+(5) Solar-Energy dataset (Liu et al., 2024b) contains solar power production data recorded every 10
+    minutes throughout 2006 from 137 photovoltaic (PV) plants in Alabama.
+
+ D.3    I MPLEMENTATION D ETAILS
+
+ All experiments are implemented in PyTorch (Paszke et al., 2019) and conducted on one NVIDIA
+ V100 32GB GPU. We use the Adam optimizer (Kingma, 2014) with a learning rate selected from
+ {1e-3 , 5e-4 , 1e-4 }. The batch size is set to 16 for the Electricity and Traffic datasets, and 32 for all
+ other datasets Qiu et al. (2025a). Tab. 5 provides detailed hyperparameter settings for each dataset.
+
+
+                                                     20
+Published as a conference paper at ICLR 2026
+
+
+
+
+                    Dataset     Dim         Prediction Length               Dataset Size        Frequency
+                    ETTm1            7          {96, 192, 336, 720}     (34465, 11521, 11521)       15 min
+                    ETTm2            7          {96, 192, 336, 720}     (34465, 11521, 11521)       15 min
+                    ETTh1            7          {96, 192, 336, 720}      (8545, 2881, 2881)         1 hour
+                    ETTh2            7          {96, 192, 336, 720}      (8545, 2881, 2881)         1 hour
+                 Electricity    321             {96, 192, 336, 720}      (18317, 2633, 5261)        1 hour
+                    Traffic     862             {96, 192, 336, 720}      (12185, 1757, 3509)        1 hour
+                  Weather        21             {96, 192, 336, 720}     (36792, 5271, 10540)        10 min
+                Solar-Energy    137             {96, 192, 336, 720}     (36601, 5161, 10417)        10 min
+
+Table 4: Dataset detailed descriptions. “Dataset Size” denotes the total number of time points in
+(Train, Validation, Test) split respectively. “Prediction Length” denotes the future time points to be
+predicted. “Frequency” denotes the sampling interval of time points.
+
+
+        Tasks         Dataset            e layers       lr     d model     d ff   Num. of Patches    Num. of Epochs
+                      ETTm1                 2          1e-4       128       256            1                 10
+                      ETTm2                 2          1e-4       128       128            12                10
+                      ETTh1                 2          5e-4        32       32             24                10
+      Long-term       ETTh2                 2          5e-4        32       32             48                10
+      Forecasting     Weather               2          1e-4       128       256            48                10
+                      Electricity           2          5e-4       512      2048            1                 10
+                      Traffic               2          1e-3       512      2048            1                 30
+                      Solar-Energy          2          5e-4       256       256            1                 10
+
+Table 5: Hyperparameter settings for different datasets. “e layers” denotes the number of graph
+block. “lr” denotes the learning rate. “d model” and “d ff” denote the model dimension of attention
+layers and feed-forward layers, respectively.
+
+
+
+E     F ULL R ESULTS
+
+E.1     M AIN E XPERIMENTS
+
+Tab. 6 and Fig. 6 present the full results for long-term
+forecasting, where the results are obtained through
+hyperparameter search. The look-back horizons
+is searched from {192, 336, 512, 720} Wang et al.
+(2025a;c). TimeAlign consistently achieves the best
+performance, demonstrating its effectiveness and ro-
+bustness.
+
+
+E.2     E RROR BARS
+                                                                                                        Avg. IMP=4.75%
+
+In this paper, we repeat all the experiments three
+times. Here we report the standard deviation of
+our proposed TimeAlign and the second best model
+TVNet (Li et al., 2025), as well as the statistical sig-
+nificance test in Tab. 7. We perform the Wilcoxon
+test with TVNet (Li et al., 2025) and obtain the p-                      Figure 6: MSE Performance of TimeAlign.
+value of 1.37e−8 , indicating a significant improve-
+ment at the 99% confidence level.
+
+
+                                                                 21
+Published as a conference paper at ICLR 2026
+
+
+
+
+E.3                 A BLATION S TUDIES
+
+Tab. 8 presents the full results of the ablation studies
+discussed in the main text. ① w/o Align signifies the
+Predict Branch alone, with both Local and Global Alignment removed. ② w/ Local only denotes
+the Local Alignment module is retained to refine point-to-point similarity, while Global Alignment
+is disabled. ③ w/ Global only denotes only the Global Alignment is retained to coarsely align the
+embedding distributions, while Local Alignment is omitted. ④ w/ Align encompasses both Local
+and Global Alignment mechanisms.
+
+
+E.4                 P LUG - AND -P LAY E XPERIMENT
+
+Tab. 9 presents the full results for Plug-and-Play experiment. TimeAlign enhances forecasting ac-
+curacy across diverse benchmarks while improving alignment between predicted and ground-truth
+sequences in the representation space. This combined improvement in predictive precision and dis-
+tributional consistency results in more reliable forecasts.
+
+
+                    TimeAlign     CMoS        TimeBase        TVNet      iTransformer TimeMixer    Leddam     ModernTCN   PatchTST    Crossformer   TimesNet     DLinear
+Models
+                       (Ours)      (2025)       (2025)         (2025)      (2024b)      (2024)      (2024)      (2024)      (2023)       (2023)       (2023)      (2023)
+
+   Metric           MSE    MAE   MSE   MAE   MSE    MAE     MSE    MAE   MSE   MAE   MSE    MAE   MSE   MAE   MSE   MAE   MSE   MAE   MSE    MAE    MSE   MAE   MSE   MAE
+
+              96    0.279 0.330 0.292 0.345 0.311   0.351   0.288 0.343 0.300 0.353 0.293 0.345 0.294 0.347 0.292 0.346 0.293 0.346 0.310 0.361 0.338 0.375 0.300 0.345
+              192   0.322 0.356 0.334 0.366 0.338   0.371   0.326 0.367 0.345 0.382 0.335 0.372 0.334 0.370 0.332 0.368 0.333 0.370 0.363 0.402 0.371 0.387 0.336 0.366
+ ETTm1
+
+
+
+
+              336   0.350 0.375 0.366 0.386 0.364   0.386   0.365 0.391 0.374 0.398 0.368 0.386 0.392 0.425 0.365 0.391 0.369 0.369 0.389 0.430 0.410 0.411 0.367 0.386
+              720   0.407 0.406 0.425 0.417 0.413   0.414   0.412 0.413 0.429 0.430 0.426 0.417 0.421 0.419 0.416 0.417 0.416 0.420 0.600 0.547 0.478 0.450 0.419 0.416
+
+              Avg. 0.340 0.367 0.354 0.378 0.357 0.380      0.348 0.379 0.362 0.391 0.355 0.380 0.354 0.381 0.351 0.381 0.353 0.382 0.420 0.435 0.400 0.406 0.356 0.378
+
+              96    0.155 0.241 0.167 0.257 0.162   0.256   0.161 0.254 0.175 0.266 0.165 0.256 0.174 0.260 0.166 0.256 0.166 0.256 0.263 0.359 0.189 0.265 0.164 0.255
+              192   0.210 0.280 0.228 0.299 0.218   0.293   0.220 0.293 0.242 0.312 0.225 0.298 0.231 0.301 0.222 0.293 0.223 0.296 0.345 0.400 0.254 0.310 0.224 0.304
+ ETTm2
+
+
+
+
+              336   0.263 0.315 0.273 0.325 0.270   0.328   0.272 0.316 0.282 0.340 0.277 0.332 0.288 0.336 0.272 0.324 0.274 0.329 0.469 0.496 0.313 0.345 0.277 0.337
+              720   0.343 0.372 0.367 0.385 0.352   0.380   0.349 0.379 0.378 0.398 0.360 0.387 0.368 0.386 0.351 0.381 0.362 0.385 0.996 0.750 0.413 0.402 0.371 0.401
+
+              Avg. 0.243 0.302 0.259 0.316 0.250 0.314      0.251 0.311 0.269 0.329 0.257 0.318 0.265 0.320 0.253 0.314 0.256 0.317 0.518 0.501 0.292 0.330 0.259 0.324
+
+              96    0.362 0.387 0.361 0.383 0.349   0.384   0.371 0.408 0.386 0.405 0.372 0.401 0.377 0.394 0.368 0.394 0.377 0.397 0.386 0.426 0.384 0.402 0.379 0.403
+              192   0.404 0.412 0.405 0.409 0.387   0.410   0.398 0.409 0.424 0.440 0.413 0.430 0.408 0.427 0.405 0.413 0.409 0.428 0.413 0.442 0.557 0.436 0.408 0.419
+ ETTh1
+
+
+
+
+              336   0.424 0.430 0.412 0.420 0.408   0.418   0.401 0.409 0.449 0.460 0.438 0.450 0.424 0.437 0.391 0.412 0.431 0.444 0.440 0.461 0.491 0.469 0.440 0.440
+              720   0.433 0.451 0.433 0.451 0.439   0.446   0.458 0.459 0.495 0.487 0.486 0.484 0.451 0.465 0.450 0.461 0.457 0.477 0.519 0.524 0.521 0.500 0.471 0.493
+
+              Avg. 0.406 0.420 0.403 0.416 0.396 0.414      0.407 0.421 0.439 0.448 0.427 0.441 0.415 0.430 0.404 0.420 0.418 0.436 0.440 0.463 0.458 0.450 0.424 0.439
+
+              96    0.266 0.328 0.274 0.341 0.292   0.345   0.263 0.329 0.297 0.348 0.281 0.351 0.283 0.345 0.263 0.332 0.274 0.337 0.611 0.557 0.334 0.370 0.289 0.353
+              192   0.330 0.372 0.333 0.383 0.339   0.387   0.319 0.372 0.371 0.403 0.349 0.387 0.339 0.381 0.320 0.374 0.348 0.384 0.703 0.624 0.404 0.413 0.383 0.418
+ ETTh2
+
+
+
+
+              336   0.360 0.399 0.342 0.384 0.358   0.410   0.311 0.373 0.404 0.428 0.366 0.413 0.366 0.405 0.313 0.376 0.377 0.416 0.827 0.675 0.389 0.435 0.448 0.465
+              720   0.388 0.428 0.374 0.423 0.400   0.448   0.401 0.434 0.424 0.444 0.401 0.436 0.395 0.436 0.392 0.433 0.406 0.441 1.094 0.775 0.434 0.448 0.605 0.551
+
+              Avg. 0.336 0.382 0.331 0.383 0.345 0.397      0.324 0.377 0.374 0.406 0.349 0.397 0.345 0.391 0.322 0.379 0.351 0.404 0.809 0.658 0.390 0.427 0.431 0.447
+
+              96    0.140 0.179 0.144 0.193 0.146   0.198   0.147 0.198 0.159 0.208 0.147 0.198 0.149 0.200 0.149 0.200 0.149 0.198 0.146 0.212 0.172 0.220 0.170 0.230
+              192   0.182 0.220 0.186 0.237 0.185   0.241   0.194 0.238 0.200 0.248 0.192 0.243 0.193 0.240 0.196 0.245 0.194 0.241 0.195 0.261 0.219 0.261 0.216 0.273
+ Weather
+
+
+
+
+              336   0.232 0.262 0.240 0.281 0.236   0.281   0.235 0.277 0.253 0.289 0.247 0.284 0.241 0.279 0.238 0.277 0.245 0.282 0.252 0.311 0.280 0.306 0.258 0.307
+              720   0.307 0.317 0.311 0.332 0.309   0.331   0.308 0.331 0.321 0.338 0.318 0.330 0.324 0.338 0.314 0.334 0.314 0.334 0.318 0.363 0.365 0.359 0.323 0.362
+
+              Avg. 0.214 0.244 0.220 0.261 0.219 0.263      0.221 0.261 0.233 0.271 0.226 0.264 0.226 0.264 0.224 0.264 0.226 0.264 0.228 0.287 0.259 0.287 0.242 0.293
+
+              96    0.126 0.216 0.129 0.223 0.139   0.231   0.142 0.223 0.138 0.237 0.142 0.247 0.134 0.228 0.129 0.226 0.129 0.222 0.135 0.237 0.168 0.272 0.140 0.237
+Electricity
+
+
+
+
+              192   0.143 0.233 0.142 0.236 0.153   0.245   0.165 0.241 0.157 0.256 0.168 0.269 0.155 0.248 0.143 0.239 0.147 0.240 0.160 0.262 0.184 0.289 0.152 0.249
+              336   0.158 0.249 0.161 0.254 0.169   0.262   0.164 0.269 0.167 0.264 0.171 0.260 0.173 0.268 0.161 0.259 0.163 0.259 0.182 0.282 0.198 0.300 0.170 0.267
+              720   0.189 0.278 0.200 0.288 0.207   0.294   0.190 0.284 0.194 0.286 0.209 0.313 0.186 0.282 0.191 0.286 0.197 0.290 0.246 0.337 0.220 0.320 0.203 0.301
+
+              Avg. 0.154 0.244 0.158 0.250 0.167 0.0.258 0.165 0.254 0.164 0.261 0.185 0.284 0.162 0.256 0.156 0.253 0.159 0.253 0.181 0.279 0.192 0.295 0.166 0.264
+
+              96    0.349 0.225 0.367 0.256 0.394   0.267   0.367 0.252 0.363 0.265 0.369 0.257 0.415 0.264 0.368 0.253 0.370 0.262 0.512 0.282 0.593 0.321 0.395 0.275
+              192   0.365 0.233 0.379 0.261 0.403   0.271   0.381 0.262 0.385 0.273 0.400 0.272 0.445 0.277 0.379 0.261 0.386 0.269 0.501 0.273 0.617 0.336 0.407 0.280
+ Traffic
+
+
+
+
+              336   0.377 0.240 0.397 0.270 0.417   0.278   0.395 0.268 0.396 0.277 0.407 0.272 0.461 0.286 0.397 0.270 0.396 0.275 0.507 0.279 0.629 0.336 0.417 0.286
+              720   0.422 0.263 0.442 0.295 0.456   0.298   0.442 0.290 0.445 0.308 0.461 0.316 0.489 0.305 0.440 0.296 0.435 0.295 0.571 0.301 0.640 0.350 0.454 0.308
+
+              Avg. 0.378 0.240 0.396 0.270 0.417 0.278      0.396 0.268 0.397 0.282 0.409 0.279 0.452 0.283 0.396 0.270 0.397 0.275 0.523 0.284 0.620 0.336 0.418 0.287
+
+              96    0.172 0.200 0.188 0.241 0.220   0.269   0.204 0.260 0.188 0.232 0.179 0.232 0.197 0.241 0.202 0.263 0.178 0.229 0.183 0.208 0.219 0.314 0.197 0.210
+              192   0.189 0.213 0.207 0.256 0.232   0.266   0.227 0.272 0.193 0.248 0.201 0.259 0.231 0.264 0.223 0.279 0.189 0.246 0.208 0.226 0.231 0.322 0.218 0.222
+ Solar
+
+
+
+
+              336   0.204 0.219 0.219 0.263 0.247   0.274   0.241 0.288 0.203 0.249 0.190 0.256 0.216 0.272 0.241 0.292 0.198 0.249 0.212 0.239 0.246 0.337 0.234 0.231
+              720   0.202 0.224 0.226 0.269 0.247   0.273   0.242 0.287 0.223 0.261 0.203 0.261 0.250 0.281 0.247 0.292 0.209 0.256 0.215 0.256 0.280 0.363 0.243 0.241
+
+              Avg. 0.192 0.214 0.210 0.257 0.236 0.270      0.228 0.277 0.202 0.248 0.193 0.264 0.223 0.264 0.228 0.281 0.194 0.245 0.205 0.232 0.244 0.334 0.224 0.226
+
+
+
+Table 6: Full results of long-term forecasting of hyperparameter searching. All results are averaged
+across four different prediction lengths: O ∈ {96, 192, 336, 720}. The best and second-best results
+are highlighted in bold and underlined, respectively.
+
+
+                                                                                           22
+Published as a conference paper at ICLR 2026
+
+
+
+
+             Model                      TimeAlign                               TVNet (2025)               Confidence
+            Dataset               MSE                 MAE                 MSE                MAE                Interval
+            ETTm1             0.340 ± 0.011     0.367 ± 0.008         0.348 ± 0.009     0.379 ± 0.007            99%
+            ETTm2             0.243 ± 0.006     0.302 ± 0.006         0.250 ± 0.004     0.311 ± 0.005            99%
+            ETTh1             0.406 ± 0.009     0.420 ± 0.007         0.407 ± 0.010     0.421 ± 0.009            99%
+            ETTh2             0.336 ± 0.014     0.382 ± 0.012         0.324 ± 0.011     0.377 ± 0.015            99%
+            Weather           0.214 ± 0.009     0.244 ± 0.007         0.221 ± 0.008     0.261 ± 0.008            99%
+           Electricity        0.154 ± 0.013     0.244 ± 0.008         0.165 ± 0.008     0.254 ± 0.006            99%
+             Traffic          0.378 ± 0.010     0.240 ± 0.011         0.396 ± 0.010     0.268 ± 0.013            99%
+             Solar            0.192 ± 0.012     0.214 ± 0.013         0.228 ± 0.011     0.277 ± 0.009            99%
+
+Table 7: Standard deviation and statistical tests for TimeAlign and second-best method (TVNet) on
+ETT, Weather, Electricity, Traffic and Solar datasets.
+
+ Local Align      Global Align                  ETTm1           ETTm2              Weather       Electricity          Traffic
+      w/                 w/         Length    MSE     MAE     MSE       MAE      MSE    MAE     MSE     MAE       MSE      MAE
+                                      96      0.289   0.333   0.162     0.246   0.151   0.191   0.129   0.219     0.358    0.235
+                                     192      0.328   0.358   0.221     0.287   0.193   0.231   0.146   0.235     0.377    0.245
+      ×                  ×           336      0.359   0.377   0.275     0.324   0.243   0.272   0.162   0.252     0.393    0.253
+                                     720      0.420   0.412   0.349     0.375   0.314   0.323   0.200   0.284     0.431    0.273
+                                     Avg.     0.349   0.370   0.252     0.308   0.225   0.254   0.159   0.248     0.390    0.249
+                                      96      0.284   0.335   0.158     0.243   0.145   0.184   0.129   0.219     0.352    0.230
+                                     192      0.324   0.359   0.212     0.282   0.188   0.226   0.145   0.235     0.372    0.239
+      ✓                  ×           336      0.356   0.380   0.265     0.318   0.236   0.267   0.160   0.251     0.385    0.244
+                                     720      0.414   0.415   0.345     0.375   0.310   0.319   0.196   0.282     0.425    0.265
+                                     Avg.     0.344   0.372   0.245     0.305   0.220   0.249   0.157   0.247     0.383    0.244
+                                      96      0.282   0.332   0.157     0.242   0.142   0.180   0.128   0.218     0.354    0.232
+                                     192      0.325   0.358   0.211     0.281   0.184   0.223   0.146   0.234     0.369    0.236
+      ×                  ✓           336      0.353   0.378   0.265     0.318   0.235   0.265   0.161   0.251     0.383    0.245
+                                     720      0.409   0.410   0.343     0.371   0.311   0.320   0.193   0.280     0.424    0.265
+                                     Avg.     0.342   0.369   0.244     0.303   0.218   0.247   0.157   0.246     0.383    0.245
+                                      96      0.279   0.330   0.155     0.241   0.140   0.179   0.126   0.216     0.349    0.225
+                                     192      0.322   0.356   0.210     0.280   0.182   0.220   0.143   0.233     0.365    0.233
+      ✓                  ✓           336      0.350   0.375   0.263     0.315   0.232   0.262   0.158   0.249     0.377    0.240
+                                     720      0.407   0.406   0.343     0.372   0.307   0.317   0.189   0.278     0.422    0.263
+                                     Avg.     0.340   0.367   0.243     0.302   0.214   0.244   0.154   0.244     0.378    0.240
+
+Table 8: Full results of ablation on the effect of removing alignment in local and global perspective.
+✓ indicates the use of alignment, while × means alignment is retained.
+
+
+E.5    E XTRA A NALYSIS OF R ECONSTRUCTION
+
+To validate the effect of reconstruction, we visualize the patch-wise similarity of history, ground
+truth, reconstructed series, and forecasts with and without alignment on the ETTm1, ECL, and
+Traffic datasets as in Fig. 8. The similarity maps of the ground truth and the reconstructed series are
+almost identical, with reconstruction errors approaching zero. This demonstrates that reconstruction
+effectively captures multi-frequency information, including both low-frequency periodic patterns
+and high-frequency variations, thereby assisting the forecaster in making more accurate predictions.
+
+E.6    ROBUSTNESS A NALYSIS
+
+For robustness against abrupt fluctuations, we also include experiments on high-volatility Stock
+Market data. It is well known that stock market data is extremely non-stationary, exhibiting evolv-
+ing dynamics, abrupt regime changes, and distributional instability over time. To further evaluate
+robustness under distribution shifts, we conducted additional experiments on the two stock datasets
+
+
+                                                                23
+Published as a conference paper at ICLR 2026
+
+
+
+
+                     Figure 7: Effect of alignment loss weight across ETTh2, ETTm1, ECL and Traffic.
+
+
+
+(NASDAQ and NYSE) released by TFB (Qiu et al., 2024). As shown in Tab. 10, TimeAlign consis-
+tently achieves the best forecasting performance, outperforming all baselines across all prediction
+
+
+      Models                 iTransformer                   +TimeAlign                     DLinear                     +TimeAlign
+          Metric       MSE      MAE         SIM   MSE     MAE     SIM      ∆IMP    MSE      MAE      SIM     MSE     MAE     SIM      ∆IMP
+                96     0.300    0.353   0.880     0.302   0.352   0.883   −0.67%   0.300    0.345    0.887   0.300   0.342   0.888   +0.00%
+               192     0.345    0.382   0.870     0.337   0.374   0.872   +2.32%   0.336    0.366    0.878   0.332   0.361   0.880   +1.19%
+  ETTm1
+
+
+
+
+               336     0.374    0.398   0.859     0.364   0.389   0.863   +2.67%   0.367    0.386    0.863   0.362   0.380   0.867   +1.36%
+               720     0.429    0.430   0.840     0.419   0.421   0.843   +2.33%   0.419    0.416    0.848   0.413   0.409   0.853   +1.43%
+               Avg.    0.362    0.391   0.862     0.355   0.384   0.865   +1.80%   0.356    0.378    0.869   0.352   0.373   0.872   +1.05%
+                96     0.175    0.266   0.980     0.170   0.257   0.984   +2.86%   0.164    0.255    0.982   0.162   0.248   0.985   +1.22%
+               192     0.242    0.312   0.974     0.234   0.298   0.979   +3.31%   0.224    0.304    0.977   0.218   0.287   0.979   +2.68%
+  ETTm2
+
+
+
+
+               336     0.282    0.340   0.969     0.278   0.332   0.972   +1.42%   0.277    0.337    0.971   0.270   0.325   0.975   +2.53%
+               720     0.378    0.398   0.956     0.358   0.381   0.961   +5.29%   0.371    0.401    0.960   0.359   0.385   0.963   +3.23%
+               Avg.    0.269    0.329   0.970     0.260   0.317   0.974   +3.44%   0.259    0.324    0.973   0.252   0.311   0.976   +2.61%
+                96     0.386    0.405   0.849     0.382   0.412   0.853   +1.04%   0.379    0.403    0.862   0.367   0.394   0.861   +3.17%
+               192     0.424    0.440   0.833     0.420   0.439   0.836   +0.94%   0.408    0.419    0.848   0.406   0.416   0.846   +0.49%
+  ETTh1
+
+
+
+
+               336     0.449    0.460   0.823     0.447   0.458   0.825   +0.45%   0.440    0.440    0.838   0.432   0.440   0.835   +1.82%
+               720     0.495    0.487   0.795     0.462   0.482   0.799   +6.67%   0.471    0.493    0.816   0.452   0.480   0.819   +4.03%
+               Avg.    0.439    0.448   0.825     0.428   0.448   0.828   +2.45%   0.424    0.439    0.841   0.414   0.433   0.840   +2.41%
+                96     0.297    0.348   0.967     0.288   0.349   0.971   +3.03%   0.289    0.353    0.970   0.283   0.344   0.970   +2.08%
+               192     0.371    0.403   0.959     0.361   0.395   0.963   +2.70%   0.383    0.418    0.962   0.362   0.396   0.962   +5.48%
+  ETTh2
+
+
+
+
+               336     0.404    0.428   0.954     0.394   0.421   0.959   +2.48%   0.448    0.465    0.956   0.420   0.439   0.957   +5.36%
+               720     0.424    0.444   0.950     0.410   0.442   0.953   +3.30%   0.605    0.551    0.950   0.607   0.545   0.951   −0.33%
+               Avg.    0.374    0.406   0.958     0.363   0.402   0.962   +2.87%   0.431    0.447    0.960   0.418   0.431   0.960   +3.07%
+                96     0.159    0.208   0.852     0.160   0.203   0.858   −0.63%   0.170    0.230    0.848   0.169   0.223   0.845   +0.59%
+                                                                          −4.50%
+  Weather
+
+
+
+
+               192     0.200    0.248   0.798     0.209   0.248   0.809            0.216    0.273    0.805   0.210   0.256   0.805   +2.78%
+               336     0.253    0.289   0.751     0.258   0.294   0.758   −1.98%   0.258    0.307    0.760   0.255   0.294   0.758   +1.16%
+               720     0.321    0.338   0.706     0.334   0.350   0.682   −4.05%   0.323    0.362    0.698   0.318   0.346   0.692   +1.55%
+               Avg.    0.233    0.271   0.777     0.240   0.274   0.777   −3.00%   0.242    0.293    0.778   0.238   0.280   0.775   +1.55%
+                96     0.138    0.237   0.932     0.132   0.225   0.936   +4.35%   0.140    0.237    0.927   0.137   0.234   0.932   +2.14%
+ Electricity
+
+
+
+
+               192     0.157    0.256   0.920     0.154   0.247   0.923   +1.91%   0.152    0.249    0.919   0.151   0.247   0.923   +0.66%
+               336     0.167    0.264   0.908     0.169   0.262   0.910   −1.20%   0.169    0.267    0.911   0.167   0.263   0.914   +1.18%
+               720     0.194    0.286   0.895     0.196   0.284   0.893   −1.03%   0.203    0.301    0.891   0.201   0.295   0.893   +0.99%
+               Avg.    0.164    0.261   0.914     0.163   0.255   0.916   +0.76%   0.166    0.264    0.912   0.164   0.260   0.916   +1.20%
+                96     0.363    0.265   0.854     0.354   0.242   0.857   +2.48%   0.395    0.275    0.838   0.397   0.275   0.837   −0.51%
+               192     0.385    0.273   0.848     0.377   0.255   0.852   +2.08%   0.407    0.280    0.836   0.406   0.278   0.835   +0.25%
+  Traffic
+
+
+
+
+               336     0.396    0.277   0.845     0.399   0.264   0.846   −0.76%   0.417    0.286    0.834   0.416   0.283   0.836   +0.24%
+               720     0.445    0.308   0.831     0.428   0.279   0.837   +3.82%   0.454    0.308    0.821   0.452   0.302   0.822   +0.44%
+               Avg.    0.397    0.282   0.845     0.390   0.260   0.848   +1.95%   0.418    0.287    0.832   0.418   0.285   0.833   +0.12%
+                96     0.188    0.232   0.860     0.181   0.230   0.866   +3.72%   0.197    0.210    0.854   0.190   0.203   0.858   +3.55%
+               192     0.193    0.248   0.852     0.205   0.249   0.851   −6.22%   0.218    0.222    0.849   0.212   0.217   0.854   +2.75%
+  Solar
+
+
+
+
+               336     0.203    0.249   0.850     0.218   0.250   0.848   −7.39%   0.234    0.231    0.846   0.224   0.223   0.851   +4.27%
+               720     0.223    0.261   0.845     0.210   0.244   0.847   +5.83%   0.243    0.241    0.844   0.229   0.233   0.846   +5.76%
+               Avg.    0.202    0.248   0.852     0.204   0.243   0.853   −0.87%   0.224    0.226    0.848   0.214   0.219   0.852   +4.15%
+
+
+Table 9: Full results of long-term forecasting with TimeAlign as a plugin. All results are averaged
+across four different prediction lengths: O ∈ {96, 192, 336, 720}. ∆IMP denotes TimeAlign’s
+performance gain, either positive or negative.
+
+
+                                                                           24
+Published as a conference paper at ICLR 2026
+
+
+
+
+  (a) ECL
+  (b) ETTm1
+  (c) Traffic
+
+
+
+
+Figure 8: Visualization of patch-wise similarity of history, ground truth, reconstructed series, fore-
+cast with and without alignment from ETTm1, ECL and Traffic. The similarity maps of the ground
+truth and the reconstructed series are almost identical, with reconstruction errors approaching zero.
+
+                   TimeAlign      PatchTST Crossformer     DLinear     NLinear      MICN       TimesNet    FEDformer
+ Models
+                      (Ours)        (2023)      (2023)      (2023)       (2023)      (2022)      (2023)      (2022)
+
+  Metric           MSE    MAE     MSE   MAE   MSE   MAE   MSE    MAE   MSE   MAE   MSE   MAE   MSE   MAE   MSE   MAE
+
+NASDAQ 0.649 0.879 0.717 0.977 0.999 1.752 0.889 1.503 0.682 0.926 0.884 1.530 0.697 0.996 0.694 0.900
+  NYSE             0.385 0.388 0.427 0.471 0.913 0.988 0.526 0.582 0.401 0.402 0.639 0.737 0.475 0.509 0.422 0.407
+
+                               Table 10: Long-term forecasting results on stock market data.
+
+
+horizons. These findings further validate that our distilled “future prior” behaves reliably under
+distribution shifts, non-stationary temporal patterns, and evolving dynamics.
+
+E.7             H IGH F REQUENCY A NALYSIS
+
+To directly validate TimeAlign’s capability to capture rapid temporal dynamics, we introduce the
+High-Frequency Mean Squared Error (LHF-MSE ). This metric quantifies the error between the pre-
+dicted (Ŷ ) and true (Y ) series in the frequency domain, focusing only on the high-frequency band
+(Shigh ) identified via knee-point detection.Calculation of HF-MSE:The metric is computed by per-
+forming the Discrete Fourier Transform (DFT) on Y and Ŷ and calculating the mean squared mag-
+nitude difference on the isolated high-frequency components:
+                                             1 X                             2
+                              LHF-MSE =               (Yfreq )k − (Ŷfreq )k
+                                           Thigh
+                                                          k∈Shigh
+
+where Thigh is the count of components in Shigh . Tab. 11 summarizes the improvement in HF-MSE
+across datasets and presents results on various datasets, demonstrating the superior robustness of
+TimeAlign on abrupt, fine-grained temporal dynamics.
+
+E.8             E XTRA A NALYSIS OF D ISTRIBUTION -AWARE A LIGNMENT
+
+Influence of Alignment Loss Weight. We further investigate the influence of the key hyperparam-
+eter, the weight of alignment loss λ, sweeping λ ∈ {0.0, 0.2, 0.4, 0.6, 0.8, 1.0} across four datasets.
+
+
+                                                                25
+Published as a conference paper at ICLR 2026
+
+
+
+
+    Models        ETTh1             ETTm1               Weather               ECL              Traffic
+    Metric   HF-MSE HF-MAE HF-MSE HF-MAE HF-MSE HF-MAE HF-MSE HF-MAE HF-MSE HF-MAE
+ TimeAlign    2.86     1.27      2.54     1.19      3.51     1.35     40.60         5.09   253.71   10.64
+ w/o Align    2.97     1.36      2.73     1.35      3.66     1.50     42.75         5.44   261.43   11.56
+
+              Table 11: Long-term forecasting results with HF-MSE/HF-MAE metrics.
+
+
+
+
+        Figure 9: Visualization of predictions from ETTm1, ETTm2, ECL, Solar and Traffic.
+
+
+Fig. 7 shows that ETTh2 and ETTm1 are highly sensitive to λ, whereas ECL and Traffic remain
+relatively stable. In essence, λ controls the trade-off between distribution matching and point-wise
+error minimization. As λ increases, the model increasingly emphasizes aligning the predictive and
+target distributions, a strategy that generally reduces error, since better distribution overlap typically
+implies lower error. However, an excessively high λ may cause the model to highlight minority
+modes, particularly outliers, thereby degrading performance. Therefore, selecting an appropriate λ
+for each dataset amounts to carefully balancing these two optimization objectives to maximize the
+overall predictive capability.
+
+F     V ISUALIZATION
+In order to facilitate a clear comparison between with and without alignment, we present supplemen-
+tary prediction examples for four datasets, as ETTm1, ETTm2, Weather, ECL, Solar, and Traffic in
+Fig. 9, respectively. The look-back horizon L and the forecasting horizon T are both 720 for all four
+datasets.
+
+
+
+
+                                                   26
+

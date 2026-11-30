@@ -10,8 +10,8 @@ tags:
   - plug-and-play
   - iclr-2026
 created: 2026-11-09
-last_updated: 2026-11-24
-source_count: 5
+last_updated: 2026-11-30
+source_count: 6
 confidence: high
 status: active
 ---
@@ -62,19 +62,22 @@ $$\begin{aligned}
 
 ## 与既有工作的关系
 
-同一作者组围绕「DF 中逐点 MSE 的自相关偏差」演进出三条同槽位损失路线，构成清晰的**瓶颈接力 $\Delta$** 与 **同槽位互斥取舍**：
+围绕 DF 预测的分布对齐与步长一致/递进约束，既有方案在作用槽位（输出损失 / 跨窗损失 / 隐态重构 / 骨干结构）与对齐对象上形成互补或互斥取舍[^src-distdf][^src-fredf][^src-qdf]：
 
-- **瓶颈接力 $\Delta$（[[fredf|FreDF]] → DistDF）**：FreDF 把标签做 FFT 后在频域加权回归，只缓解了**边缘**相关；DistDF 指出给定历史后的**条件**相关仍在，因此跳过正交基变换，直接通过联合分布上界对齐条件分布[^src-fredf][^src-distdf]。
-- **同槽位互斥对照（DistDF vs [[qdf|QDF]]）**：两者都直面条件协方差非对角的问题，但走了相反的数学路径——DistDF 放弃似然形式改为非参数/矩对齐的分布距离，QDF 则保留二次型似然并把协方差矩阵 $\Sigma$ 参数化为双层元学习对象[^src-distdf][^src-qdf]。
-
-| 方法 | 诊断切入点 | 数学路线（替换 MSE 的方式） | 去相关机制 | 附加训练代价 |
+| 方法 | 作用槽位 | 诊断切入点 | 核心机制 | 附加训练代价 |
 |---|---|---|---|---|
-| [[fredf\|FreDF]] | MSE 隐含未来步独立 | 正交频域模长损失 + 时域 MSE 混合 | 边缘去相关（频域基） | 一次 FFT，零新增参数[^src-fredf] |
-| **DistDF** | 正交基仅消除边缘相关，条件相关残留 | 联合分布 Bures–Wasserstein + MSE 混合 | 绕开似然分解，用联合分布上界逼近条件分布 | $(H+T)$ 阶协方差与矩阵平方根（$<1\text{ ms}$）[^src-distdf] |
-| [[qdf\|QDF]] | MSE 等价于固定 $\Sigma=I$，忽略步间依赖与异构权重 | 双层元学习二次型似然 $\lVert Y-\hat{Y}\rVert_{\Sigma^{-1}}^2$ | $\Sigma^{-1}$ 非对角元显式建模条件依赖，对角元赋[[heterogeneous-task-weights\|异构任务权重]] | 双层优化 + $T\times T$ Cholesky 参数化[^src-qdf] |
+| [[fredf\|FreDF]] | 单窗输出损失 | MSE 隐含未来步独立 | 正交频域模长损失 + 时域 MSE 混合 | 一次 FFT，零新增参数[^src-fredf] |
+| **DistDF** | 单窗输出损失 | 正交基仅消除边缘相关，条件相关残留 | 联合分布 $(X,Y)$ vs $(X,\hat{Y})$ 的 Bures–Wasserstein + MSE 混合 | $(H+T)$ 阶协方差与矩阵平方根（$<1\text{ ms}$）[^src-distdf] |
+| [[qdf\|QDF]] | 单窗输出损失 | MSE 等价于 $\Sigma=I$，忽略步间依赖与异构权重 | 双层元学习二次型似然 $\lVert Y-\hat{Y}\rVert_{\Sigma^{-1}}^2$ | 双层优化 + $T\times T$ Cholesky 参数化[^src-qdf] |
+| [[source-alio\|AliO]] | 跨窗输出损失 | 相邻滑窗在重叠未来步预测相互矛盾 | 训练期双前向时频复数一致性 + 单向 stop-grad | 训练双倍前向 + 重叠窗 FFT（收益集中于 ILI）[^src-alio] |
+| [[source-timealign\|TimeAlign]] | 中间隐态对齐 | 历史归一化丢失高频与未来分布统计 | 独立参数未来自重构支路作锚点，对齐局部余弦与特征协方差 | 训练增同构重构分支（推理丢弃，主干已接近强基线）[^src-timealign] |
+| [[source-renf\|ReNF]] | 骨干解码结构 | 一次前向监督稀疏与深层 MLP 退化 | 短到长逐段拼接递进输出（BDO）+ 高衰减 EMA | 多段递进架构，损失沿用短程加权 MAE[^src-renf] |
 
-- **跨槽位正交（DistDF vs [[source-renf|ReNF]]）**：两者同以 DF 下未来步条件独立引起的误差与方差为切入点，但作用槽位正交——DistDF 不改骨干，在损失侧以联合分布 [[bures-wasserstein|BW]] 散度混合 MSE 对齐条件分布[^src-distdf]；ReNF 则在架构侧用由短到长逐段拼接（BDO）引入递进约束并配高衰减 EMA 早停，损失仅沿用 TimeBridge 的 $1/n$ 短程加权时频 MAE[^src-renf]。
-- **同槽位互斥对照（DistDF vs [[source-alio|AliO]]）**：两者同为不改预测骨干、推理零开销的 DF 训练目标改进——DistDF 在单窗口 batch 内用联合分布 [[bures-wasserstein|BW]] 散度混合 MSE 对齐历史与未来的条件分布矩[^src-distdf]；[[source-alio|AliO]]（NeurIPS 2025）则通过训练期相邻滑窗双前向，在时域与 `FFT` 复频域对齐跨窗口重叠预测之间的一致性并辅以单向 stop-gradient Regression Pulling，代价是训练每步双倍前向与重叠窗 FFT，且常规 MSE 增益主要集中在初始一致性极差的 ILI，ECL/Weather 基本持平[^src-alio]。
+- **瓶颈接力 $\Delta$（[[fredf|FreDF]] → DistDF）**：FreDF 在频域做边缘去相关，DistDF 推进到在联合分布空间消除条件自相关偏差[^src-fredf][^src-distdf]。
+- **同槽位互斥（DistDF vs [[qdf|QDF]]）**：DistDF 放弃似然分解改为非参数矩距离，QDF 保留二次型似然并双层学习 $\Sigma$[^src-distdf][^src-qdf]。
+- **同槽位互斥（DistDF vs [[source-alio|AliO]]）**：均不改骨干且推理零开销；DistDF 对齐单窗口条件分布矩，AliO 跨相邻滑窗重叠段对齐时频一致性[^src-distdf][^src-alio]。
+- **跨槽位正交（DistDF vs [[source-renf|ReNF]]）**：DistDF 只改输出损失，ReNF 改解码结构为由短到长逐段拼接（BDO）与高衰减 EMA[^src-distdf][^src-renf]。
+- **跨槽位正交（DistDF vs [[source-timealign|TimeAlign]]）**：两者同为 ICLR 2026 零推理开销的分布感知方案；DistDF 在输出空间对齐联合分布矩，TimeAlign 在中间隐层引入参数独立的未来自重构锚点校准高频与特征协方差[^src-distdf][^src-timealign]。
 
 ## 证据
 
@@ -90,13 +93,10 @@ $$\begin{aligned}
 - [[joint-distribution-wasserstein-alignment]] — 联合分布 Wasserstein 上界与等价性原理
 - [[bures-wasserstein]] — 高斯分布下 $W_2$ 的闭式散度
 - [[autocorrelation-bias]] — 多步预测中逐点 MSE 的自相关偏差分析
-- [[fredf]] · [[frequency-enhanced-direct-forecast]] — 频域边缘去相关的前序路线
-- [[qdf]] · [[quadratic-form-weighted-objective]] — 可学习协方差二次型似然的同槽位对照
-- [[source-renf]] — 由短到长逐段拼接（BDO）与 EMA 架构侧改良的跨槽位正交对照
-- [[source-alio]] — 跨窗口重叠预测时频一致性正则与 Regression Pulling（同槽位互斥对照）
 
 [^src-distdf]: [[source-distdf]]
 [^src-fredf]: [[source-fredf]]
 [^src-qdf]: [[source-qdf]]
 [^src-renf]: [[source-renf]]
 [^src-alio]: [[source-alio]]
+[^src-timealign]: [[source-timealign]]

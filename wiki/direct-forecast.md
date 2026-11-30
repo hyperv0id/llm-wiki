@@ -7,7 +7,7 @@ tags:
   - learning-objective
 created: 2026-07-13
 last_updated: 2026-11-30
-source_count: 11
+source_count: 12
 confidence: high
 status: active
 ---
@@ -23,7 +23,7 @@ status: active
 | Generation | All $H$ steps in parallel on a fixed grid | One step at a time, feeding predictions back | Separable bilinear operator $\theta(y_{:t})^\top\phi(h)$ over real-valued query $h\in\mathbb{R}_+$ |
 | Single-step query / decoder scaling | Full grid $O(H)$; head grows with $H$ | $O(h)$ sequential rollout | $O(1)$ via cached $\phi(h)$; decoder decoupled from $H$ |
 | Label & variance structure | Ignores [[label-autocorrelation]]; variance $V_{\mathrm{MS}}$ below per-horizon DIR | Respects sequential dependence; error propagation on long horizons | Unifies REC/DIR/MS via measure $d\rho(h)$; provably lower estimation variance $V_{\mathrm{CH}}<V_{\mathrm{MS}}<V_{\mathrm{DIR}}$ under convex correlation kernel |
-| Modern use | Dominant since Informer; TimesNet, PatchTST, iTransformer, [[tide|TiDE]][^src-tide], [[tft|TFT]] | Early RNNs / DeepAR-style models | [[continuous-horizon-forecasting|CH]] (LSTM/CNN/Transformer/S4 backbones; univariate M-series & GP)[^src-continuous-horizon-forecasting] |
+| Modern use | Dominant since Informer; TimesNet, PatchTST, iTransformer, [[tide\|TiDE]][^src-tide], [[tft\|TFT]] | Early RNNs / DeepAR-style models | [[continuous-horizon-forecasting\|CH]] (LSTM/CNN/Transformer/S4 backbones; univariate M-series & GP)[^src-continuous-horizon-forecasting] |
 
 DF became dominant for long-horizon tasks because of faster inference, simpler implementation, and better empirical accuracy than IF under error accumulation. Earlier multi-horizon direct models such as [[tft|TFT]] and MQRNN already forecast all horizons jointly with quantile heads before the LTSF Transformer wave.[^src-fredf][^src-tft] **瓶颈接力 $\Delta$（[[continuous-horizon-forecasting|Continuous Horizon Forecasting]]）**：术语上，LTSF 语境的 DF 对应传统多步策略中的多步向量法（MS / MIMO），区别于逐整数步长单训模型的 DIR；论文将固定输出网格升级为可分离连续算子，作者报告其在 M-series 上借低秩解码参数共享（及等参数预算下无需因输出头膨胀而缩窄编码器）总体略优于或持平 MS、长步长优势进一步放大，但 M4 Daily 上四类骨干仍落后于 MS[^src-continuous-horizon-forecasting]。
 
@@ -33,27 +33,30 @@ FreDF's Theorem 3.1: the DF MSE objective equals the conditional negative log-li
 
 [[distdf|DistDF]] ([[source-distdf]], arXiv:2510.24574, ICLR 2026) sharpens the statement: the bias is $\|Y-\hat Y\|^2_{\Sigma_{|x}^{-1}}-\|Y-\hat Y\|^2_2$ under the *conditional* covariance $\Sigma_{|x}$, so it disappears only when future steps are conditionally independent given history, and Fourier/PCA transforms that diagonalize only the marginal covariance leave it in place. DistDF therefore keeps the DF multi-output head but replaces the likelihood objective with [[joint-distribution-wasserstein-alignment|joint-distribution Wasserstein alignment]] between $\mathbb{P}_{Y\mid X}$ and $\mathbb{P}_{\hat Y\mid X}$, using a [[bures-wasserstein|Bures–Wasserstein]] term on joint mean and covariance plus an MSE anchor; inference stays a single forward pass.[^src-distdf] See [[autocorrelation-bias]] for the formal bias and the Traffic case study behind this argument.
 
-## Orthogonal Refinement Axes Beyond Likelihood
+## Training Objectives and Representation Calibration
 
-围绕标准直接多步预测的其余失效模式（末端误差放大、深层退化、滚动窗口矛盾、表征混乱与极稀疏历史失配），后续路线在**干预槽位**与**是否改动骨干结构**两条正交轴上分叉：
+Beyond point-wise MSE, DF upgrades diverge along **action slot** (output loss, cross-window consistency, hidden/latent representation, or backbone/input structure) and **inference overhead / empirical trade-offs**:
 
-| 路线代表 | 针对问题 | 干预槽位与核心算子 | 是否改骨干结构 | 实证边界与局限 |
+| Method | Action Slot | Bottleneck Targeted | Core Mechanism | Backbone Change & Empirical Caveat |
 |---|---|---|---|---|
-| **[[source-tailfix\|TailFix]]**（NeurIPS 2026） | 误差向预测末端放大 | 在 WPMixer 外叠加三处零初始化门控残差 + 尾/头误差比监控 | 是（外挂残差分支） | ETT 单组件消融变动仅约 $1\%\text{–}3\%$，长输入 Traffic 仍逊于原版 WPMixer 与 [[patchtst\|PatchTST]][^src-tailfix] |
-| **[[source-renf\|ReNF]]** | 一次前向监督稀疏与深层退化 | 由短到长逐段递进拼接输出（BDO）+ 短程加权时频 MAE + 高衰减 EMA | 是（逐段递进头） | 消融显示主增益来自 BDO 抑退化与 EMA 稳泛化，而非独立验证的新损失[^src-renf] |
-| **[[source-alio\|AliO]]**（NeurIPS 2025） | 相邻滚动窗口重叠预测矛盾 | 训练期对重叠未来段施加时域/`FFT` 一致性正则 + 单向 stop-grad 拉齐 | 否（推理零开销） | 跨 7 骨干显著压低重叠差异，但常规 MSE 仅在 ILI 明显降错（17.4%），缺组件级独立消融[^src-alio] |
-| **[[source-2602-00297-latenttsf\|LatentTSF]]**（ICML 2026） | 观测空间回归诱发隐态混乱 | 先冻结逐时刻 MLP 自编码器，再将骨干通道维换为潜维 $D$ 纯潜空间训练 | 否（外挂冻结编解码器） | 36 组对照中 35 组平均误差降，主驱动力在冻结潜空间预测；Traffic+DLinear 略逊原版[^src-2602-00297-latenttsf] |
-| **[[source-timeseed\|TimeSeed]]**（ICML 2026） | 极稀疏内生历史与密外生失配 | 弃用直接映射，先用稠密外生先验与多尺度上采样重建历史再线性预测 | 是（两阶段重建+预测） | ETTh2/ETTm2 较 DF 显著降错（MSE 约 −27.4%），但 ETTm1 仍逊于两步插补+PatchTST 且未测 TSFM[^src-timeseed] |
+| [[fredf\|FreDF]] | Output loss | Marginal label autocorrelation | Orthogonal `FFT` frequency-domain loss + time MSE | No; zero inference cost; leaves conditional correlation intact[^src-fredf][^src-distdf] |
+| [[qdf\|QDF]] | Output loss | Conditional covariance & step weights | Bilevel-learned $\Sigma$ in quadratic likelihood $L_\Sigma$ | No; zero inference cost; requires $T\times T$ Cholesky bilevel training[^src-qdf] |
+| [[distdf\|DistDF]] | Output loss | Conditional autocorrelation bias | Joint $(X,Y)$ vs $(X,\hat Y)$ [[bures-wasserstein\|BW]] + MSE | No; zero inference cost; Gaussian second-order moment assumption[^src-distdf] |
+| [[source-alio\|AliO]] (NeurIPS 2025) | Cross-window loss | Overlapping rolling-window contradiction | Dual-forward time + `FFT` consistency with one-way stop-grad | No (zero inference cost); MSE gain mostly on ILI (17.4%), lacks component ablation[^src-alio] |
+| [[source-timealign\|TimeAlign]] (ICLR 2026) | Hidden representation | History–future distribution shift & high-freq loss | Training-only future auto-reconstruction anchor (local cosine + global feature covariance) | No (zero inference cost); alignment-free backbone already nears baselines with $L$ search[^src-timealign] |
+| [[source-2602-00297-latenttsf\|LatentTSF]] (ICML 2026) | Pure latent space wrapper | Latent chaos under observation-space regression | Freeze pointwise MLP AE first, then train backbone in $D$-dim latent space (MSE + Frobenius cosine) | Wrapper (frozen AE); 35/36 setups beat observation baseline, Traffic+DLinear trails[^src-2602-00297-latenttsf] |
+| [[source-tailfix\|TailFix]] (NeurIPS 2026) | Backbone residual | Horizon-tail error amplification | Three zero-init gated residuals on WPMixer + TAF metric | Yes (gated blocks); ETT single-component delta ~1–3%, Traffic trails PatchTST[^src-tailfix] |
+| [[source-renf\|ReNF]] | Decoder architecture | Sparse one-shot supervision & deep MLP decay | Short-to-long progressive block concatenation (BDO) + high-decay EMA | Yes (progressive head); gains stem from BDO + EMA rather than new loss[^src-renf] |
+| [[source-timeseed\|TimeSeed]] (ICML 2026) | Two-stage input reconstruction | Sparse endogenous (4%) vs dense exogenous mismatch | Restore complete endogenous history via exogenous priors & multi-scale upsampling before linear forecasting | Yes (two-stage); beats DF on ETTh2/ETTm2 (MSE ~−27.4%), ETTm1 trails imputation+PatchTST[^src-timeseed] |
 
 ## Related
 
 - [[autocorrelation-bias]] — 似然缺口理论根源：条件标签自相关导致 MSE 偏离极大似然[^src-distdf]。
-- [[label-autocorrelation]] — 结构前提：未来多步标签间的条件时间依赖[^src-fredf]。
-- [[heterogeneous-task-weights]] — 同槽位权重调节：QDF 以 $\Sigma^{-1}$ 建模各预测步的非均匀损失权重[^src-qdf]。
-- [[frequency-enhanced-direct-forecast]] — 观测域解法：FreDF 通过频域正交变换缓解步间标签相关性[^src-fredf]。
-- [[bures-wasserstein]] — 联合分布对齐解法：DistDF 以均值与协方差 Bures–Wasserstein 散度替代单步独立 MSE[^src-distdf]。
-- [[continuous-horizon-forecasting]] — 瓶颈接力 $\Delta$：将 DF 的固定整数输出网格改写为可缓存基的连续步长双线性算子[^src-continuous-horizon-forecasting]。
-- [[latent-space-future-state-prediction]] — 跨槽位正交路线：将直接回归整体迁入潜空间进行状态预测的技术汇总（含 LatentTSF 与 WorldTS）[^src-2602-00297-latenttsf]。
+- [[label-autocorrelation]] · [[heterogeneous-task-weights]] — 结构前提：未来步间条件依赖与非均匀步长权重[^src-fredf][^src-qdf]。
+- [[frequency-enhanced-direct-forecast]] · [[quadratic-form-weighted-objective]] — 观测域/二次型解法：FreDF 频域正交变换与 QDF 双层 $\Sigma^{-1}$ 建模[^src-fredf][^src-qdf]。
+- [[joint-distribution-wasserstein-alignment]] · [[bures-wasserstein]] — 联合分布对齐解法：DistDF 以均值与协方差 Bures–Wasserstein 散度替代单步独立 MSE[^src-distdf]。
+- [[continuous-horizon-forecasting]] — 瓶颈接力 $\Delta$：将 DF 固定整数输出网格改写为可缓存基的连续步长双线性算子[^src-continuous-horizon-forecasting]。
+- [[latent-space-future-state-prediction]] — 跨槽位正交路线：在潜空间进行未来状态对齐或预测的技术汇总（含 TimeAlign、LatentTSF 与 WorldTS）[^src-2602-00297-latenttsf][^src-timealign]。
 
 ---
 
@@ -67,4 +70,5 @@ FreDF's Theorem 3.1: the DF MSE objective equals the conditional negative log-li
 [^src-renf]: [[source-renf]]
 [^src-alio]: [[source-alio]]
 [^src-continuous-horizon-forecasting]: [[source-continuous-horizon-forecasting]]
+[^src-timealign]: [[source-timealign]]
 [^src-2602-00297-latenttsf]: [[source-2602-00297-latenttsf]]

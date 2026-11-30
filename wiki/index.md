@@ -416,6 +416,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[source-time-mmd]] — Time-MMD: 9-domain multimodal numeric–text TS dataset + MM-TSFlib; fine-grained alignment & contamination control (NeurIPS 2024 D&B, arXiv:2406.08627v4)
 - [[source-time-moe]] — Time-MoE: 论文称首个稀疏 MoE 时序基础模型，decoder-only + 逐点 token 化 + 多分辨率预测头，2.4B 参数，Time-300B (309B pts)，ICLR 2025
 - [[source-time-vlm]] — Time-VLM: frozen VLM bridges temporal/visual/textual via RAL+VAL+TAL; few/zero-shot strong (ICML 2025, arXiv:2502.04395)
+- [[source-timealign]] — TimeAlign：训练期参数独立未来自重构分支作单向隐态锚点（`GELU` 平滑局部余弦 + 特征协方差外积 $L_1$ + 逆比例加权），推理丢弃重构支路零开销；6/8 基准优于强基线（较次优 MSE/MAE 均降约 3%/5%），去全局协方差退化重于局部余弦，但无对齐主干已近强基线（ICLR 2026, arXiv:2509.14181）
 - [[source-timebase]] — TimeBase: 按主周期切段提取正交约束低秩时间基（$R=6$，$0.39\text{K}$ 参数）线性重构未来并作 PatchTST 前置 token 压缩插件，17 常规集 16 项 Top-2、PatchTST MACs 降 $77.7\%\text{–}93.0\%$（ICML 2025, PMLR 267）
 - [[source-timebridge]] — TimeBridge: 按作用域正交解耦非平稳性——变量内 `Pad+AvgPool` 去趋势供 $Q,K$、$V$ 保留原始表示，MLP 压缩时间槽后做跨变量非平稳注意力，9 项 LTSF 8 项最优（ICML 2025, PMLR 267）
 - [[source-timecap]] — TimeCAP: contextualize, augment, and predict time series events with LLM agents (AAAI 2025 Oral)
@@ -1210,7 +1211,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[knowledge-guided-conditioning]] — Knowledge-Guided Conditioning，统计先验双线性调制内生–外生注意力
 - [[langevin-dynamics]] — 朗之万动力学 (Langevin Dynamics)，基于分数函数的 MCMC 采样方法
 - [[laplacian-kernel-temporal-regularization]] — Laplacian 核时域正则：度 2τ 无向 circulant 图 Laplacian 第一列 + circular convolution，Parseval 频域等价，QV 正则为其有向度 2 特例 (LCR, arXiv 2022/2024)
-- [[latent-space-future-state-prediction]] — 潜空间未来状态预测：编码真值未来观测作预测目标并在潜空间预测未来状态，分「先冻逐时刻 AE 再纯潜空间训预测器」（LatentTSF）与「先联合学动力学配 VICReg 再训解码器」（WorldTS）两支（TimeAlign/LatentTSF/WorldTS）
+- [[latent-space-future-state-prediction]] — 潜空间未来状态预测：以编码/自重构真值未来所得隐态作为监督目标，分单阶段独立未来自重构锚点（TimeAlign）、先冻逐时刻 AE 再纯潜空间训预测器（LatentTSF）与先联合学协变量条件动力学配 VICReg 再训解码器（WorldTS）三支
 - [[lcr]] — LCR，非深度低秩 + Laplacian 正则凸优化插补：全局 circulant nuclear norm + 局部 Laplacian 核 circular convolution 正则，O(T log T) FFT 求解，PeMS-4W（11160×8064、约 9000 万观测）大规模验证 (arXiv 2022/2024)
 - [[leaf-kdtree]] — variant of KDTree ensuring all points in leaf nodes for spatial partitioning + BFS-based spatial locality (PatchSTG, KDD 2025)
 - [[learnable-frequency-scaling]] — learnable per-dimension frequency scaling in RoPE
