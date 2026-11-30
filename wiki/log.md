@@ -4824,3 +4824,10 @@ Tier 1 入库（arXiv:2611.13228v1，Amazon Forecasting Science / UC Berkeley / 
 创建的页面：[[source-continuous-horizon-forecasting]], [[continuous-horizon-forecasting]]
 更新的页面：[[direct-forecast]]（扩展范式对照矩阵并对齐 DF=MS 术语口径，source_count 9→10）, [[ar-vs-nar-decoding]]（决策轴表增连续步长算子行与演进取舍，source_count 7→8）, [[nbeatsx]]（补固定网格基展开到连续步长算子同构与演化，source_count 1→2）, [[implicit-neural-representation]]（补时间序列连续步长查询跨领域同构，source_count 1→2）, [[index]]
 ingest 报告：[[ingest-reports/2026-11-30-continuous-horizon-forecasting|WHY 报告]]
+
+
+## [2026-11-30] ingest | Bridging Past and Future: Distribution-Aware Alignment for Time Series Forecasting (TimeAlign)
+Tier 2 轻量化入库（ICLR 2026，arXiv:2509.14181v4，Tsinghua / UIC / DAMO Academy / Dartmouth；基于实例归一化 + 分块线性嵌入 + 残差 MLP + 反归一化，训练期增设参数独立的未来自重构分支作截断梯度锚点，以线性投影、`GELU` 平滑边距局部余弦与特征协方差外积 $L_1$ 矩阵及逆比例动态加权对齐中间隐态，推理期丢弃重构支路零开销，未为其内部积木新建独立 `technique` 页）。作者报告低开销下在 6/8 标准长程基准上优于强基线（较次优 MSE/MAE 均降约 3%/5%），接入 DLinear 与 iTransformer 作插件多数设定降幅约 1%–4%；消融显示全去对齐退化最大、全局特征协方差对齐贡献大于局部余弦对齐，但无对齐主干本身已接近强基线且主实验搜索了回看窗口长度，ETTh1/ETTh2 未超越强基线，iTransformer 插件在 Weather/Solar 退化。
+创建的页面：[[source-timealign]]
+更新的页面：[[latent-space-future-state-prediction]]（补单阶段独立重构 vs 两阶段共享潜动力学二维矩阵对比，source_count 1→2）, [[instance-normalization]]（重构为 4 轴二维对照矩阵并补入 TimeAlign 瓶颈接力 $\Delta$，source_count 12→13）, [[direct-forecast]]（将 DF 训练目标与表示校准收拢为二维矩阵并清理解释性链接，source_count 10→11）, [[distdf]]（矩阵化并补入 ICLR 2026 零推理开销分布感知跨槽位正交对照，source_count 5→6）, [[worldts]], [[world-model]], [[jepa]]（将原有纯文本 TimeAlign 补全为内链）, [[index]]
+ingest 报告：[[ingest-reports/2026-11-30-timealign|WHY 报告]]

@@ -78,7 +78,7 @@ $$\mathrm{Mem}(q) = \sum_j c_j v_j, \qquad \tilde{c}_j = \mathrm{Match}(k_j, q),
 
 ## 向时间序列预测的迁移
 
-潜空间未来状态预测已从世界模型思想移植到时序预测：TimeAlign 对齐历史与真未来的表征，LatentTSF 在共享潜空间预测未来状态再解码回观测；WorldTS 进一步把多模态协变量编码为潜表征条件化未来状态预测，以编码真值未来观测的状态直接监督预测状态，并用两阶段训练把动力学学习与观测解码解耦[^src-worldts]。WorldTS 消融（Colbun/Climate/MMSP）中，去掉潜空间监督的单阶段观测空间训练误差更高[^src-worldts]。
+潜空间未来状态预测已从世界模型思想移植到时序预测：[[source-timealign|TimeAlign]] 对齐历史与真未来的表征，LatentTSF 在共享潜空间预测未来状态再解码回观测；WorldTS 进一步把多模态协变量编码为潜表征条件化未来状态预测，以编码真值未来观测的状态直接监督预测状态，并用两阶段训练把动力学学习与观测解码解耦[^src-worldts]。WorldTS 消融（Colbun/Climate/MMSP）中，去掉潜空间监督的单阶段观测空间训练误差更高[^src-worldts]。
 
 ## Related Pages
 

@@ -17,7 +17,7 @@ status: active
 
 # WorldTS
 
-**WorldTS**（World Modeling for Multimodal Covariate-aware Time Series Forecasting，Zhu, Qiu, Cheng, Shen, Guo, Yang, Hu 与 Jensen，华东师范大学 + Aalborg University，arXiv:2609.31162v1 [cs.LG]，2026-09-25，preprint）是面向多模态协变量感知时序预测的 world-modeling 框架。观测序列只是系统动力学的部分体现，在观测空间直接拟合历史到未来的映射，会把状态演化与观测生成纠缠在一起；既有 covariate-aware 方法把外部信息用于观测空间预测，既有潜空间方法（LatentTSF、TimeAlign）只从目标序列自身编码——外部多模态信息均不参与状态的形成与演化[^src-worldts]。
+**WorldTS**（World Modeling for Multimodal Covariate-aware Time Series Forecasting，Zhu, Qiu, Cheng, Shen, Guo, Yang, Hu 与 Jensen，华东师范大学 + Aalborg University，arXiv:2609.31162v1 [cs.LG]，2026-09-25，preprint）是面向多模态协变量感知时序预测的 world-modeling 框架。观测序列只是系统动力学的部分体现，在观测空间直接拟合历史到未来的映射，会把状态演化与观测生成纠缠在一起；既有 covariate-aware 方法把外部信息用于观测空间预测，既有潜空间方法（LatentTSF、[[source-timealign|TimeAlign]]）只从目标序列自身编码——外部多模态信息均不参与状态的形成与演化[^src-worldts]。
 
 ## 问题设定
 
