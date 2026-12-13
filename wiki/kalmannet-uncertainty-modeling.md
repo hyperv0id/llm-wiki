@@ -9,8 +9,8 @@ tags:
   - koopman-operator
   - icml-2025
 created: 2026-06-08
-last_updated: 2026-06-08
-source_count: 1
+last_updated: 2026-12-13
+source_count: 2
 confidence: medium
 status: active
 ---
@@ -70,5 +70,7 @@ KalmanNet 的输出直接定义 VAE 的变分分布 $Q(Z|X)=\mathcal{N}(Z', P)$�
 - [[koopman-linearization-for-forecasting]] — KoopmanNet 构造的有偏线性系统是 KalmanNet 的精炼对象
 - [[variational-autoencoder]]、[[reparameterization-trick]] — 变分后验与采样
 - [[mmckm]] — 另一种 Koopman + 控制输入设计（交通流）
+- [[source-stup]] — STUP（ESWA 2024）：不用滤波协方差与变分后验，而是让交通状态与不确定性方差状态共享时空算子同步前向演化并以门控互校[^src-stup]
 
 [^src-k2vae]: [[source-k2vae]]
+[^src-stup]: [[source-stup]]

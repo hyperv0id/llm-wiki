@@ -8,8 +8,8 @@ tags:
   - flow-matching
   - diffusion-models
 created: 2026-05-03
-last_updated: 2026-10-23
-source_count: 21
+last_updated: 2026-12-13
+source_count: 23
 confidence: high
 status: active
 ---
@@ -121,7 +121,7 @@ status: active
 - [[s2dbm]] — S²DBM，布朗桥扩散桥模型，s=0 时退化为无噪声确定性生成器以做点对点预测、s=1 时做概率预测（arXiv 2024）[^src-s2dbm]
 - [[deepstate]] — DeepState，RNN 参数化线性 SSM + Kalman（NeurIPS 2018）[^src-deepstate]
 - [[deep-state-space-model]] — 深度状态空间模型概念
-- 非生成式对照：分布参数化路线不做数据生成过程，直接估计分布参数或协方差结构。[[ripcn|RIPCN]]（KDD 2026）用 [[road-impedance|道路阻抗]]驱动的 [[spatiotemporal-principal-component|主成分网络]] 预测未来流量的时空主成分，单次前向构造样本，在 PTFF 基准上报告优于扩散基线且推理快一个数量级——其论文将生成式方法的多步采样列为主要效率短板（CSDI/PriSTI/DiffSTG 推理数百秒 vs RIPCN 16.77s）[^src-ripcn]
+- 非生成式对照：分布参数化路线不做数据生成过程，直接估计分布参数或协方差结构。[[ripcn|RIPCN]]（KDD 2026）用 [[road-impedance|道路阻抗]]驱动的 [[spatiotemporal-principal-component|主成分网络]] 预测未来流量的时空主成分，单次前向构造样本，在 PTFF 基准上报告优于扩散基线且推理快一个数量级——其论文将生成式方法的多步采样列为主要效率短板（CSDI/PriSTI/DiffSTG 推理数百秒 vs RIPCN 16.77s）[^src-ripcn]。[[source-stup|STUP]]（ESWA 2024）则用双流时空高斯网络直接预测均值与方差，结合误差下界约束免去采样开销[^src-stup]；[[source-when-to-trust-memory|REMIND]]（arXiv 2026）在分布漂移下用检索相似度与目标离散度门控「校准记忆先验」与「偏差残差」两支高斯分布，输出分层高斯混合[^src-when-to-trust-memory]。
 
 ## 相关页面
 
@@ -189,3 +189,5 @@ status: active
 [^src-climatear]: [[source-climatear]]
 [^src-ripcn]: [[source-ripcn]]
 [^src-2404-02905-var]: [[source-2404-02905-var]]
+[^src-stup]: [[source-stup]]
+[^src-when-to-trust-memory]: [[source-when-to-trust-memory]]

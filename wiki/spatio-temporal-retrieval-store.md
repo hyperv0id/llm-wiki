@@ -8,8 +8,8 @@ tags:
   - spatio-temporal
   - indexing
 created: 2026-06-08
-last_updated: 2026-06-08
-source_count: 1
+last_updated: 2026-12-13
+source_count: 2
 confidence: medium
 status: active
 ---
@@ -76,7 +76,11 @@ $$M_s^{(e+1)} = (1 - \omega_s)M_s^{(e)} + \omega_s \cdot \sigma(E_s)$$
 | 方法 | 检索维度 | 存储 | 距离度量 | 更新策略 |
 |------|----------|------|----------|----------|
 | RAST | 时间+空间双维度 | FAISS IVF | L2 | 动量 EMA |
+| [[source-strap|STRAP]] | 空间/时间/时空三路 | 手工描述子键 + 冻结骨干池化值 | RBF 欧氏核 | 外置模式库直取 |
 | [[gtr|GTR]] | 仅时间 | 可学习参数 Q | 索引定位 | 梯度优化 |
 | [[uniflow|UniFlow]] ST-MRA | 时间/频域四库 | 结构化记忆 | 余弦相似度 | 可学习 |
 
+同为外置时空记忆槽位，[[source-strap|STRAP]] 用手工拓扑/信号统计描述子建键、冻结预训练骨干均值池化建值，在空间与时间之外单列时空耦合库，代价是键的区分度依赖人工描述子设计[^src-strap]。
+
 [^src-rast]: [[source-rast]]
+[^src-strap]: [[source-strap]]

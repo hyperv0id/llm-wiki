@@ -6,8 +6,8 @@ tags:
   - bayesian
   - uncertainty-quantification
 created: 2026-05-07
-last_updated: 2026-05-31
-source_count: 0
+last_updated: 2026-12-13
+source_count: 1
 confidence: medium
 status: active
 ---
@@ -26,4 +26,7 @@ Bayesian CP 是一类将贝叶斯原理与共形预测相结合的在线自适�
 
 ## 关联方法
 - [[sa-bcp]] — 通过时空解耦解决 Bayesian CP 的结构滞后问题
+- [[source-staci]] — 同为「贝叶斯不确定性初估 + 共形校准」两段式，STACI 以空间-时间联合 $K$ 近邻的局部经验分位数替代时间指数折扣[^src-staci]
+
+[^src-staci]: [[source-staci]]
 

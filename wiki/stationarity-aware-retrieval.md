@@ -8,8 +8,8 @@ tags:
   - time-series-forecasting
   - adaptive-retrieval
 created: 2026-08-19
-last_updated: 2026-08-19
-source_count: 1
+last_updated: 2026-12-13
+source_count: 2
 confidence: medium
 status: active
 ---
@@ -41,6 +41,8 @@ status: active
 
 传统方法在检索不可靠时通过降权（down-weighting）抑制检索分支，但这有两个局限：(i) 未解决输入检索与未来相关性的根本失配；(ii) 过度抑制部分有用邻居，使模型退化为纯参数预测器[^src-stationarity-aware-retrieval-augmented-forecasting-kdd26]。平稳性感知检索则主动改善检索质量本身。
 
+- **同槽位对照（[[source-when-to-trust-memory|REMIND]]）**：平稳性感知检索基于数据集级平稳比离线调节多样化与聚合带宽；REMIND 不做数据集级平稳估计，而是以窗口级检索相似度与检索目标离散度作漂移指标，在线逐样本门控「检索先验校准」与「当前观测 + 偏差残差」两支概率分布预测[^src-when-to-trust-memory]。
+
 ## 应用
 
 [[saraf|SARAF]]（KDD 2026）是首个系统实现平稳性感知检索的框架，在 8 个数据集上验证有效，尤其对非平稳数据集（如 Exchange）增益显著[^src-stationarity-aware-retrieval-augmented-forecasting-kdd26]。
@@ -53,5 +55,7 @@ status: active
 - [[retrieval-augmented-spatio-temporal-forecasting]] — 检索增强时空预测
 - [[gtr]] · [[pir]] · [[ratd]] · [[source-raf]] — 其他检索增强预测方法
 - [[nsdiff]] — 非平稳扩散（从概率角度处理非平稳性）
+- [[source-when-to-trust-memory]] — 用检索相似度与检索目标离散度逐样本门控概率预测的同槽位对照
 
 [^src-stationarity-aware-retrieval-augmented-forecasting-kdd26]: [[source-stationarity-aware-retrieval-augmented-forecasting-kdd26]]
+[^src-when-to-trust-memory]: [[source-when-to-trust-memory]]

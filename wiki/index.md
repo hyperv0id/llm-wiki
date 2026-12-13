@@ -143,6 +143,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[source-dualformer]] — Dualformer: time-frequency dual domain learning for long-term forecasting
 - [[source-dutytte]] — DutyTTE: Deciphering Uncertainty in Origin-Destination Travel Time Estimation，noisy top-k MoE（C=8/k=4）驱动的 OD 通行时间区间预测
 - [[source-dyffusion]] — DYffusion: A Dynamics-informed Diffusion Model for Spatiotemporal Forecasting (NeurIPS 2023)
+- [[source-dynags]] — DynAGS：逐节点基于自身局部历史交叉注意力独立生成动态稀疏掩码与时变自适应邻接增量，99.5% 剪枝率下较静态局部化少约 40 倍跨节点通信（NeurIPS 2025）
 - [[source-dynamix]] — DynaMix: 首个零样本 DSR 基础模型，AL-RNN MoE + STF，从上下文信号重建动力系统长期统计特性，NeurIPS 2025
 - [[source-dynastar]] — DynaSTar: Dynamic Graph Invariant Learning for Reliable Out-of-Time Spatio-Temporal Prediction (IJCAI 2026)
 - [[source-e2-cstp]] — E²-CSTP: causal multi-modal spatio-temporal prediction with GCN+Mamba (NeurIPS 2025)
@@ -375,6 +376,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[source-st-ssl]] — ST-SSL: Spatio-Temporal Self-Supervised Learning for Traffic Flow Prediction (AAAI 2023), 自适应图增强 + 软聚类/时序对比双 SSL 联合训练（非两阶段预训练），NYCBike/NYCTaxi/BJTaxi MAE 全面最优
 - [[source-st-ttc]] — ST-TTC: Learning with Calibration, test-time computing of spatio-temporal forecasting via spectral-domain calibration (NeurIPS 2025 Spotlight)
 - [[source-st-vision-llm]] — ST-Vision-LLM: Vision-LLMs for Spatiotemporal Traffic Forecasting, TS-as-image + GRPO for mobile traffic (arXiv 2025)
+- [[source-staci]] — STACI：隐网络扩张随机傅里叶特征构建非平稳协方差 + SVGD 粒子变分不确定性 + 时空 $K$ 近邻局部共形校准（NeurIPS 2025）
 - [[source-staeformer]] — TODO
 - [[source-stamimputer]] — STAMImputer: Spatio-Temporal Attention MoE for Traffic Data Imputation (arXiv 2025 / IJCAI 2025)
 - [[source-state-over-tokens]] — State over Tokens：把 reasoning prefix 理解为外化计算状态的概念框架，不等同忠实解释（arXiv 2025）
@@ -396,9 +398,11 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[source-stop]] — STOP: Robust Spatio-Temporal Centralized Interaction for OOD Learning (ICML 2025)
 - [[source-storminsight]] — StormInsight: Hierarchical Environmental Forcing and Vertical Coupling for Convective Systems Evolution, 3D 环境条件化对流临近预报，三分量编码 + Conditional Flow Matching + StormBench，ICML 2026
 - [[source-stpde]] — STPDE: PDE-inspired framework decoupling invariant diffusion operator + environment basis manifold for robust ST forecasting (ICML 2026)
+- [[source-strap]] — STRAP：流式时空图分布漂移的三路外置键值模式库（手工拓扑/信号统计描述子键 + 冻结骨干均值池化值）与 RBF 凸组合融合（NeurIPS 2025）
 - [[source-streasoner]] — STReasoner: spatio-temporal reasoning in time series via spatial-aware RL (Ni et al., 2026)
 - [[source-stssl]] — TODO
 - [[source-stunet]] — STUNet: Unified Spatio-Temporal Tokens are Bases for Generalizable Traffic Forecasting; adjacency-matrix spatial tokenizer + query-aggregate attention + frozen spatial tokens for cross-network zero-shot (KDD 2026, ZJU/SUPCON)
+- [[source-stup]] — STUP：双流时空不确定性图网络——静态同方差与动态异方差隐状态同步演化 + 门控校对 + 误差驱动方差下界约束（ESWA 2024）
 - [[source-stwave]] — STWave: Disentangled Traffic Flow Forecasting via Efficient Spatial-Temporal Graph Attention Network (arXiv:2112.02740v2；会议/期刊版本信息未在文本中提供), Disentangling Flow Layer 小波解耦 + ESGAT（Query Sampling + 图小波位置编码）, PeMSD4 MAE 18.50
 - [[source-sun-2024-yoco]] — YOCO: You Only Cache Once，decoder-decoder 架构：self-decoder（gRet/SWA，常数 cache）编码唯一一份全局 KV，cross-decoder 共享读取，cache $O(LND)$→$O((N+L)D)$；3B/1.6T 对照 StableLM 相当、1M 上下文 NIAH 近满分、512K prefill 180 s→6 s 内、65B KV cache 约省 80×（Sun et al., MSR + 清华, arXiv:2405.05254v2；PDF raw/yoco-2405-05254.pdf）
 - [[source-sundial]] — Sundial: A Family of Highly Capable Time Series Foundation Models, Flow Matching + TimeFlow Loss (ICML 2025)
@@ -478,6 +482,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[source-weathergfm]] — WeatherGFM: Learning A Weather Generalist Foundation Model via In-context Learning (ICLR 2025)
 - [[source-weatherpeft]] — WeatherPEFT: Task-Adaptive Parameter-Efficient Fine-Tuning for Weather Foundation Models (ICLR 2026)
 - [[source-whatif-tsf]] — WIT: What If TSF benchmark, scenario-guided multimodal forecasting with expert-crafted plausible/counterfactual futures, 4 domains, 5,352 samples, arXiv 2026
+- [[source-when-to-trust-memory]] — REMIND（When to Trust Memory）：以检索相似度与目标离散度为逐样本漂移信号，门控校准记忆先验与偏差残差概率分支输出分层高斯混合（arXiv 2026）
 - [[source-witran-jia-2023]] — WITRAN: Water-wave Information Transmission and Recurrent Acceleration Network，周期重排 + 双向门控 RNN + 反对角线并行（O(√L) 串行步数），long/ultra-long-range MSE 降 5.803%/14.275%（Jia et al., BJTU, NeurIPS 2023；PDF raw/witran-jia-2023.pdf）
 - [[source-worldts]] — WorldTS（Zhu et al., arXiv:2609.31162v1，2026-09-25）：多模态协变量直接条件化潜空间未来状态预测，两阶段训练；21 数据集上数值协变量 12/12 平均最优、Time-MMD 14/16 第一、MMSP 最低
 - [[source-xcpd]] — xCPD: graph spectral decomposition for channel-patch dependency routing (ICLR 2026)

@@ -7,7 +7,7 @@ tags:
   - scalability
 created: 2026-04-29
 last_updated: 2026-12-13
-source_count: 13
+source_count: 14
 references:
   - [[source-fast-long-horizon-forecasting]]
 confidence: high
@@ -67,6 +67,7 @@ FaST 提出两个核心技术：
 局限：依赖准确图结构、丢弃长程依赖
 
 - **可学习子图划分 ([[lets-group|Let's Group]] SGL, IJCAI 2025)**: 与静态划分相对，用 M 个可学习记忆向量按特征相似度选 top-K 节点构成可重叠子图，子图内共享同一图构造函数建 K×K 相关矩阵，跨子图特征平均聚合；复杂度 O(N²)→O(N+K²)（该文 Sec. 3.6）。作者报告在 PEMS03/04/07/08 上为 8 个 backbone 挂载 SGL 后性能相当，平均 GPU 内存最高降 56.4%（摘要，未说明平均口径），DDGCRN 在 883 节点的 PEMS07 上降 60.5%（Sec. 4.1, Table 3）[^src-lets-group]。
+- **逐节点动态稀疏局部化 ([[source-dynags|DynAGS]], NeurIPS 2025)**：针对自适应时空图网络在分布式部署中的节点间通信瓶颈，各节点仅凭自身池化分块残差历史与当前观测的时序交叉注意力逐时间步生成本地稀疏掩码与时变图增量（Hard Concrete + $L_0$ 正则），99.5% 剪枝率下以低约 40 倍节点间通信达到静态局部化 80% 剪枝精度[^src-dynags]。
 
 ### 无结构方法
 - **线性注意力** ([[bigst|BigST]]): 用正随机特征 (PRF) 核近似 + [[linearized-spatial-convolution|线性化空间卷积]]降到 O(N)，绕过成对节点计算[^src-bigst]
@@ -130,6 +131,7 @@ XTraffic 数据集（2024）：基于加州 2023 年交通数据，包含时间�
 - [[source-hutformer]] — 窗口注意力 + 跨尺度 U 型解码器的 1 天长视距无图交通预测 (2025)
 - [[source-compactst]] — 约三十万参数的多域时空预训练与 $O(N)$ 微调节点混合 (PVLDB 2025)
 - [[source-stemdist]] — 数据集蒸馏同时压缩时间步与位置数，与模型侧复杂度优化正交 (arXiv 2026)
+- [[source-dynags]] — 逐节点本地动态生成稀疏掩码，降低自适应图分布式推理的跨节点通信开销 (NeurIPS 2025)
 
 [^src-incident-guided-st-forecasting]: [[source-incident-guided-st-forecasting]]
 [^src-most]: [[source-most]]
@@ -144,3 +146,4 @@ XTraffic 数据集（2024）：基于加州 2023 年交通数据，包含时间�
 [^src-hutformer]: [[source-hutformer]]
 [^src-compactst]: [[source-compactst]]
 [^src-stemdist]: [[source-stemdist]]
+[^src-dynags]: [[source-dynags]]

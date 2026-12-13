@@ -8,8 +8,8 @@ tags:
   - spatio-temporal
   - bias-variance-tradeoff
 created: 2026-05-07
-last_updated: 2026-05-30
-source_count: 1
+last_updated: 2026-12-13
+source_count: 2
 confidence: medium
 status: active
 ---
@@ -29,6 +29,7 @@ status: active
 | 纯时间（反馈驱动） | ACI, AgACI, DtACI | 对近期变化敏感 | 系统性覆盖不足，突变期区间方差高 |
 | 纯时间（折扣） | Bayesian CP | 最坏情况保护 | 结构滞后，冲击过后区间过宽不回缩 |
 | 时空解耦 | SA-BCP | 兼顾两者 | 需调优 $K$ |
+| 时空联合邻域 | [[source-staci|STACI]] | 单一归一化距离覆盖时空，无需门控调参 | 离线插值且邻居等权，不做通道解耦[^src-staci] |
 
 核心洞见：仅依赖时间维度忽视了局部状态依赖关系。看似前所未有的突变往往是历史状态的**重现**。[^src-sa-bcp]
 
@@ -113,5 +114,7 @@ $K$ 不仅是超参数，它是资产"状态-噪声比"的物理表示。[^src-s
 - [[conformal-prediction]] — 共形预测基础框架
 - [[bayesian-conformal-prediction]] — 纯时间基线方法的结构滞���
 - [[adaptive-conformal-inference]] — 纯反馈方法的覆盖不足
+- [[source-staci]] — 与双通道门控相对的时空联合距离近邻局部共形方案（NeurIPS 2025）
 
 [^src-sa-bcp]: [[source-sa-bcp]]
+[^src-staci]: [[source-staci]]

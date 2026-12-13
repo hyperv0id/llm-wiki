@@ -7,8 +7,8 @@ tags:
   - dynamic-graph
   - meta-learning
 created: 2026-06-08
-last_updated: 2026-06-08
-source_count: 1
+last_updated: 2026-12-13
+source_count: 2
 confidence: medium
 status: active
 ---
@@ -48,5 +48,7 @@ The Meta Dynamic Graph concept represents a shift from "dynamics as an add-on" (
 - [[dynamic-graph-qualification]] — DGQ module for edge qualification
 - [[gwnet]] — GWNet, static learned adjacency (no dynamics)
 - [[traffic-forecasting]] — Traffic forecasting overview
+- [[source-dynags]] — DynAGS（NeurIPS 2025）：与全模型动态化正交，各节点仅凭自身局部历史时序交叉注意力逐时间步生成稀疏掩码与时变图增量，聚焦降低跨节点通信开销[^src-dynags]
 
 [^src-metadg]: [[source-metadg]]
+[^src-dynags]: [[source-dynags]]

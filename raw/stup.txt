@@ -1,0 +1,1157 @@
+                                                            Expert Systems With Applications 238 (2024) 122143
+
+
+                                                                  Contents lists available at ScienceDirect
+
+
+                                                       Expert Systems With Applications
+                                                         journal homepage: www.elsevier.com/locate/eswa
+
+
+
+
+Spatial–temporal uncertainty-aware graph networks for promoting accuracy
+and reliability of traffic forecasting
+Xiyuan Jin, Jing Wang, Shengnan Guo ∗, Tonglong Wei, Yiji Zhao, Youfang Lin, Huaiyu Wan
+School of Computer and Information Technology, Beijing Jiaotong University, Beijing 100044, China
+Beijing Key Laboratory of Traffic Data Analysis and Mining, Beijing 100044, China
+
+
+
+ARTICLE               INFO                               ABSTRACT
+
+Keywords:                                                Providing both point estimation and uncertainty quantification for traffic forecasting is crucial for supporting
+Traffic forecasting                                      accurate and reliable services in intelligent transportation systems. However, the majority of existing traffic
+Uncertainty quantification                               forecasting works mainly focus on point estimation without quantifying the uncertainty of predictions.
+Spatial–temporal graph data mining
+                                                         Meanwhile, existing uncertainty quantification (UQ) methods fail to capture the inherent static characteristics
+                                                         of traffic uncertainty along both the spatial and temporal dimensions. Directly equipping the traffic forecasting
+                                                         works with uncertainty quantification techniques may even damage the prediction accuracy. In this paper, we
+                                                         propose a novel traffic forecasting model aiming at providing point estimation and uncertainty quantification
+                                                         simultaneously, called STUP. Compared to the traditional graph convolution networks (GCNs), our framework
+                                                         is able to incorporate uncertainty quantification into traffic forecasting to further improve forecasting
+                                                         performance. Specifically, we first develop an adaptive strategy to initialize uncertainty distribution. Then
+                                                         a kind of spatial–temporal uncertainty layer is carefully designed to model the evolution process of both the
+                                                         traffic state and its corresponding uncertainty, along with a gated adjusting unit to avoid error information
+                                                         propagation. Finally, we propose a novel constraint loss to further help improve the forecasting accuracy and
+                                                         to alleviate the training difficulty caused by the lack of uncertainty labels. Experiments on five real-world
+                                                         traffic datasets demonstrate that STUP outperforms the state-of-the-art baselines on both the traffic prediction
+                                                         task and uncertainty quantification task.
+
+
+
+1. Introduction                                                                               recent example, unprecedented volumes of crowds gathering in Chen
+                                                                                              Yi Square on New Year’s Eve of 2015, the crowd monitoring system
+    As a core component of Intelligent Transportation System (ITS)                            of Shanghai failed to accurately predict the abnormal variations and
+(Callefi et al., 2022; Jiang & Luo, 2022; Liu et al., 2022), traffic                          hence led to a disastrous stampede that killed 36 people (Zhang, Zheng,
+forecasting draws increasing attention from both academic and industry                        & Qi, 2017). If both of these algorithms had the capability to attribute
+domains. It plays a vital role in traffic scheduling and public risk assess-                  a substantial degree of uncertainty to their uncertain predictions, the
+ment. By predicting future traffic states in advance, the government is                       system might have been able to make more informed decisions and
+able to foresee potential risks and avoid possible accidents or casualties
+                                                                                              prevent potential disasters.
+by timely and reasonable traffic control.
+                                                                                                  Most existing works, however, focus on point estimates that fail
+    In practical applications, accurate and reliable traffic forecasting
+                                                                                              to quantify the potential uncertainty in prediction results, therefore
+is challenging due to the spatial–temporal uncertainty caused by road
+                                                                                              usually leading to over-confident estimation and neglect of potential
+emergencies and inherent human randomness (Zhou, Wang, Xie, Qiao,
+& Li, 2021). For instance, in August 2018, a wildfire broke out in                            risk in public transportation (Oeschger, Carroll, & Caulfield, 2020).
+Northern California, causing road closures and traffic disruptions. How-                      Thus, this paper aims to model the uncertainty of traffic data in order
+ever, traffic flow prediction algorithms failed to accurately predict                         to promote both the accuracy and reliability of traffic forecasting from
+the resulting traffic congestion, leading to widespread gridlock and                          a parametric point of view predicting a Gaussian distribution.
+chaos on the roads (Wong, Walker, & Shaheen, 2021). In a second
+
+
+     The code (and data) in this article has been certified as Reproducible by Code Ocean: (https://codeocean.com/). More information on the Reproducibility
+Badge Initiative is available at https://www.elsevier.com/physical-sciences-and-engineering/computer-science/journals.
+  ∗ Corresponding author at: School of Computer and Information Technology, Beijing Jiaotong University, Beijing 100044, China.
+     E-mail addresses: xiyuanjin@bjtu.edu.cn (X. Jin), wj@bjtu.edu.cn (J. Wang), guoshn@bjtu.edu.cn (S. Guo), weitonglong@bjtu.edu.cn (T. Wei),
+yijizhao@bjtu.edu.cn (Y. Zhao), yflin@bjtu.edu.cn (Y. Lin), hywan@bjtu.edu.cn (H. Wan).
+
+https://doi.org/10.1016/j.eswa.2023.122143
+Received 3 January 2023; Received in revised form 11 October 2023; Accepted 11 October 2023
+Available online 18 October 2023
+0957-4174/© 2023 Elsevier Ltd. All rights reserved.
+X. Jin et al.                                                                                                                   Expert Systems With Applications 238 (2024) 122143
+
+
+                                                                                                 Long, Jiang, & Zhang, 2019; Zheng, Fan, Wang, & Qi, 2020) drops sig-
+                                                                                                 nificantly when heteroscedastic uncertainty increases. The main reason
+                                                                                                 for this phenomenon is that these existing works only learn the complex
+                                                                                                 spatial–temporal dependencies among traffic data in a blind way while
+                                                                                                 ignoring the heteroscedastic uncertainty of traffic data and its influence
+                                                                                                 on the traffic state. Unreliable spatial–temporal dependencies will be
+                                                                                                 extracted when non-recurring patterns appear, and error information
+                                                                                                 propagation will be further exacerbated as forward propagation goes
+                                                                                                 deeper. Therefore, modeling heteroscedastic uncertainty propagation
+                                                                                                 and the interactions between uncertainty and traffic state is necessary
+                                                                                                 to avoid error information propagation and improve the accuracy and
+                                                                                                 reliability of traffic forecasting.
+                                                                                                     Besides, uncertainty learning in most scenarios is difficult, especially
+                                                                                                 in the training phase, since the label of uncertainty is hard to obtain in
+Fig. 1. The hourly variance of the speed recorded by each sensor in PEMSD7-M is                  practice. A common way (Chen, Kang, Chen, & Wang, 2020; Salinas,
+counted. We select intervals with the largest variance of all stations in the road network       Flunkert, Gasthaus, & Januschowski, 2020; Wang, Lu et al., 2019) to
+and plot statistical distribution along (a) temporal dimension: hours in a day and (b)           solve this problem is to assume the prediction values or hidden features
+spatial dimension: different degrees of sensors.                                                 follow the Gaussian distribution (Chen, Li, Duan, Zhou, & Lu, 2022;
+                                                                                                 Hong, Liu, Li, & Qu, 2022) and incorporate uncertainty estimation
+                                                                                                 (variance) and the prediction estimation (mean) into the negative log-
+    In general, the spatiotemporal uncertainty contains the essential                            likelihood error (NLE) loss to guide model training. However, NLE
+randomness of traffic data and the shortcomings of model learning,                               loss cannot directly measure the gap between the variance in Gaussian
+which can be decomposed into epistemic and aleatoric (Kendall & Gal,                             distribution and its corresponding ground truth. It is to say uncer-
+2017). Epistemic uncertainty accounts for uncertainty in the model                               tainty learning lacks direct goals. Unlike point estimation, it can use
+parameters caused by the lack of observations, which can be reduced                              MAE or RMSE as a loss function to optimize learning directly. Conse-
+with sufficient training data. Aleatoric uncertainty captures the inher-                         quently, existing methods need to balance forecasting and uncertainty
+ent randomness in the observations, which cannot be easily reduced                               quantification well. How to simultaneously promote the accuracy and
+                                                                                                 reliability of traffic forecasting needs careful designs.
+by increasing training data—the main focus of this paper. It can be
+                                                                                                     To address the challenges mentioned above, we propose a novel
+further classified into homoscedastic uncertainty and heteroscedastic un-
+                                                                                                 traffic forecasting model aiming at providing point estimation and un-
+certainty. With regard to the first item, homoscedastic uncertainty is
+                                                                                                 certainty quantification simultaneously, called Spatial- T emporal
+decided by the intrinsic static characteristics of data, which could be
+                                                                                                 U ncertainty-aware graph networks for Promoting traffic forecasting ac-
+explained by the recording time of traffic data and the road structures.
+                                                                                                 curacy and reliability (STUP). We model our learning process using a
+For better understanding, we make statistics on the variance (as an
+                                                                                                 Gaussian distribution, with the goal of offering both mean and variance
+indicator of homoscedastic uncertainty) of traffic speed, as illustrated                         estimations to quantify potential fluctuations. In STUP, we propose
+in Fig. 1. Concretely, we first partition the PEMSD7-M dataset along the                         a novel traffic uncertainty learning mechanism that learns the two
+temporal dimension into intervals and measure the variance of traffic                            aspects of aleatoric uncertainty and finally assists spatial–temporal
+data for each station over each interval within one hour. Then, we                               data forecasting. To be specific, we design an adaptive strategy to
+select the top 25% largest variance intervals and draw the distribution                          learn the intrinsic homoscedastic uncertainty of traffic data. As for the
+histogram of hourly intervals along the temporal dimension and the                               heteroscedastic uncertainty, it is effectively captured by a well-designed
+distribution histogram of stations’ degrees along the spatial dimension.                         two-stream Spatial–Temporal Uncertainty Layer (STUL). In each STUL,
+We find that traffic speed tends to show large variance during rush                              a Spatial–Temporal Uncertainty-aware Block (STUB) is developed to
+hours and among stations with medium degrees. In other words, the                                model the evolution of traffic state and traffic uncertainty simultane-
+homoscedastic uncertainty enjoys a nice property of spatial–temporal                             ously, and a Gated Adjusting Unit (GAU) is developed to model the
+correlations, which depend on specific time and location. Existing                               interactions between uncertainty and traffic states and further avoid
+deep uncertainty quantification (UQ) methods have been studied for                               error information propagation. After that, a novel loss function is
+years and obtained great success in improving models’ robustness and                             proposed to assist NLE loss in finding the optimal solution for both
+interpretability (Abdar et al., 2021; Chehibi, Ferchichi, & Farah, 2022;                         two tasks. Overall, the contributions of this work are summarized as
+Kendall & Gal, 2017; Kong, Sun, & Zhang, 2020; Pei, Li, & Liu, 2022).                            follows.
+However, none of them explore uncertainty with the considerations of
+                                                                                                     • We propose an adaptive strategy to explicitly model the ho-
+inherent static characteristics of traffic data. Directly adopting these
+                                                                                                       moscedastic uncertainty of traffic data based on the learnable
+uncertainty quantification methods (Gal & Ghahramani, 2016a, 2016b;                                    spatial–temporal embeddings, which capture the intrinsic char-
+Gal, Hron, & Kendall, 2017; Wang, Lu et al., 2019; Wu et al., 2021)                                    acteristics of traffic data.
+in the spatial–temporal traffic data forecasting task may even damage                                • We establish the spatial–temporal evolving process of the traf-
+the prediction accuracy. Therefore, how to take the static spatial and                                 fic hidden state and the uncertainty hidden state through the
+temporal characteristics into account so as to effectively model the                                   proposed Spatial–Temporal Uncertainty-aware Blocks. Besides, a
+homoscedastic uncertainty of traffic data and simultaneously benefit                                   Gated Adjusting Unit is designed to adjust these two states and
+the traffic forecasting task is desired.                                                               avoid error information propagation.
+    With regard to the second item, heteroscedastic uncertainty depends                              • We design a novel constraint loss to restrict the mean and vari-
+on the dynamic inputs to the model, i.e., some inputs tend to have more                                ance of the output, which not only alleviates the problem of
+uncertain factors than others. For example, non-recurring (e.g., acci-                                 lacking uncertainty labels but also promotes the accuracy of
+dent) patterns usually contain more heteroscedastic uncertainty than                                   forecasting.
+recurring (e.g., daily and rush hour) ones since the former may trigger                              • We conduct extensive experiments on five real-world traffic
+some unforeseen effects. According to a recent study (Lee et al., 2021),                               datasets. The experimental results show that STUP significantly
+the performance of numerous existing works (Bai, Yao, Li, Wang, &                                      outperforms the state-of-the-art traffic forecasting and uncertainty
+Wang, 2020; Choi, Choi, Hwang, & Park, 2022; Fang, Long, Song, &                                       quantifying methods. Meanwhile, we conduct an ablation study
+Xie, 2021; Guo, Lin, Feng, Song and Wan, 2019; Guo, Lin, Wan, Li, &                                    to prove that uncertainty quantification in STUP is beneficial for
+Cong, 2021; Li, Yu, Shahabi, & Liu, 2017; Li & Zhu, 2021; Wu, Pan,                                     promoting forecasting accuracy.
+
+                                                                                             2
+X. Jin et al.                                                                                                      Expert Systems With Applications 238 (2024) 122143
+
+
+2. Related works                                                                 the requirement of a factorized spatial-only and temporal-only mod-
+                                                                                 ule. STGODE (Fang et al., 2021) captures spatial–temporal dynamics
+2.1. Traffic forecasting                                                         through a tensor-based ordinary differential equation. STG-NCDE de-
+                                                                                 signs temporal and spatial neural control differential equations for
+    Traffic forecasting has been studied for decades and plays a signifi-        traffic forecasting, respectively. Though these methods can exploit
+cant role in many real-world applications. In the early stage, traditional       correlations from data, they inevitably introduce noise signals while
+time-series methods are widely used, like ARIMA (Yang et al., 2021),             aggregating information due to the inability to distinguish high or low
+VAR (Lu, Zhou, Wu, Jiang, & Cui, 2016), and Kalman filtering (Zhou               uncertainty in traffic signals. Consequently, the majority of existing
+et al., 2019). However, such time series models usually rely on the sta-         spatial–temporal forecasting methods fail to provide satisfactory re-
+tionarity assumption, which is often violated. Shallow machine learning          sults, especially in certain intervals with high uncertainty, like rush
+models can handle complex dependencies and deliver better results                hours.
+with the help of handcrafted features, such as support vector regression
+(SVR) (Ara, Maia, Louzada, & Macêdo, 2022), KNN (Wang, Ji, Yu and                2.2. Uncertainty quantification
+et al, 2019).
+    Lastly, deep learning methods dominate today’s literature because                 Today, deep learning methods are able to learn powerful representa-
+of their strong abilities for automatic feature extraction and repre-            tions, while they have poor performance at quantifying uncertainty. In
+sentation. Recurrent neural networks (RNNs) and their variants have              fact, it is necessary to quantify uncertainty, i.e., to predict the potential
+successfully modeled temporal correlations of traffic series, for in-            distribution of traffic so that we can be aware of possible dangerous
+stance, LSTM (Zhao, Chen, Wu, Chen, & Liu, 2017), GRU (Chung,                    accidents. For instance, some specific traffic management measures can
+Gulcehre, Cho, & Bengio, 2014), TCNs (Yu & Koltun, 2015). However,               be conducted in advance when a prediction point is an extreme outlier
+they ignore the spatial information, which makes it difficult for them           with high confidence.
+to handle complex spatial–temporal data. Hence, some work (Guo,                       Bayesian neural networks (BNNs) and their variants (Izmailov,
+Lin, Li, Chen and Wan, 2019; Lin, Feng, Lu, Li, & Jin, 2019; Yang,               Vikram, Hoffman, & Wilson, 2021; Li, Chen, Carlson, & Carin, 2016;
+Wang, Yu, Ren, & Xie, 2018; Yao et al., 2018; Zhang et al., 2017)                Wang & Yeung, 2016) are able to model epistemic uncertainty by
+partition the region into uniform grid cells and integrate Convolutional         imposing probability distributions over model parameters. They are
+Neural Networks (CNNs) and RNN to predict the traffic volumes. ST-               realized by first specifying prior distributions for neural net parameters,
+ResNet (Zhang et al., 2017) utilizes a deep residual CNN network to              then inferring parameter posteriors and further integrating them to
+predict citywide crowd flow, where the strong power of the residual              make predictions. However, both specifying the prior distributions and
+network is exhibited. ConvLSTM (Yang et al., 2018) based on critical             obtaining exact posterior inferences are hard work. Recently, several
+road sections is built by using traffic speed as the input to forecast           approximate inference methods (Abdar et al., 2021; Louizos & Welling,
+the traffic evolution of global networks. Yao et al. (2018) put for-             2017; Wu et al., 2018) are proposed for BNNs. But all of them require
+ward DMVST-Net that consists of semantic view, spatial view, and                 different training methods for the neural network and introduce extra
+temporal view jointly capture spatial and temporal dependencies for              model parameters, sometimes even double. Gal et al. propose the Monte
+traffic prediction. Despite impressive results that have been achieved,          Carlo dropout framework (Gal & Ghahramani, 2016a, 2016b; Gal et al.,
+all the above-mentioned methods need to transfer the traffic data to             2017), which can be directly applied to the previously trained model.
+image-grid data, which destroys the natural connection of the road               Specifically, it applies stochastic dropouts after each hidden layer
+network.                                                                         and views output approximately as a random sample generated from
+    Several recent efforts (Bai et al., 2020; Guo, Lin, Feng et al., 2019;       the posterior predictive distribution. Other methods are devoted to
+Guo et al., 2021; Li et al., 2017; Li & Zhu, 2021; Song, Lin, Guo,               incorporating uncertainty into the loss function and optimizing neural
+& Wan, 2020; Wu et al., 2020, 2019; Yu, Yin, & Zhu, 2017; Zhang                  networks directly by back-propagation (Chen et al., 2020; Gasthaus
+et al., 2018; Zhao et al., 2019; Zheng et al., 2020) have investigated           et al., 2019; Salinas et al., 2020; Wang, Lu et al., 2019; Wu et al., 2021).
+spatial–temporal graph neural networks (STGNNs), where each node                      The most representative works, such as DeepAR (Salinas et al.,
+represents a traffic station, and the edges are indicated by the road            2020), estimate the probability distribution of the entire time series and
+networks. DCRNN (Li et al., 2017) employs bi-directional random                  allow for the automation of optimal decision-making under uncertainty.
+walks to model spatial dependency. It combines GRU with diffusion                They usually assume a Gaussian distribution on the output. However,
+graph convolution to capture temporal dynamics. STGCN (Yu et al.,                relevant parameters of distribution have no exact constraints based
+2017) employs a generalization of Chebnet (Defferrard, Bresson, &                on NLE loss, especially for variance (viewed as uncertainty), which
+Vandergheynst, 2016) to capture the spatial correlations of traffic data.        lacks ground truth. MIS-Regression (Wu et al., 2021) and Quantile-
+SST-GNN (Roy, Roy, Ahsan Ali, Amin and Rahman, 2021) proposes                    Regression (Gasthaus et al., 2019) are able to predict intervals by
+to directly utilize the representation of different hop neighbors to             adjusting their output layers and do not require explicit likelihood
+explicitly focus on the spatial dependency of traffic intensity from road        functions, while they still remain two shortcomings: (i) they do not
+junctions at different hop distances. However, they generally only uti-          explicitly model the evolution of uncertainty in spatial–temporal data;
+lize the local and fixed graph structures predefined by traffic topology         (ii) they are usually adopted as an adjustment on loss function on other
+or similarity of time series (Li & Zhu, 2021). For better capturing the          base models but are unable to improve the prediction ability based on
+dynamic relations among neighbor nodes, GMAN (Zheng et al., 2020)                learned uncertainty.
+utilizes node2vec (Grover & Leskovec, 2016) and demonstrates the                      STUaNet (Zhou et al., 2021) is a pioneer work related to the topic of
+effectiveness of the attention mechanism in modeling the dynamics of             this paper, quantifying data uncertainty by means of internal sequence
+traffic data. ASTGNN (Guo et al., 2021) extends Transformer (Vaswani             similarities and external factors. It designs a re-calibration bridge to
+et al., 2017) with a trend-aware attention mechanism and considers pe-           leverage the learned uncertainty to boost prediction performance. How-
+riodicity and spatial heterogeneity of traffic data. Regarding the global        ever, external factors, especially those significantly impacting traffic
+correlations, Graph WaveNet (Wu et al., 2019) adds an adaptive term              states (like urban events or traffic accidents), are often hard to gather
+by generating a learnable correlation matrix to extend diffusion convo-          comprehensively. Further, the factors affecting uncertainty are often
+lution from DCRNN. AGCRN (Bai et al., 2020) keeps adaptive term only             unclear for searching in advance. It is difficult to seek out the exact
+and still achieves superior performance. Furthermore, USTGCN (Roy,               factors that determine uncertainty. In contrast, our work focuses on
+Roy, Ali, Amin and Rahman, 2021) captures complex spatiotempo-                   a more general setting of the spatial–temporal graph data prediction
+ral dependencies between nodes across different timestamps without               problem, where only the time series of each station is needed.
+
+                                                                             3
+X. Jin et al.                                                                                                                    Expert Systems With Applications 238 (2024) 122143
+
+
+
+
+Fig. 2. The framework of STUP. It consists of a Spatial–Temporal State Initialization Block, multiple Spatial–Temporal Uncertainty Layers, and Prediction Layers. The traffic inputs
+are first transformed by a linear layer, then passed along with the sampled initial uncertainty state to the Spatial–Temporal Uncertainty Layer. Each Spatial–Temporal Uncertainty
+Layer has a Spatial–Temporal Uncertainty Block (STUB) and a Gated Adjusting Unit (GAU). The STUB models the spatial–temporal evolving process and the GAU guides the
+information propagating after STUB. Besides, the Prediction Layer adopts a gated mechanism to ensure the stability of the traffic output.
+
+
+3. Preliminaries                                                                             designed to model the interactions between the two states and further
+                                                                                             avoid error information propagation. Finally, a new constraint loss is
+    We first present the necessary definitions and the problem descrip-                      carefully designed to enhance NLE loss and balance the traffic forecast-
+tion as follows.                                                                             ing target and the uncertainty quantification target. We will elaborate
+                                                                                             on each component in the following sections.
+Definition 3.1 (Traffic Signal Matrix). The observations on the traf-
+fic network 𝐺 at time slice 𝑡 are denoted by a traffic signal matrix                         4.1. Spatial–temporal state initialization block
+𝐗𝑡 = (𝐱𝑡,𝑣1 , 𝐱𝑡,𝑣2 , … , 𝐱𝑡,𝑣𝑁 )𝑇 ∈ R𝑁×𝑑 . We define a traffic network as an
+undirected graph 𝐺 = (𝑉 , 𝐸), where 𝑉 is a set of |𝑉 | = 𝑁 nodes and                             We propose an adaptive strategy to initialize the homoscedastic
+each node corresponds to a traffic station. 𝐱𝑡,𝑣∗ ∈ R𝑑 denotes the feature                   uncertainty of traffic data. Unlike the observed traffic states, capturing
+vector of node 𝑣∗ at time 𝑡 and 𝑑 is the number of features.                                 and mapping the uncertainty state into the hidden space is challeng-
+                                                                                             ing due to its inherent randomness. We represent the initial static
+                                                                                             uncertainty by a Gaussian distribution and then sample the initial
+Definition 3.2 (Problem Description). Given a sequence of historical
+                                                                                             uncertainty state. Consequently, the intrinsic randomness contained in
+𝑇 steps traffic signals, our goal is to learn a function 𝑓 to predict
+                                                                                             traffic uncertainty can be simulated and fitted during each sampling
+two values at each timestep corresponding to the predicted mean and
+                                                                                             process.
+variance to parameterize the Gaussian distributions that the traffic
+                                                                                                 As traffic aleatoric uncertainty shows intrinsic characteristics in
+data follow. Specifically, we predict the next 𝑃 steps traffic signals
+                                                                                             both temporal and spatial dimensions, we introduce a learnable spatial
+𝐗̂ 𝑡+1∶𝑡+𝑃 (i.e., mean) and quantify the associated uncertainty 𝝈̂ 𝑡+1∶𝑡+𝑃
+                                                                                             embedding 𝐄𝑆 ∈ R𝑁×𝐹 to represent the static characteristics of stations
+(i.e., variance). The mapping relation is represented as follows:
+                                                                                             on the traffic network. Meanwhile, we introduce a learnable temporal
+           𝑓 (⋅)                                                                             embedding for each time slice of time-of-day and day-of-week and use
+[𝐗𝑡−𝑇 ∶𝑡 ] → [𝐗̂ 𝑡+1∶𝑡+𝑃 , 𝝈̂ 𝑡+1∶𝑡+𝑃 ]                                            (1)
+                                                                                             𝐄𝑇 ∈ R𝑇 ×𝐹 to denote the static characteristics of the time slices of the
+where 𝐗𝑡−𝑇 ∶𝑡 ∈ R𝑇 ×𝑁×𝑑 and 𝐗̂ 𝑡+1∶𝑡+𝑃 , 𝝈̂ 𝑡+1∶𝑡+𝑃 ∈ R𝑃 ×𝑁×𝑑 .                              input sequence. The corresponding spatial–temporal embedding for the
+                                                                                             input sequence can be acquired by a broadcast add operation on the
+4. Methodology                                                                               spatial embedding and the temporal embedding, which is denoted as
+                                                                                             𝐄 ∈ R𝑇 ×𝑁×𝐹 . Then, the mean and variance of the Gaussian distribution,
+    To effectively model the aleatoric uncertainty of traffic data in                        which the initial hidden state of uncertainty follows, can be learned by
+both the spatial and temporal dimensions so as to simultaneously                             multi-layer perceptrons:
+promote the accuracy and the reliability of traffic forecasting, we
+                                                                                             [𝝁(0) , 𝝈 (0) ] = (ReLU(𝐄𝐖(0)
+                                                                                                                       𝑈
+                                                                                                                           ))𝐖(1)
+                                                                                                                              𝑈
+                                                                                                                                                                                (2)
+propose the STUP, as illustrated in Fig. 2. It consists of mainly two
+components, a Spatial–Temporal State Initialization block and multiple                       where 𝝁(0) , 𝝈 (0) ∈ R𝑇 ×𝑁×𝐹 , and 𝐖(0)
+                                                                                                                                 𝑈
+                                                                                                                                     ∈ R𝐹 ×𝐹 , 𝐖(1)
+                                                                                                                                                𝑈
+                                                                                                                                                    ∈ R𝐹 ×2𝐹
+                                                                                                                                                           denote the
+Spatial–Temporal Uncertainty Layers, which is responsible for captur-                        trainable projection matrices.
+ing the homoscedastic uncertainty and the heteroscedastic uncertainty,                           For implementation, we use the ‘‘reparameterization trick’’ (Doer-
+respectively. Specifically, to take full use of the intrinsic homoscedastic                  sch, 2016; Kingma & Welling, 2013; Rezende, Mohamed, & Wierstra,
+uncertainty characteristics along spatial and temporal dimensions as                         2014) to sample the initial state of uncertainty from the above Gaussian
+described in the Introduction, the Spatial–Temporal State Initialization                     distributions. Mathematically,
+                                                                                                                    √         we first sample 𝜖 ∼ 𝑁(𝟎, 𝐈) and then
+Block leverages a data-driven adaptive strategy to initialize the uncer-                     compute 𝐮(0)    (0)
+                                                                                                      𝑡,𝑣 = 𝝁𝑡,𝑣 +𝜖⊙        𝝈 (0)          (0)
+                                                                                                                              𝑡,𝑣 , where 𝐮𝑡,𝑣 is a element in 𝐔
+                                                                                                                                                                (0) ∈ R𝑇 ×𝑁×𝐹 ,
+tainty state. To better simulate the real-world traffic uncertainty, we
+                                                                                             which denotes the initialized hidden state of uncertainty.
+further continuously modify it with the heteroscedastic parts, which
+                                                                                                 At the same time, we map the input traffic signals into the hidden
+can be learned from establishing the spatial–temporal evolving process
+                                                                                             state with a linear projection as follows:
+for both the traffic and uncertainty state in the Spatial–Temporal
+Uncertainty-aware Block (STUB). The Gated Adjusting Unit (GAU) is                            𝐇(0) = 𝐗𝐖(0)
+                                                                                                      𝐻
+                                                                                                                                                                                (3)
+
+                                                                                         4
+X. Jin et al.                                                                                                                          Expert Systems With Applications 238 (2024) 122143
+
+
+where 𝐇(0) ∈ R𝑇 ×𝑁×𝐹 , 𝐖(0)
+                        𝐻
+                            ∈ R𝑑×𝐹 .
+                                                                                      (𝑙)
+                                                                                     𝐙𝑈   = ReLU(𝐌(𝑙)
+                                                                                                  𝑇
+                                                                                                      𝐔̄ (𝑙) 𝐖(𝑙)
+                                                                                                              𝑇
+                                                                                                                  )                                                                  (9)
+4.2. Spatial–temporal uncertainty layer
+                                                                                           Spatial Uncertainty-aware Block. The traffic condition, as well
+    For capturing the evolutions of the traffic state and its correspond-            as the corresponding potential risk, is dynamically affected by other
+ing heteroscedastic uncertainty state, we design a two-stream Spatial–               roads with different impacts in the spatial dimension. For example,
+Temporal Uncertainty-aware Block. In addition, in order to adjust the                traffic accidents in neighboring regions are usually affected by each
+learned spatial–temporal representation and avoid the accumulated                    other due to the road connections and traffic flows (Wang, Lin, Guo,
+error caused by the propagation of the traffic state with high uncer-                & Wan, 2021). Such spatial correlations are determined by both the
+tainty, we propose a Gated Adjusting Unit, which can adjust the traffic              real-time traffic conditions and the inherent static attributes of each
+state and its corresponding uncertainty state timely. Besides, we expect             station. Therefore, we first concatenate the traffic hidden state with
+such interaction between the traffic states and uncertainty states could             the spatial embedding together as the input and adopt the scaled dot-
+effectively describe the dynamics of the inputs (i.e., heteroscedastic               product approach to compute the attention score. Formally, at time step
+uncertainty).                                                                        𝑡𝑖 , the correlation between station 𝑣𝑗 and 𝑣 is defined as:
+
+                                                                                                    ⟨𝐳𝑡(𝑙),𝑣 ∥ 𝐞𝑡𝑖 ,𝑣𝑗 , 𝐳𝑡(𝑙),𝑣 ∥ 𝐞𝑡𝑖 ,𝑣 ⟩
+4.2.1. Spatial–temporal uncertainty-aware block                                      𝜷 (𝑙)
+                                                                                                        𝑖 𝑗
+                                                                                                                 √
+                                                                                                                            𝑖
+                                                                                                                                                                                   (10)
+                                                                                       𝑣𝑗 ,𝑣,𝑡𝑖 =
+    Since traffic state and uncertainty are two aspects of traffic data, we                                          2𝐹
+consider identical architecture for traffic and uncertainty state to model                                         exp(𝜷 𝑣(𝑙),𝑣,𝑡 )
+                                                                                     𝐌(𝑙)
+                                                                                                                              𝑗    𝑖
+the spatial–temporal evolution. As shown in Fig. 3(a), the STUB in-                       (𝑣𝑗 , 𝑣, 𝑡𝑖 ) = ∑                                                                        (11)
+                                                                                      𝑆                                      (𝑙)
+cludes a Temporal Uncertainty-aware Block and a Spatial Uncertainty-                                             𝑣𝑟 ∈ exp(𝜷 𝑣 ,𝑣 ,𝑡 )
+                                                                                                                                   𝑗   𝑟 𝑖
+aware Block. We denote the input to the 𝑙th Spatial–Temporal Uncer-
+tainty Layer as 𝐇(𝑙) and 𝐔(𝑙) , where the traffic and uncertainty hidden             where 𝜷 𝑣(𝑙),𝑣,𝑡 denotes the correlation between vertex 𝑣𝑗 and 𝑣. 𝐌(𝑙)
+                                                                                                                                                          𝑆
+                                                                                                                                                             ∈
+                                                                                                𝑗    𝑖
+state of vertex 𝑣𝑗 at time step 𝑡𝑖 is represented as 𝐡(𝑙)               (𝑙)          R𝑁×𝑁×𝑇 is the attention score indicating the importance of vertex 𝑣 to
+                                                            𝑡𝑖 ,𝑣𝑗 and 𝐮𝑡𝑖 ,𝑣𝑗
+respectively. The outputs of the 𝑙th STUB are denoted as 𝐇      ̃ and 𝐔̃ (𝑙) .
+                                                                  (𝑙)                𝑣𝑖 . Here, we use a fully connected graph to capture the global correla-
+It should be mentioned that the residual connection (He, Zhang, Ren,                 tions. It is beneficial for the evolution of both traffic and uncertainty
+& Sun, 2016) and layer normalization (Ba, Kiros, & Hinton, 2016) are                 state since similar global stations own similar evolution patterns and
+used inside each block.                                                              risks.
+    Temporal Uncertainty-aware Block. The traffic conditions of a                         Once the attention score is obtained, the traffic and uncertainty
+road are affected by the dynamic recent traffic conditions and the in-               hidden states are updated by the same module based on the parameter-
+herent static time characteristics simultaneously since traffic congestion           sharing strategy as follows:
+usually occurs in the morning and evening rush hours. Thus, we first                 ̃ (𝑙) = ReLU(𝐌(𝑙) 𝐙(𝑙) 𝐖(𝑙) )
+                                                                                     𝐇                                                                                             (12)
+                                                                                                   𝑆 𝐻       𝑆
+adopt a temporal attention mechanism by incorporating both the traffic
+hidden state and temporal embedding to measure the correlations                                           (𝑙) (𝑙)
+                                                                                     𝐔̃ (𝑙) = ReLU(𝐌𝑆(𝑙) 𝐙𝑈  𝐖𝑆 )                                                                  (13)
+between different time steps.
+    Meanwhile, to perceive the uncertainty of the traffic hidden state                  Notice that we share parameters when processing the traffic and un-
+and capture the correlations between the uncertainties on each time                  certainty states, which enables these two states to evolve synchronously
+step, we use the same module based on the parameter sharing strategy                 in the spatial and temporal dimensions, as illustrated in Fig. 3(b).
+to process the uncertainty state.                                                    Besides, such a strategy largely reduces the parameters that need to
+    Specifically, we adopt 1D temporal convolution operations to cap-                be trained in the model.
+ture the changing local trend of the traffic series and the uncertainty
+series, whose effectiveness in dealing with the time series data has been            4.2.2. Gated Adjusting Unit
+proved in many works (Guo et al., 2021; Li et al., 2019). Formally,                      To timely adjust spatial–temporal dependencies and prevent aggre-
+                                                                                     gation of noise signals with high uncertainty during forward propa-
+̄ (𝑙) = 𝛷 ⋆ 𝐇(𝑙) = Conv(𝐇(𝑙) )
+𝐇                                                                         (4)        gation, we design a Gated Adjusting Unit (GAU) to adjust the traffic
+                                                                                     state and its corresponding uncertainty simultaneously. Specifically,
+𝐔̄ (𝑙) = 𝛷 ⋆ 𝐔(𝑙) = Conv(𝐔(𝑙) )                                           (5)        the update gate and reset gate are designed to adjust the unconfident
+                                                                                     traffic and incomplete uncertainty state. Finally, GAU helps the model
+where Conv(⋅) represents the temporal 1D convolution operator and its                to achieve better information propagation. Formally,
+kernel size is 𝑘. Then, we perform self-attention on the concatenation of
+the traffic hidden state and the spatial–temporal embedding. Formally,                            ̃ (𝑙) ∥ 𝐔̃ (𝑙) ]𝐖(𝑙) )
+                                                                                     𝐜 = sigmoid([𝐇                                                                                (14)
+                                                                                                                   𝑐
+for node 𝑣𝑗 , the correlation between the states on time step 𝑡𝑖 and 𝑡 is
+defined as:                                                                                       ̃ (𝑙) ∥ 𝐔̃ (𝑙) ]𝐖(𝑙) )
+                                                                                     𝐫 = sigmoid([𝐇                                                                                (15)
+                                                                                                                   𝑟
+             ⟨̄𝐡(𝑙)                ̄ (𝑙)
+                𝑡𝑖 ,𝑣𝑗 ∥ 𝐞𝑡𝑖 ,𝑣𝑗 , 𝐡𝑡,𝑣𝑗 ∥ 𝐞𝑡,𝑣𝑗 ⟩
+𝜶 (𝑙)
+  𝑡 ,𝑡,𝑣 =                 √                                              (6)                          ̃ (𝑙) ∥ 𝐔̃ (𝑙) ]𝐖(𝑙) )
+                                                                                     ̂ (𝑙) = tanh([𝐫 ⊗ 𝐇
+                                                                                     𝐇                                                                                             (16)
+  𝑖   𝑗                                                                                                                 ℎ
+                            2𝐹
+                          exp(𝜶 (𝑙)
+                                𝑡 ,𝑡,𝑣 )                                             𝐔̂ (𝑙) = tanh([𝐇
+                                                                                                    ̃ (𝑙) ∥ 𝐫 ⊗ 𝐔̃ (𝑙) ]𝐖(𝑙) )                                                     (17)
+𝐌(𝑙)
+                                   𝑖    𝑗                                                                                𝑢
+ 𝑇 𝑖
+     (𝑡 , 𝑡, 𝑣𝑗 ) = ∑                                                     (7)
+                        𝑇           (𝑙)
+                        𝑡𝑟 =0 exp(𝜶 𝑡𝑖 ,𝑡𝑟 ,𝑣𝑗 )
+                                                                                     𝐇(𝑙+1) = (𝟏 − 𝐜) ⊗ 𝐇
+                                                                                                        ̃ (𝑙) + 𝐜 ⊗ 𝐇
+                                                                                                                    ̂ (𝑙)                                                          (18)
+where ∥ denotes the concatenation operation, ⟨⋅, ⋅⟩ denotes the inner
+product operator, 𝐞𝑡,𝑣𝑗 denotes the spatial–temporal embedding for time
+                                                                                     𝐔(𝑙+1) = (𝟏 − 𝐜) ⊗ 𝐔̃ (𝑙) + 𝐜 ⊗ 𝐔̂ (𝑙)                                                        (19)
+𝑡 node 𝑣𝑗 in 𝐄. 𝜶 (𝑙)
+                  𝑡 ,𝑡,𝑣 denotes the importance of time step 𝑡𝑖 to time
+                           𝑖   𝑗
+step 𝑡, 𝐌(𝑙) ∈ R𝑇 ×𝑇 ×𝑁 is the normalized attention score indicating the             where 𝐜 ∈ R𝑇 ×𝑁×𝐹 and 𝐫 ∈ R𝑇 ×𝑁×𝐹 are the update gate and reset
+          𝑇
+importance between time steps. Once the attention score is obtained,                 gate respectively, 𝟏 ∈ R𝑇 ×𝑁×𝐹 indicates the ones matrix. ⊗ represents
+the traffic and uncertainty hidden state are updated as follows:                     the element-wise product. It should be mentioned that GAU couples
+                                                                                     uncertainty and traffic state tightly for each layer, which stabilizes the
+ (𝑙)
+𝐙𝐻   = ReLU(𝐌(𝑙)
+             𝑇
+                 ̄ (𝑙) 𝐖(𝑙) )
+                 𝐇      𝑇
+                                                                          (8)        optimization process.
+
+                                                                                 5
+X. Jin et al.                                                                                                                             Expert Systems With Applications 238 (2024) 122143
+
+
+                                                                                                    Most probabilistic prediction methods adopt a negative log-
+                                                                                                likelihood error (NLE) as the loss function, based on the assumption
+                                                                                                that the prediction values follow the Gaussian distributions. Formally,
+
+                                                                                                            ∑ 𝑁
+                                                                                                            𝑃 ∑
+                                                                                                𝐿NLE = −               log 𝑝(𝐱𝑡+𝑖,𝑗 |𝐗𝑡−𝑇 ∶𝑡,𝑗 )
+                                                                                                             𝑖=1 𝑗=1
+                                                                                                                                                                                      (26)
+                                                                                                          ∑
+                                                                                                          𝑃 ∑     ̂ 2𝑡+𝑖,𝑗
+                                                                                                            𝑁 log 𝝈
+                                                                                                                                     (𝐱𝑡+𝑖,𝑗 − ̂𝝁𝑡+𝑖,𝑗 )2
+                                                                                                     =                           +                          +𝐶
+                                                                                                          𝑖=1 𝑗=1
+                                                                                                                         2                2𝝈̂ 2𝑡+𝑖,𝑗
+
+                                                                                                where 𝐶 is a constant which can be omitted during training, 𝐗𝑡+1∶𝑡+𝑃
+                                                                                                is the ground truth.
+                                                                                                    However, although the NLE loss is an intuitive way to measure
+                                                                                                the probability of the occurrence of ground truth under the predicted
+                                                                                                Gaussian distribution, it does not directly measure the gap between the
+                                                                                                parameter of the Gaussian distribution and its corresponding ground
+                                                                                                truth. Especially for the variance, as it suffers from lacking exact
+                                                                                                labels (Gawlikowski et al., 2021), it is hard to be optimized by the
+                                                                                                logarithmic term and the denominator part in Eq. (26). At the same
+Fig. 3. (a) Spatial–Temporal Uncertainty-aware Block (STUB) consists of Temporal                time, NLE loss cannot balance the point estimation task and uncertainty
+Uncertainty-aware Block (TUB) and Spatial Uncertainty-aware Block (SUB). Spatial                learning task through this indirect connection.
+and temporal embeddings learned in 4.1 are used to assist complex spatial–temporal                  To overcome this problem, we propose a constraint loss to further
+correlation learning. (b) An illustration of sharing parameters in the STUB. Both traffic
+and uncertainty states are modeled with the same architecture.
+                                                                                                restrain the mean and the variance of Gaussian distributions in a direct
+                                                                                                way. Specifically, we adopt extra absolute error to restrain the mean
+                                                                                                and 𝛾 times of absolute error to restrain the variance:
+4.3. Prediction block and loss function                                                                   ∑
+                                                                                                          𝑃 ∑
+                                                                                                            𝑁
+                                                                                                𝐿cons =       (|𝐱𝑖,𝑗 − ̂𝝁𝑖,𝑗 | + |𝛾|𝐱𝑖,𝑗 − ̂𝝁𝑖,𝑗 | − 𝝈̂ 𝑖,𝑗 |)                        (27)
+                                                                                                          𝑖=1 𝑗=1
+    We design a prediction block to transform the output of the last
+Spatial–Temporal Uncertainty Layer into the expected prediction target                          where 𝛾 is a hyperparameter to control the range of variance. Mean-
+through two sublayers. In each sublayer, we first perform 1D convo-                             while, the constraint loss alleviates the problem of lacking labels of
+lution on the traffic and uncertainty states and then adopt a gated                             uncertainty. In this way, the prediction error is able to directly guide
+mechanism to fuse them together adaptively. Each sublayer can be                                the uncertainty learning by an appropriate range.
+formally described as follows:
+      ′              ′
+𝐇(𝑙 +1) = 𝛷 ⋆ 𝐇(𝑙 ) = Conv(𝐇(𝑙 ) )
+                                        ′
+                                                                                   (20)         Algorithm 1: Training Algorithm for STUP
+                                                                                                   Input: The observed traffic data X𝑡−𝑇 ∶𝑡 ; Learnable temporal
+    (𝑙′ +1)       (𝑙′ )              (𝑙′ )                                                                 embedding 𝐸 𝑇 ; Learnable spatial embedding 𝐸 𝑆 ;
+𝐔             =𝛷⋆𝐔        = Conv(𝐔           )                                     (21)
+                                                                                                           Training epoch 𝑀; Model layer 𝐿;
+                                                                                                   Output: The forecasting traffic output X̂ 𝑡+1∶𝑡+𝑃 and traffic
+          ′               ′      ′               ′
+𝐆𝐚𝐭𝐞(𝑙 ) = tanh([𝐇
+                 ̃ (𝑙 +1) ∥ 𝐔(𝑙 +1) ]𝐖(𝑙 ) )
+                                      𝑜                                            (22)                      uncertainty 𝝈̂ 𝑡+1∶𝑡+𝑃 ;
+                                                                                                                                                         𝑇  𝑆
+                                                                                                 1 Initialize the temporal and spatial embeddings 𝐸 , 𝐸 and the
+   ′
+          ̃ (𝑙′ +1) + 𝐆𝐚𝐭𝐞(𝑙′ ) ⊗ 𝐔(𝑙′ +1)                                                          model parameter 𝛩;
+𝐇(𝑙 +1) = 𝐇                                                                        (23)
+                                                                                                 2 for 𝑚 = 1, 2, … , 𝑀 do
+where 𝑙′ = 1, 2 and Conv(⋅) represents temporal convolution operator.                            3     Obtain traffic state distribution with Eq. (2);
+We set the number of output channels of the last layer to 𝑃 to get                               4     Obtain the initial traffic state 𝐻 (0) with Eq. (3);
+our desired output dimension. We eventually use the output 𝐇(2) , 𝐔(2)                           5     Sampling the initial traffic uncertainty 𝑈 (0) from traffic
+as the prediction targets 𝐗̂ (equivalent to ̂𝝁), and its corresponding                                  state distribution ;
+uncertainty quantification 𝝈̂ respectively.                                                      6     for 𝑙 = 1, 2, … , 𝐿 do
+    Thus, our proposed STUP model predicts two values at each time                               7         Learn uncertainty-aware temporal statics and dynamics,
+step, i.e., the mean ̂𝝁 and the variance 𝝈̂ to parameterize the Gaussian                                       and obtain hidden traffic state Z(𝑙)
+                                                                                                                                                𝐻
+                                                                                                                                                     and uncertainty Z(𝑙)
+                                                                                                                                                                       𝑈
+distributions1 which the future traffic follows. Then the upper bound                                          with Eq. (4) - Eq. (9);
+̂𝐁𝑈 and the lower bound ̂𝐁𝐿 of the (1 − 𝜌 ) and 𝜌 quantiles for the (1 − 𝜌)                      8            Learn uncertainty-aware spatial statics and dynamics,
+                                         2       2
+confidence interval can be inferred as follows:                                                                                                ̃ (𝑙) and uncertainty U
+                                                                                                               and obtain hidden traffic state H                      ̃ (𝑙)
+̂ 𝑈 = ̂𝝁 + 𝜆𝝈̂
+𝐁                                                                                  (24)                     with Eq. (10) - Eq. (13);
+                                                                                                 9         Adjust hidden traffic state according to traffic
+                                                                                                            uncertainty with Eq. (14) - Eq. (19) ;
+̂𝐁𝐿 = ̂𝝁 − 𝜆𝝈̂                                                                     (25)
+                                                                                                10     end
+where 𝝈̂ is the standard deviation and 𝜆 should be determined accord-                           11     Generate traffic state X̂ 𝑡+1∶𝑡+𝑃 and corresponding
+ing to the pre-defined 1 − 𝜌. In this research, 1 − 𝜌 = 0.9 thus 𝜆 is set to                            uncertainty 𝝈̂ 𝑡+1∶𝑡+𝑃 by the prediction block with Eq. (20)
+1.65 according to the z-score of Gaussian distribution.                                                 - Eq. (23);
+                                                                                                12     Update 𝐸 𝑇 , 𝐸 𝑆 , 𝛩 by minimizing the objective (28);
+                                                                                                13 end
+  1
+                                                                                                14 return traffic state X ̂
+     We apply an affine transformation followed by a sof tplus function log(1 +                                             𝑡+1∶𝑡+𝑃 , traffic uncertainty 𝝈
+                                                                                                                                                          ̂ 𝑡+1∶𝑡+𝑃 and
+exp(⋅)) and add a minimum variance (e.g., 10−6 ) in order to ensure the                             trained STUP model;
+positivity constraint on the variance.
+
+
+                                                                                            6
+X. Jin et al.                                                                                                      Expert Systems With Applications 238 (2024) 122143
+
+Table 1                                                                            To verify whether the predicted intervals can accurately capture
+Details of datasets.
+                                                                               the ground truth, Prediction Interval Coverage Probability (PICP) was
+ Dataset                Nodes      Edges         Time range                    introduced in previous work (Wang, Lu et al., 2019; Zhou et al., 2021).
+ SIP                    108        540           01/01/2017–03/31/2017
+ PEMSD7-M               228        1132          05/01/2012–06/30/2012
+                                                                                         𝐶obj
+ PEMS-BAY               325        2369          01/01/2017–05/31/2017         PICP =                                                                          (32)
+ METR-LA                207        1515          05/01/2012–06/30/2012                    𝑁
+ TaxiBJ                 1024       8836          07/01/2013–04/10/2016
+                                                                                        ∑
+                                                                                        𝑁
+                                                                               𝐶obj =         𝟏{̂𝐛𝐿        ̂𝑈
+                                                                                                  𝑖 < 𝐱𝑖 < 𝐛𝑖 }                                                (33)
+                                                                                        𝑖=1
+
+                                                                               where 𝟏{⋅} is an indicator function. ̂𝐛𝐿     ̂𝑈
+4.4. Training algorithms                                                                                              𝑖 and 𝐛𝑖 is the lower bound and
+                                                                               upper bound respectively.
+   The training process of STUP is shown in Algorithm 1 and the                   However, higher PICP by simply increasing the interval width is
+overall loss function is as follows:                                           meaningless. So we further introduce Mean Interval Score (MIS) fol-
+                                                                               lowing (Wu et al., 2021):
+𝐿 = 𝐿NLE + 𝜅𝐿cons                                                  (28)
+                                                                                        1 ∑̂𝑈 ̂𝐿
+                                                                                              𝑁
+                                                                                                        2
+where 𝜅 is a hyperparameter to balance the NLE loss and the constraint         MIS =         (𝐛 − 𝐛𝑖 ) + (𝐱𝑖 − ̂𝐛𝑈         ̂𝑈
+                                                                                                                 𝑖 )𝟏{𝐱𝑖 > 𝐛𝑖 }
+                                                                                        𝑁 𝑖=1 𝑖         𝜌
+loss. We use an end-to-end way to train and rely on traffic observations                                                                                       (34)
+                                                                                                               2 ̂𝐿
+as the ground truth to optimize the total objective 𝐿.                                                     +    (𝐛 − 𝐱𝑖 )𝟏{̂𝐛𝐿
+                                                                                                                             𝑖 > 𝐱𝑖 }
+                                                                                                               𝜌 𝑖
+
+5. Experiments                                                                 where 𝜌2 denotes quantiles for (1 − 𝜌) confidence interval.
+
+    We verify our model on five real-world traffic datasets of two             5.3. Baselines
+categories. One is about the highway traffic speed, which has three sub-
+datasets, and the other one is about the traffic flow of the intelligent           In terms of forecasting tasks, we compare our STUP against the
+transportation system in Suzhou and Beijing. The geographic informa-           following representative spatial–temporal (ST) prediction methods.
+tion about nodes is also known. The statistics about these five datasets
+                                                                                  • VAR (Lu et al., 2016): Vector Auto-Regression is an advanced
+are shown in Table 1.
+                                                                                    time series model, which captures the pairwise relationships
+                                                                                    among multiple time series.
+5.1. Datasets                                                                     • DCRNN (Li et al., 2017): Diffusion Convolution Recurrent Neural
+                                                                                    Network, which integrates graph convolution into an encoder–
+    We verify the performance of STUP on five public traffic net-                   decoder gated recurrent unit.
+work datasets, whose statistical information is summarized in Table 1.            • GWN (Wu et al., 2019): Graph WaveNet combines adaptive adja-
+SIP (Zhou et al., 2021) records the traffic flow in the urban area                  cency matrix into graph convolution with 1D dilated convolution.
+of Suzhou Industrial Park, which is divided into 108 2D grids. Tax-               • GMAN (Zheng et al., 2020): Graph Multi-Attention Network is
+iBJ (Zhang et al., 2017) is obtained from calculating the inflow and                an encoder–decoder traffic prediction method based on the graph
+outflow of taxicab GPS trajectory data, which is divided into 32 × 32               multi-attention.
+grids from four time intervals: 1st Jul. 2013–30th Otc.2013, 1st Mar.             • AGCRN (Bai et al., 2020): Adaptive Graph Convolutional Recur-
+2014–30th Jun. 2014, 1st Mar.2015–30th Jun. 2015, 1st Nov. 2015–                    rent Network employs an adaptive graph and integrates GRU with
+10th Apr. 2016. PEMSD7-M (Yu et al., 2017) records the traffic speed of             graph convolutions.
+228 sensors on the highways of District 7 in California over two months.          • ASTGNN (Guo et al., 2021): Attention-based Spatial–Temporal
+METR-LA (Li et al., 2017) records the traffic speed of 207 sensors on               Graph Neural Network extends Transformer (Vaswani et al.,
+the highways of Los Angeles County over four months. PEMS-BAY (Li                   2017) with a trend-aware attention mechanism as well as con-
+et al., 2017) records the traffic speed of 325 sensors in the Bay Area              siders periodicity and spatial heterogeneity of traffic data.
+over six months. The readings of the sensors are aggregated into 5-min            • STGODE (Fang et al., 2021): Spatial–Temporal Graph Ordinary
+windows, except for SIP into 30-min windows. The spatial adjacency                  Differential Equation Networks present a novel tensor-based
+matrix of the nodes is constructed by road network distance with a                  spatial–temporal forecasting model to extract long-range depen-
+thresholded Gaussian kernel.                                                        dencies without being affected by the over-smoothing problem.
+                                                                                  • STG-NCDE (Choi et al., 2022): Spatial–Temporal Graph Neu-
+5.2. Evaluation metrics                                                             ral Controlled Differential Equation uses spatial–temporal NCDEs
+                                                                                    to process traffic data and is a controlled differential equation
+   We evaluate the performance of methods for point estimation with                 method.
+Root Mean Square Error (RMSE), Mean Absolute Error (MAE) and Mean
+                                                                               DCRNN is a representative baseline that is widely used for traffic
+Absolute Percentage Error (MAPE), which are defined as:
+        √                                                                      forecasting. GWN and AGCRN adopt a self-adaptive strategy as we do.
+        √
+        √1 ∑  𝑁                                                                GMAN and ASTGNN are two recent approaches using the attention
+RMSE = √         (𝐱̂ − 𝐱𝑖 )2                                   (29)            mechanism and achieving great results. STGODE and STG-NCDE are
+           𝑁 𝑖=1 𝑖
+                                                                               representative methods based on ordinary differential equations. Next,
+           1 ∑
+                𝑁                                                              we simultaneously evaluate the performance of uncertainty estimation
+MAE =           |𝐱̂ − 𝐱𝑖 |                                         (30)        and traffic forecasting of the five following baselines designed for
+           𝑁 𝑖=1 𝑖
+                                                                               uncertainty learning (UL) and compare our STUP with them.
+            1 ∑ |𝐱̂ 𝑖 − 𝐱𝑖 |
+                𝑁
+MAPE =                                                             (31)           • DeepAR (Salinas et al., 2020): DeepAR proposes an LSTM-based
+            𝑁 𝑖=1     𝐱𝑖
+                                                                                    model where parameters of Bayesian models for the future time
+where 𝑁 is the total number of observed samples. 𝐱̂ 𝑖 and 𝐱𝑖 is the                 steps are predicted as a function of the corresponding hidden
+prediction and the ground truth, respectively.                                      states of the LSTM.
+
+                                                                           7
+X. Jin et al.                                                                                                     Expert Systems With Applications 238 (2024) 122143
+
+Table 2                                                                           5.5. Performance comparison
+Settings of the STUP model.
+ Dataset              Learning rate       Hyper para 𝛾        Hyper para 𝜅
+                                                                                       Tables 3, 4, and 5 show the performance of different methods on all
+ SIP                  0.001               2                   2
+                                                                                  datasets. It is shown that the proposed STUP achieves the best perfor-
+ PEMSD7-M             0.002               2                   3
+ PEMS-BAY             0.001               2                   2                   mance on most of the datasets. For a detailed analysis, spatial–temporal
+ METR-LA              0.002               2                   3                   models cannot support interval prediction though they achieve success
+ TaxiBJ               0.002               2                   3                   on point estimation. Particularly, VAR, as a typical time series fore-
+                                                                                  casting model, cannot model complex patterns hidden in the traffic
+                                                                                  data. DCRNN combines diffusion convolution and recurrent neural
+                                                                                  networks to model spatial and temporal dependencies and achieves a
+      • MIS Regression (Wu et al., 2021): MIS Regression directly ad-
+        justs output layers and minimizes MIS to obtain estimates of the          better result. Despite the lack of modeling dynamic spatial–temporal
+        confidence intervals.                                                     correlations, DCRNN shows an inferior performance compared with
+      • Quantile Regression (Gasthaus et al., 2019): Quantile Regression          attention-based methods like GMAN and ASTGNN. Graph WaveNet
+        also adjusts output layers and uses the one-sided quantile loss           and AGCRN adopt a self-adaptive strategy to learn the hidden spatial
+        function to generate predictions for a fixed confidence level.            dependency, discover the unknown dependency structure, and achieve
+      • MC-dropout (Gal & Ghahramani, 2016a): The Monte Carlo (MC)                competitive results. It is worth mentioning that although they utilize
+        dropout method sets some network weights to zero according to a           a self-adaptive strategy as we do, the feature matrix they learned is
+        prior distribution (Gal et al., 2017). This method serves as a sim-       just designed for forecasting tasks while ignoring the role uncertainty
+        ple alternative to variational Bayes methods, which approximate           plays. Consequently, they are inevitable to aggregate error information.
+        the posterior.                                                            STGODE and STG-NCDE adapt differential equations for processing
+      • STUaNet (Zhou et al., 2021): The spatial–temporal Uncertainty-            sequential data. However, they fail to avoid aggregating error infor-
+        aware prediction Network estimates internal data quality and              mation caused by reality data uncertainty. It should be mentioned that
+        quantifies external uncertainty simultaneously regarding various          although our STUP’s performance in MAE on PEMS-BAY and METR-LA
+        contextual interactions. We implement it without external factors.        is lightly inferior compared with GWN and ASTGNN, our STUP obtains
+                                                                                  much lower RMSE, which mainly because STUP additionally quantifies
+    DeepAR is a representative probability prediction model that can si-
+                                                                                  uncertainty, so STUP avoids the extreme errors which would increase
+multaneously output uncertainty estimation. MIS Regression and Quan-
+                                                                                  RMSE.
+tile Regression can be used as plugin components to equip a base
+                                                                                       As for uncertainty learning methods, DeepAR has a relatively poor
+model with the ability to quantify uncertainty. MC-dropout provides
+                                                                                  performance since it is not designed for the spatial–temporal fore-
+epistemic uncertainty estimation based on BNNs without modifying the
+                                                                                  casting task. Then when adjusting the loss function to get intervals
+architecture of the base model. In order to let these three UL methods
+                                                                                  prediction, existing spatial–temporal models usually have worse perfor-
+handle spatial–temporal data, we choose DCRNN as the base model.
+                                                                                  mance on point estimation, which can be demonstrated with DCRNN
+It should be noted these three methods still cannot explicitly model
+                                                                                  and its extensions (i.e., MIS-Regression, Quantile-Regression, and MC-
+the evolution of uncertainty. STUaNet is a pioneer work most related
+to our work which simultaneously performs traffic forecasting and                 dropout). Specifically, directly minimizing the MIS score function achieves
+uncertainty quantification. Also, since we hope to evaluate the overall           stable performance in MIS. Quantile-Regression has a similar per-
+improvement when we are equipped with uncertainty quantification,                 formance to MIS-Regression and also underperforms in three point
+we provide a degraded version of our STUP named STUP(d). It removes               estimation metrics. MC-dropout is able to model the epistemic uncer-
+the uncertainty prediction part in STUL and all components related to             tainty, while it has the worst MIS among the three extensions, which
+uncertainty quantification, including the spatial–temporal initialization         indicates the importance of modeling the aleatoric uncertainty in traffic
+module and Gated Adjusting Unit, and we use MAE as the loss function              data. As a pioneering method, STUaNet has relatively good PICP, but
+of STUP (d), just like point estimation models. Consequently, STUP(d)             the MIS scores are usually higher than other UL methods. We believe
+is a kind of traditional STGNNs and can only perform point estimation.            that this is mainly due to the following two reasons: (1) Its modeling
+                                                                                  strategy and learning process heavily rely on the acquisition of external
+5.4. Experiment settings                                                          information. (2) It leverages the past spatial–temporal variance as a
+                                                                                  learning target for uncertainty, which is not suitable for multi-step
+    We split each dataset into training, validation, and test sets in the         prediction as the variance of history is not an accurate indicator of the
+ratio of 7:1:2. Z-score normalization is applied to inputs and we re-             uncertainty of the distant future.
+transform the predicted values back to the actual values and compare                   Compared with the degraded version STUP(d), the STUP takes
+them with the ground truth for evaluation. We implemented the STUP                uncertainty into consideration and is able to quantify the potential
+model based on the PyTorch2 framework and trained by the Adam                     traffic uncertainty, which finally promotes the performance of point
+optimizer with the learning rate of 10−3 . The hyperparameters and                estimation. In summary, existing spatial–temporal modeling methods
+the best models are determined by the performance on the validation               cannot go any further in supporting credible intervals, and uncertainty
+sets. The model dimension 𝐹 is 64, and the number of layers 𝐿 is 4.               learning baselines are not able to provide accurate point estimation as
+Other detailed settings are described in Table 2. We use the historical           well as interval prediction simultaneously. Our STUP integrates uncer-
+data over the past 12 steps to predict data in the next 12 steps. All             tainty into forecasting without any extra information and outperforms
+the experiments are repeated 5 times, and the means and standard                  the above two kinds of methods on both tasks.
+deviations are reported. It is worth noting that standard deviations
+are not available for PICP and MIS of MC-dropout because it requires
+                                                                                  5.6. Effectiveness of uncertainty quantification
+multiple experiments to estimate the variance, which cannot be further
+used to estimate variance again. Our code is available at https://github.
+com/jinxyBJTU/STUP. For other deep models, we utilize their codes                     Since the ground truth of uncertainty that could be used for evalu-
+and parameters in the original paper.                                             ation is generally not available (Gawlikowski et al., 2021). Therefore,
+                                                                                  we next conduct evaluations in specific scenarios and demonstrate that
+                                                                                  STUP is superior to the state-of-the-art baselines in performance and
+  2
+      https://pytorch.org.                                                        interpretability.
+
+                                                                              8
+X. Jin et al.                                                                                                                 Expert Systems With Applications 238 (2024) 122143
+
+Table 3
+Performance comparisons on two datasets. We compare our STUP against 8 spatial–temporal prediction methods and 5 uncertainty learning methods. The STUP(d) is presented to
+verify the improvement after combining our uncertainty learning scheme. The best results are marked in bold, the second-place results are underlined, and ‘NA’ means the model
+output is not available.
+ Model name     SIP                                                                              PEMSD7-M
+                MAE            RMSE          MAPE            PICP              MIS               MAE           RMSE          MAPE             PICP             MIS
+ VAR            2.28           3.45          34.74%          NA                NA                3.74          6.06          8.71%            NA               NA
+ DCRNN          1.74 ± 0.04    3.01 ± 0.04   32.17 ± 0.49%   NA                NA                3.25 ± 0.03   6.56 ± 0.05   8.02 ± 0.08%     NA               NA
+ GWN            0.80 ± 0.02    1.52 ± 0.05   21.41 ± 0.53%   NA                NA                2.61 ± 0.02   5.28 ± 0.04   6.49 ± 0.06%     NA               NA
+ GMAN           0.92 ± 0.02    1.72 ± 0.07   23.27 ± 0.62%   NA                NA                2.69 ± 0.03   5.44 ± 0.03   6.83 ± 0.16%     NA               NA
+ AGCRN          0.83 ± 0.03    1.52 ± 0.04   24.66 ± 0.47%   NA                NA                2.76 ± 0.02   5.44 ± 0.04   6.91 ± 0.12%     NA               NA
+ ASTGNN         0.99 ± 0.04    1.85 ± 0.06   22.09 ± 0.51%   NA                NA                2.63 ± 0.03   5.43 ± 0.05   6.53 ± 0.09%     NA               NA
+ STGODE         1.20 ± 0.02    2.22 ± 0.01   25.83 ± 0.61%   NA                NA                2.99 ± 0.01   5.60 ± 0.03   7.45 ± 0.08%     NA               NA
+ STG-NCDE       1.07 ± 0.01    1.96 ± 0.01   24.67 ± 0.44%   NA                NA                2.70 ± 0.02   5.33 ± 0.02   6.83 ± 0.08%     NA               NA
+ DeepAR         4.17 ± 0.05    5.82 ± 0.27   53.50 ± 0.43%   21.35 ± 0.77%     127.57 ± 5.37     4.49 ± 0.04   8.80 ± 0.06   11.16 ± 0.10%    60.81 ± 2.16%    102.10 ± 1.37
+ MIS-Reg        2.47 ± 0.73    3.97 ± 0.87   39.19 ± 0.82%   62.04 ± 1.56%     40.61 ± 8.17      3.32 ± 0.02   6.43 ± 0.11   8.47 ± 0.20%     63.78 ± 2.16%    68.60 ± 1.37
+ Quan-Reg       1.77 ± 0.06    3.07 ± 0.11   32.06 ± 0.74%   57.48 ± 0.74%     36.57 ± 2.05      3.29 ± 0.06   6.56 ± 0.11   8.14 ± 0.22%     73.50 ± 3.55%    62.77 ± 5.15
+ MC-dropout     1.75 ± 0.04    3.02 ± 0.04   32.17 ± 0.49%   50.61%            34.24             3.47 ± 0.04   6.74 ± 0.03   8.80 ± 0.11%     41.95%           88.44
+ STUaNet        4.09 ± 0.12    5.83 ± 0.43   58.30 ± 0.58%   72.39 ± 1.47%     146.77 ± 7.33     5.90 ± 0.15   8.58 ± 0.24   14.33 ± 0.19%    80.14 ± 3.36%    83.65 ± 2.85
+ STUP(d)        0.88 ± 0.03    1.68 ± 0.06   22.99 ± 0.83%   NA                NA                2.71 ± 0.03   5.37 ± 0.04   6.84 ± 0.11%     NA               NA
+ STUP           0.79 ± 0.04    1.44 ± 0.08   21.30 ± 1.02%   89.09 ± 1.41%     8.12 ± 0.93       2.55 ± 0.03   4.98 ± 0.05   6.35 ± 0.12%     94.41 ± 1.45%    24.01 ± 2.44
+
+
+
+Table 4
+Performance comparisons on two datasets. We compare our STUP against 8 spatial–temporal prediction methods and 5 uncertainty learning methods. The STUP(d) is presented to
+verify the improvement after combining our uncertainty learning scheme. The best results are marked in bold, the second-place results are underlined, and ‘NA’ means the model
+output is not available.
+ Model name     PEMS-BAY                                                                         METR-LA
+                MAE            RMSE          MAPE            PICP              MIS               MAE           RMSE          MAPE             PICP              MIS
+ VAR            3.12           5.52          6.37%           NA                NA                5.34          9.03          13.21%           NA                NA
+ DCRNN          1.69 ± 0.01    3.90 ± 0.02   3.80 ± 0.01%    NA                NA                3.05 ± 0.04   6.26 ± 0.06   8.64 ± 0.09%     NA                NA
+ GWN            1.61 ± 0.01    3.69 ± 0.02   3.65 ± 0.05%    NA                NA                2.84 ± 0.02   5.96 ± 0.04   7.90 ± 0.15%     NA                NA
+ GMAN           1.60 ± 0.02    3.68 ± 0.04   3.67 ± 0.07%    NA                NA                2.93 ± 0.02   6.12 ± 0.05   8.15 ± 0.06%     NA                NA
+ AGCRN          1.66 ± 0.01    3.81 ± 0.02   3.77 ± 0.06%    NA                NA                3.06 ± 0.03   6.32 ± 0.03   8.75 ± 0.15%     NA                NA
+ ASTGNN         1.59 ± 0.01    3.70 ± 0.02   3.69 ± 0.02%    NA                NA                2.82 ± 0.04   6.07 ± 0.09   7.78 ± 0.23%     NA                NA
+ STGODE         1.81 ± 0.01    3.91 ± 0.01   4.00 ± 0.02%    NA                NA                3.28 ± 0.05   6.17 ± 0.02   9.09 ± 0.08%     NA                NA
+ STG-NCDE       1.71 ± 0.01    3.90 ± 0.02   3.90 ± 0.04%    NA                NA                2.93 ± 0.03   6.09 ± 0.04   8.34 ± 0.10%     NA                NA
+ DeepAR         2.84 ± 0.02    6.83 ± 0.04   6.56 ± 0.08%    63.98 ± 0.18%     66.15 ± 0.23      4.08 ± 0.05   8.37 ± 0.09   11.09 ± 0.12%    81.56 ± 0.13%     65.02 ± 0.16
+ MIS-Reg        1.93 ± 0.01    3.97 ± 0.02   4.41 ± 0.02%    94.66 ± 0.07%     13.69 ± 0.15      3.65 ± 0.02   6.46 ± 0.03   10.28 ± 0.08%    94.58 ± 0.06%     23.86 ± 0.10
+ Quan-Reg       1.74 ± 0.01    3.91 ± 0.02   3.93 ± 0.01%    94.78 ± 0.07%     14.50 ± 0.12      3.13 ± 0.01   6.23 ± 0.05   8.84 ± 0.04%     94.73 ± 0.03%     24.80 ± 0.24
+ MC-dropout     1.85 ± 0.01    4.18 ± 0.02   4.24 ± 0.01%    37.71%            45.36             3.18 ± 0.01   6.41 ± 0.02   9.08 ± 0.04%     35.83%            80.71
+ STUaNet        3.03 ± 0.05    5.86 ± 0.07   6.77 ± 0.10%    92.41 ± 0.22%     43.17 ± 0.45      5.35 ± 0.08   8.62 ± 0.12   15.19 ± 0.12%    88.64 ± 0.14%     64.39 ± 0.25
+ STUP(d)        1.65 ± 0.01    3.73 ± 0.02   3.74 ± 0.05%    NA                NA                2.91 ± 0.03   6.03 ± 0.03   8.22 ± 0.10%     NA                NA
+ STUP           1.62 ± 0.01    3.52 ± 0.02   3.62 ± 0.04%    95.48 ± 0.08%     14.15 ± 0.11      2.91 ± 0.04   5.63 ± 0.04   7.77 ± 0.08%     94.94 ± 0.08%     23.65 ± 0.09
+
+
+
+                 Table 5
+                 Performance comparisons on the TaxiBJ dataset. We compare our STUP against 8 spatial–temporal prediction methods and 5 uncertainty learning
+                 methods. The STUP(d) is presented to verify the improvement after combining our uncertainty learning scheme. The best results are marked
+                 in bold, the second-place results are underlined, and ‘NA’ means the model output is not available.
+                  Model name             TaxiBJ
+                                         MAE                    RMSE                      MAPE                    PICP                       MIS
+                  VAR                    31.77                  52.83                     65.05%                  NA                         NA
+                  DCRNN                  14.46 ± 0.04           25.59 ± 0.09              30.06 ± 0.12%           NA                         NA
+                  GWN                    13.88 ± 0.05           25.41 ± 0.46              28.53 ± 0.56%           NA                         NA
+                  GMAN                   17.36 ± 0.77           27.35 ± 1.37              29.42 ± 0.63%           NA                         NA
+                  AGCRN                  14.05 ± 0.18           25.95 ± 0.33              28.61 ± 0.17%           NA                         NA
+                  ASTGNN                 13.83 ± 0.07           25.30 ± 1.78              28.71 ± 0.64%           NA                         NA
+                  STGODE                 15.48 ± 1.29           26.46 ± 1.64              28.34 ± 1.47%           NA                         NA
+                  STG-NCDE               13.73 ± 0.17           25.26 ± 0.17              28.41 ± 0.26%           NA                         NA
+                  DeepAR                 25.66 ± 1.13           45.66 ± 2.02              40.19 ± 0.89%           53.32 ± 0.97%              351.73 ± 10.92
+                  MIS-Reg                23.69 ± 0.28           41.93 ± 0.51              30.15 ± 0.11%           76.11 ± 0.46%              298.19 ± 9.68
+                  Quan-Reg               21.72 ± 0.36           38.33 ± 2.59              31.47 ± 0.27%           78.24 ± 0.68%              256.39 ± 4.76
+                  MC-dropout             20.73 ± 0.62           36.27 ± 1.13              30.57 ± 0.31%           40.58%                     456.42
+                  STUaNet                27.78 ± 3.47           41.89 ± 3.53              37.78 ± 2.31%           85.63 ± 2.44%              373.81 ± 10.35
+                  STUP(d)                17.36 ± 0.47           26.35 ± 1.37              28.52 ± 0.42%           NA                         NA
+                  STUP                   13.68 ± 0.16           25.19 ± 1.65              28.32 ± 0.68%           91.31 ± 0.75%              128.73 ± 7.76
+
+
+
+5.6.1. Performance in difficult intervals                                                  fluctuations during peak hours with high uncertainty (i.e., traffic acci-
+   Almost all of the existing studies on traffic prediction evaluate                       dent) (Lee et al., 2021). We then extract a set of temporal intervals in
+performance using the average accuracy, which is insufficient to reveal                    PEMSD7-M and PEMS-BAY separately, whose speed changes abruptly,
+models’ weaknesses and characteristics. For example, there are violent                     what is called difficult intervals, and use these intervals to explore
+
+                                                                                      9
+X. Jin et al.                                                                                                                    Expert Systems With Applications 238 (2024) 122143
+
+Table 6
+Performance in difficult intervals on PEMSD7-M. The top 25% largest variance intervals
+in the test set have been selected.
+ Model name             All intervals                     Difficult intervals
+                        RMSE             PICP             RMSE              PICP
+ DCRNN                  6.56             NA               11.62             NA
+ GWN                    5.28             NA               8.85              NA
+ GMAN                   5.44             NA               9.09              NA
+ AGCRN                  5.44             NA               9.15              NA
+ ASTGNN                 5.43             NA               9.11              NA
+ STGODE                 5.60             NA               9.45              NA
+ STG-NCDE               5.33             NA               8.96              NA
+ MIS-Reg                6.43             63.78%           11.30             39.28%
+ Quan-Reg               6.56             73.50%           11.63             44.58%
+ STUaNet                8.58             80.14%           11.18             71.64%
+ STUP(d)                5.37             NA               9.00              NA
+ STUP                   4.98             94.41%           8.33              86.89%
+ Improvements           +5.68%           +17.81%          +5.88%            +21.29%
+
+
+Table 7
+Performance in difficult intervals on PEMS-BAY. The top 25% largest variance intervals
+in the test set have been selected.                                                           Fig. 4. Uncertainty studies in SIP, where station A is in the commercial center with
+ Model name              All intervals                     Difficult intervals                more neighbors and B is in a residential area with fewer neighbors. The shades
+                                                                                              represent the estimated 95% confidence intervals, which reflects the uncertainty of
+                         RMSE             PICP             RMSE                 PICP
+                                                                                              predictions.
+ DCRNN                   3.90             NA               6.74                 NA
+ GWN                     3.69             NA               6.40                 NA
+ GMAN                    3.68             NA               6.34                 NA
+ AGCRN                   3.81             NA               6.52                 NA
+ ASTGNN                  3.70             NA               6.43                 NA
+                                                                                              time, we provide prediction intervals varying at different periods of
+ STGODE                  3.91             NA               6.73                 NA
+ STG-NCDE                3.90             NA               6.76                 NA            the day, which also stands for uncertainty quantification. As observed,
+ MIS-Reg                 3.97             94.66%           6.72                 89.05%
+                                                                                              the narrow intervals appear when traffic conditions are stable, i.e., in
+ Quan-Reg                3.91             94.78%           6.79                 88.62%        the early mornings and late evenings. Because there are actually fewer
+ STUaNet                 5.86             92.41%           9.26                 77.62%        human activities and uncertainty in such periods. On the contrary, wide
+ STUP(d)                 3.73             NA               6.49                 NA            intervals are given during rush hours, which implies greater uncertainty
+ STUP                    3.52             95.48%           6.05                 89.49%        and urges traffic agencies to proactively evacuate traffic flows to avoid
+ Improvements            +4.35%           +0.74%           +4.57%               +0.49%        safety concerns like accidents. Besides, from the view of the spatial di-
+                                                                                              mension in subfigure (b), STUP provides fewer uncertainty results when
+                                                                                              stations become simpler, whenever the peak hour or ordinary time.
+                                                                                              Further, in the temporal dimension, people usually have mandatory
+model performance. Specifically, we select the top 25% largest variance
+                                                                                              demands on weekdays (e.g., working and studying) and more potential
+intervals in the test set for this experiment, which have steeper speed
+                                                                                              demands on weekends. Thus, there is more uncertainty on weekends,
+fluctuations.
+                                                                                              as shown in subfigure (c) and (d), where our model provides wider
+    Tables 6 and 7 show the experimental results with different models.
+                                                                                              intervals. Moreover, external factors (e.g., weather) have severe impacts
+As for ST methods, they show worse performance on difficult intervals
+                                                                                              on traffic flow, which is reflected in subfigures (e) and (f) that the
+due to the inability to capture the violent fluctuations’ patterns, which
+                                                                                              ground truth on a rainy weekday shows a lower speed value compared
+are full of uncertainty. As for UL methods, they cannot explicitly cap-
+                                                                                              with the same station on a sunny weekday in (a) and (b). Our STUP
+ture uncertainty and its evolution by simply adjusting the loss function
+                                                                                              supports wider intervals, which implies the capture of such unfamiliar
+and acquiring prediction intervals, which further fail to improve the
+                                                                                              patterns.
+point estimation, leading to a striking descending in PICP. On the
+contrary, our STUP explicitly models the uncertainty and timely adjusts
+the traffic state to avoid error information propagation. As a result, we                     5.6.3. Comparison with uncertainty learning methods
+successfully integrated the learned uncertainty to improve the point                              To further verify the superiority of our STUP, we apply popular
+estimation and outperform the degraded version STUP(d). The STUP                              uncertainty learning methods (i.e., MIS-Reg, Quan-Reg) to the sota
+not only shows a better RMSE on difficult intervals but also provides                         spatial–temporal methods and the degraded version STUP(d) for eval-
+more reliable confidence intervals according to PICP even in difficult                        uating the effects of uncertainty quantification.
+intervals. Overall, STUP brings great improvements to the existing best                           Tables 8 and 9 show the results. Specifically, MIS-Reg and Quan-Reg
+results in RMSE and PICP, especially for difficult intervals.                                 methods enable the spatial–temporal methods to provide prediction
+                                                                                              intervals. The results on two datasets show that the UL methods per-
+5.6.2. Visualization analysis                                                                 form uncertainty estimation at the cost of prediction accuracy and lead
+    Since traffic data is affected by multiple complex factors, a well-                       to a descending point estimation, which indicates the trade-off be-
+designed uncertainty quantification method should indicate the confi-                         tween the point estimation task and uncertainty learning task. Although
+dence of the model output and reflect the real-time traffic status. In                        the PICP of some variants is better than our STUP, the sacrifice in
+this section, we generate the interval-level traffic speed prediction and                     point estimation perhaps implies meaningless uncertainty learning. Our
+uncertainty results from the test set of SIP, which contains weather                          STUP, on the contrary, is able to supply accurately predicted intervals
+conditions, as illustrated in Fig. 4. Specifically, we chose two stations,                    and leverage the learned uncertainty to improve the point estimation
+A and B, from the commercial center and residential area, respectively.                       compared with two variants of STUP(d), which demonstrates that
+    Fig. 4(a) illustrates the situation of a commercial center on a sunny                     this uncertainty quantification mechanism effectively captures useful
+weekday, STUP fits the actual situation to a great extent. At the same                        information besides spatial–temporal modeling in STUP(d).
+
+                                                                                         10
+X. Jin et al.                                                                                                              Expert Systems With Applications 238 (2024) 122143
+
+Table 8                                                                               Table 10
+Uncertainty Learning Performance on PEMSD7-M. MIS-Reg and Quan-Reg are applied        Ablation experiments.
+to sota spatial–temporal methods.                                                      Dataset                Model name             RMSE            MAPE            MIS
+ Model name           UL Tech           PEMSD7-M
+                                                                                                              w/o SP                 5.12            6.37            24.90
+                                        RMSE          MAPE           PICP                                     w/o STIB               5.13            6.69            25.28
+                                                                                                              w/o SE                 5.42            6.99            27.31
+                      ori               6.56          8.02%          NA
+                                                                                       PEMSD7-M               w/o TE                 5.67            7.60            28.69
+ DCRNN                MIS-Reg           6.43          8.47%          63.78%
+                                                                                                              w/o Gate               5.17            6.90            24.00
+                      Quan-Reg          6.56          8.14%          73.50%
+                                                                                                              w/o cons-loss          5.85            8.32            27.88
+                      ori               5.28          6.49%          NA                                       STUP                   4.98            6.35            24.01
+ GWN                  MIS-Reg           5.28          6.77%          92.64%
+                                                                                                              w/o SP                 3.57            3.68            14.53
+                      Quan-Reg          5.26          6.53%          93.34%
+                                                                                                              w/o STIB               3.53            3.71            14.26
+                      ori               5.44          6.83%          NA                                       w/o SE                 3.88            4.11            16.08
+ GMAN                 MIS-Reg           5.59          7.54%          94.12%            PEMS-BAY               w/o TE                 3.90            4.17            16.19
+                      Quan-Reg          5.40          7.09%          94.30%                                   w/o Gate               3.59            3.81            14.35
+                      ori               5.44          6.91%          NA                                       w/o cons-loss          3.66            3.86            14.18
+ AGCRN                MIS-Reg           5.56          7.42%          93.58%                                   STUP                   3.52            3.62            14.15
+                      Quan-Reg          5.43          6.94%          92.89%
+                      ori               5.43          6.53%          NA
+ ASTGNN               MIS-Reg           5.50          6.91%          94.72%
+                      Quan-Reg          5.42          6.59%          93.73%               • w/o SP: directly learning initial uncertainty state instead of sam-
+                      ori               5.60          7.53%          NA
+                                                                                            pling from the Gaussian distribution.
+ STGODE               MIS-Reg           5.81          7.59%          94.40%               • w/o STIB: replaces the Spatial–Temporal State Initialization Block
+                      Quan-Reg          5.72          7.33%          94.36%                 with random initialization.
+                      ori               5.33          6.83%          NA                   • w/o SE: removes the spatial embedding.
+ STG-NCDE             MIS-Reg           5.37          7.05%          94.49%               • w/o TE: removes the temporal embedding.
+                      Quan-Reg          5.36          6.72%          92.86%               • w/o Gate: removes the Gated Adjusting Units in Spatial–temporal
+                      ori               5.37          6.84%          NA                     Uncertainty Layers and gated fusion in output layers.
+ STUP(d)              MIS-Reg           5.42          7.18%          94.12%
+                                                                                          • w/o cons-loss: removes the constraint loss.
+                      Quan-Reg          5.34          6.85%          94.31%
+ STUP                 ori               4.98          6.35%          94.41%               All the variant models have the same settings as STUP except for
+                                                                                      the differences mentioned above. Table 10 gives the average prediction
+                                                                                      results of the models over 12 steps. By comparing w/o SP and w/o STIB,
+Table 9
+Uncertainty Learning Performance on PEMS-BAY. MIS-Reg and Quan-Reg are applied        we can see that the STIB is an indispensable component that helps STUP
+to sota spatial–temporal methods.                                                     in learning a more robust initial uncertainty state. We can also observe
+ Model name           UL Tech           PEMS-BAY                                      that the performance of w/o SE and w/o TE are extremely worse in all
+                                        RMSE          MAPE           PICP             metrics, indicating the importance of spatial–temporal embeddings for
+                      ori               3.90          3.80%          NA
+                                                                                      both traffic forecasting and uncertainty estimation. We also notice that
+ DCRNN                MIS-Reg           3.97          4.41%          94.66%           the w/o Gate achieves a good result in MIS but a bad performance
+                      Quan-Reg          3.91          3.93%          94.78%           in RMSE and MAPE due to the inability to guide the information
+                      ori               3.69          3.65%          NA               propagating of traffic state. Considering the balance of uncertainty
+ GWN                  MIS-Reg           3.61          3.67%          93.84%           learning and traffic forecasting, we try to remove the constraint loss.
+                      Quan-Reg          3.60          3.48%          93.80%           We notice that although MIS does not seem to be affected, the RMSE
+                      ori               3.68          3.67           NA               and MAPE drop a lot, which indicates the significance of the proposed
+ GMAN                 MIS-Reg           3.67          3.76           95.13%           constraint loss.
+                      Quan-Reg          3.75          3.70           94.99%
+                      ori               3.81          3.77%          NA               5.8. Effect of model parameters
+ AGCRN                MIS-Reg           4.34          5.05%          94.83%
+                      Quan-Reg          3.77          3.80%          92.64%
+                                                                                           To further investigate the effect of different hyperparameters in
+                      ori               3.70          3.69%          NA
+ ASTGNN               MIS-Reg           3.77          3.76%          95.69%           constraint loss, we conduct experiments on PEMSD7-M datasets. Except
+                      Quan-Reg          3.68          3.61%          95.25%           for the studied varying factors, all the models follow the same settings
+                      ori               3.91          4.00%          NA               stated in the Experiment Settings section. As shown in Fig. 5, increasing
+ STGODE               MIS-Reg           4.06          4.23%          93.43%           𝜅 can improve the performance, especially for prediction accuracy. It
+                      Quan-Reg          3.94          3.91%          94.89%           should be noted that 𝜅 = 0 means constraint loss is not used, which can
+                      ori               3.90          3.90%          NA               be regarded as an ablation experiment on constraint loss. We find that
+ STG-NCDE             MIS-Reg           3.99          4.25%          95.12%           the model without the constraint loss has the worst prediction accuracy.
+                      Quan-Reg          4.08          3.85%          96.05%
+                                                                                      It is mainly because constraint loss is capable of balancing the two tasks
+                      ori               3.73          3.74%          NA               and further providing appropriate parameters of Gaussian distribution.
+ STUP(d)              MIS-Reg           3.77          3.80%          94.99%
+                                                                                      At the same time, the superior result in MIS is mainly because of the
+                      Quan-Reg          3.74          3.77%          94.99%
+                                                                                      extremely narrow upper and lower bounds, which means the failure
+ STUP                 ori               3.52          3.62%          95.48%
+                                                                                      of uncertainty estimation only relies on NLE loss. As for 𝛾 shown in
+                                                                                      Fig. 6, it provides restriction for variance, which can also improve both
+                                                                                      the prediction accuracy and uncertainty learning quality by appropriate
+5.7. Ablation study                                                                   adjustment.
+
+    To verify the effectiveness of the proposed components in STUP,                   5.9. Time cost study
+we conduct ablation experiments and analyze experimental results
+between full STUP and its six variants on PEMSD7-M and PEMS-BAY,                         The training time of STUP grows linearly with the number of data
+including:                                                                            points. It takes around 0.15 s per batch, with a batch size of 16 on
+
+                                                                                 11
+X. Jin et al.                                                                                                   Expert Systems With Applications 238 (2024) 122143
+
+
+
+
+                                                  Fig. 5. Hyperparameter 𝜅 in constraint loss on PEMSD7-M.
+
+
+
+
+                                                  Fig. 6. Hyperparameter 𝛾 in constraint loss on PEMSD7-M.
+
+
+
+
+PEMSD7-M using an NVIDIA RTX A4000 GPU card. In the prediction                    subsequent impacts. Further, we expect the predictions and uncertainty
+stage, STUP can process a sample batch with the size of 16 within 0.04 s          estimations outputted by our model could help decision-makers deploy
+for the next 12-step forecast.                                                    reasonable traffic control in advance, thereby minimizing the impact of
+    In the Temporal Uncertainty-aware Block, the computational com-               potentially uncertain hazardous events. Experiments on five real-world
+plexity is 𝑂(𝑇 2 𝐹 ) and 𝑂(𝑘𝑇 𝐹 2 ) for the self-attention operation and          traffic datasets demonstrate that STUP is superior to state-of-the-art
+the convolution operation, respectively, for each node; the computa-              traffic forecasting and uncertainty quantification baselines.
+tional complexity of the Spatial Uncertainty-aware Block is 𝑂(𝑁 2 𝐹 )                 Although our framework is committed to modeling potential uncer-
+for both the global GCN operation and the spatial attention operation,            tainties in traffic predictions without relying on external information
+respectively, for every time step.                                                and attempts to eliminate the impact of uncertainty on model predic-
+                                                                                  tion, we can still make technical improvements. As mentioned by the
+6. Conclusion and future work                                                     recent work (Xu, Lv, Li, Sun, & Sheng, 2022), if the multifarious influ-
+                                                                                  encing factors, e.g., natural environmental factors and socioeconomic
+    In this paper, we propose an effective deep learning-based neural             factors, can be collected widely and in real-time, it will undoubtedly
+network STUP for both traffic forecasting and uncertainty quantifica-
+                                                                                  greatly improve the uncertainty estimation of traffic forecasting. For
+tion. In STUP, we model the sources of uncertainty and its subsequent
+                                                                                  instance, real-time traffic policies and human activity news can be
+impacts. First of all, we propose an adaptive strategy to initialize the
+                                                                                  incorporated to enhance the ability to quantify the heteroscedastic
+traffic uncertainty by learnable spatial–temporal embeddings. Then
+                                                                                  uncertainty, where we will focus in future work.
+we design multiple spatial–temporal uncertainty layers to model the
+evolution processes of the traffic state and its uncertainty and use the
+uncertainty information to guide the information propagating of the               CRediT authorship contribution statement
+traffic state in order to avoid aggregating error information. Finally, we
+adopt a novel constraint loss to assist NLE loss for better optimizing the           Xiyuan Jin: Conceptualization, Methodology, Software, Writing –
+probabilistic forecasting based on Gaussian distribution.                         original draft, Writing – review & editing. Jing Wang: Resources,
+    Overall, we hope to learn historical traffic patterns through adaptive        Writing – review & editing, Supervision. Shengnan Guo: Writing –
+embeddings and make the most reliable estimates of uncertain events               review & editing, Supervision. Tonglong Wei: Validation, Resources,
+and impacts that may occur in the short future. We model the aleatoric            Software, Data curation. Yiji Zhao: Validation, Resources, Software,
+uncertainty, such as wildfires and stampedes, based on their origin and           Data curation. Youfang Lin: Writing – review & editing, Supervision.
+subsequent propagation, in the hope of providing insights into their              Huaiyu Wan: Writing – review & editing, Supervision.
+
+                                                                             12
+X. Jin et al.                                                                                                                              Expert Systems With Applications 238 (2024) 122143
+
+
+Declaration of competing interest                                                                    He, K., Zhang, X., Ren, S., & Sun, J. (2016). Deep residual learning for image
+                                                                                                          recognition. In Proceedings of the IEEE conference on computer vision and pattern
+                                                                                                          recognition (pp. 770–778).
+    The authors declare that they have no known competing finan-
+                                                                                                     Hong, M., Liu, J., Li, C., & Qu, Y. (2022). Uncertainty-driven dehazing network. vol.
+cial interests or personal relationships that could have appeared to                                      36, In Proceedings of the AAAI conference on artificial intelligence (pp. 906–913).
+influence the work reported in this paper.                                                           Izmailov, P., Vikram, S., Hoffman, M. D., & Wilson, A. G. G. (2021). What are Bayesian
+                                                                                                          neural network posteriors really like? In International conference on machine learning
+Data availability                                                                                         (pp. 4629–4640). PMLR.
+                                                                                                     Jiang, W., & Luo, J. (2022). Graph neural network for traffic forecasting: A survey.
+                                                                                                          Expert Systems with Applications, Article 117921.
+    Data will be made available on request.
+                                                                                                     Kendall, A., & Gal, Y. (2017). What uncertainties do we need in bayesian deep learning
+                                                                                                          for computer vision? Advances in neural information processing systems, 30.
+Acknowledgments                                                                                      Kingma, D. P., & Welling, M. (2013). Auto-encoding variational bayes. arXiv preprint
+                                                                                                          arXiv:1312.6114.
+    This work was supported by the National Natural Science Founda-                                  Kong, L., Sun, J., & Zhang, C. (2020). Sde-net: Equipping deep neural networks with
+                                                                                                          uncertainty estimates. arXiv preprint arXiv:2008.10546.
+tion of China (Grant No. 62202043) and China Postdoctoral Science
+                                                                                                     Lee, H., Park, C., Jin, S., Chu, H., Choo, J., & Ko, S. (2021). An empirical experiment
+Foundation (Grant No. 2023T160044).                                                                       on deep learning models for predicting traffic data. In 2021 IEEE 37th international
+                                                                                                          conference on data engineering (ICDE) (pp. 1817–1822). IEEE.
+References                                                                                           Li, C., Chen, C., Carlson, D., & Carin, L. (2016). Preconditioned stochastic gradient
+                                                                                                          langevin dynamics for deep neural networks. In Thirtieth AAAI conference on
+Abdar, M., Pourpanah, F., Hussain, S., Rezazadegan, D., Liu, L., Ghavamzadeh, M., et                      artificial intelligence.
+    al. (2021). A review of uncertainty quantification in deep learning: Techniques,                 Li, S., Jin, X., Xuan, Y., Zhou, X., Chen, W., Wang, Y.-X., et al. (2019). Enhancing
+    applications and challenges. Information Fusion, 76, 243–297.                                         the locality and breaking the memory bottleneck of transformer on time series
+Ara, A., Maia, M., Louzada, F., & Macêdo, S. (2022). Regression random machines: An                       forecasting. Advances in neural information processing systems, 32.
+    ensemble support vector regression model with free kernel choice. Expert Systems                 Li, Y., Yu, R., Shahabi, C., & Liu, Y. (2017). Diffusion convolutional recurrent neural
+    with Applications, 202, Article 117107.                                                               network: Data-driven traffic forecasting. arXiv preprint arXiv:1707.01926.
+Ba, J. L., Kiros, J. R., & Hinton, G. E. (2016). Layer normalization. arXiv preprint                 Li, M., & Zhu, Z. (2021). Spatial-temporal fusion graph neural networks for traffic flow
+    arXiv:1607.06450.                                                                                     forecasting. vol. 35, In Proceedings of the AAAI conference on artificial intelligence
+Bai, L., Yao, L., Li, C., Wang, X., & Wang, C. (2020). Adaptive graph convolutional                       (pp. 4189–4196).
+    recurrent network for traffic forecasting. Advances in neural information processing             Lin, Z., Feng, J., Lu, Z., Li, Y., & Jin, D. (2019). Deepstn+: Context-aware spatial-
+    systems, 33, 17804–17815.                                                                             temporal neural network for crowd flow prediction in metropolis. vol. 33, In
+Callefi, M. H. B. M., Ganga, G. M. D., Godinho Filho, M., Queiroz, M. M., Reis, V.,                       Proceedings of the AAAI conference on artificial intelligence (pp. 1020–1027).
+    & dos Reis, J. G. M. (2022). Technology-enabled capabilities in road freight                     Liu, J., Zhang, L., Li, C., Bai, J., Lv, H., & Lv, Z. (2022). Blockchain-based secure
+    transportation systems: A multi-method study. Expert Systems with Applications, 203,                  communication of intelligent transportation digital twins system. IEEE Transactions
+    Article 117497.                                                                                       on Intelligent Transportation Systems, 23(11), 22630–22640.
+Chehibi, M., Ferchichi, A., & Farah, I. R. (2022). Representing and modeling spatio-                 Louizos, C., & Welling, M. (2017). Multiplicative normalizing flows for variational
+    temporal uncertainty using belief function theory in flood extent mapping. Expert                     bayesian neural networks. In International conference on machine learning (pp.
+    Systems with Applications, 209, Article 118212.                                                       2218–2227). PMLR.
+Chen, Y., Kang, Y., Chen, Y., & Wang, Z. (2020). Probabilistic forecasting with temporal             Lu, Z., Zhou, C., Wu, J., Jiang, H., & Cui, S. (2016). Integrating granger causality and
+    convolutional neural network. Neurocomputing, 399, 491–501.                                           vector auto-regression for traffic prediction of large-scale WLANs. KSII Transactions
+Chen, L., Li, M., Duan, Y., Zhou, J., & Lu, J. (2022). Uncertainty-aware representation                   on Internet and Information Systems (TIIS), 10(1), 136–151.
+    learning for action segmentation. vol. 2, In IJCAI (p. 6).                                       Oeschger, G., Carroll, P., & Caulfield, B. (2020). Micromobility and public transport in-
+Choi, J., Choi, H., Hwang, J., & Park, N. (2022). Graph neural controlled differential                    tegration: The current state of knowledge. Transportation Research Part D: Transport
+    equations for traffic forecasting. vol. 36, In Proceedings of the AAAI conference on                  and Environment, 89, Article 102628.
+    artificial intelligence (pp. 6367–6374).
+                                                                                                     Pei, H., Li, H., & Liu, Y. (2022). Optimizing a robust capital-constrained dual-
+Chung, J., Gulcehre, C., Cho, K., & Bengio, Y. (2014). Empirical evaluation of gated
+                                                                                                          channel supply chain under demand distribution uncertainty. Expert Systems with
+    recurrent neural networks on sequence modeling. arXiv preprint arXiv:1412.3555.
+                                                                                                          Applications, Article 117546.
+Defferrard, M., Bresson, X., & Vandergheynst, P. (2016). Convolutional neural networks
+                                                                                                     Rezende, D. J., Mohamed, S., & Wierstra, D. (2014). Stochastic backpropagation and
+    on graphs with fast localized spectral filtering. Advances in neural information
+                                                                                                          approximate inference in deep generative models. In International conference on
+    processing systems, 29.
+                                                                                                          machine learning (pp. 1278–1286). PMLR.
+Doersch, C. (2016). Tutorial on variational autoencoders. arXiv preprint arXiv:1606.
+                                                                                                     Roy, A., Roy, K. K., Ahsan Ali, A., Amin, M. A., & Rahman, A. M. (2021). SST-gnn:
+    05908.
+                                                                                                          simplified spatio-temporal traffic forecasting model using graph neural network. In
+Fang, Z., Long, Q., Song, G., & Xie, K. (2021). Spatial-temporal graph ode networks
+                                                                                                          Advances in knowledge discovery and data mining: 25th Pacific-Asia conference, PAKDD
+    for traffic flow forecasting. In Proceedings of the 27th ACM SIGKDD conference on
+                                                                                                          2021, virtual event, may 11–14, 2021, proceedings, part III (pp. 90–102). Springer.
+    knowledge discovery & data mining (pp. 364–373).
+                                                                                                     Roy, A., Roy, K. K., Ali, A. A., Amin, M. A., & Rahman, A. M. (2021). Unified spatio-
+Gal, Y., & Ghahramani, Z. (2016a). Dropout as a bayesian approximation: Representing
+                                                                                                          temporal modeling for traffic forecasting using graph neural network. In 2021
+    model uncertainty in deep learning. In International conference on machine learning
+                                                                                                          International joint conference on neural networks (IJCNN) (pp. 1–8). IEEE.
+    (pp. 1050–1059). PMLR.
+Gal, Y., & Ghahramani, Z. (2016b). A theoretically grounded application of dropout in                Salinas, D., Flunkert, V., Gasthaus, J., & Januschowski, T. (2020). Deepar: Proba-
+    recurrent neural networks. Advances in neural information processing systems, 29.                     bilistic forecasting with autoregressive recurrent networks. International Journal of
+Gal, Y., Hron, J., & Kendall, A. (2017). Concrete dropout. Advances in neural information                 Forecasting, 36(3), 1181–1191.
+    processing systems, 30.                                                                          Song, C., Lin, Y., Guo, S., & Wan, H. (2020). Spatial-temporal synchronous graph
+Gasthaus, J., Benidis, K., Wang, Y., Rangapuram, S. S., Salinas, D., Flunkert, V., et al.                 convolutional networks: A new framework for spatial-temporal network data
+    (2019). Probabilistic forecasting with spline quantile function RNNs. In The 22nd                     forecasting. vol. 34, In Proceedings of the AAAI conference on artificial intelligence
+    international conference on artificial intelligence and statistics (pp. 1901–1910). PMLR.             (pp. 914–921).
+Gawlikowski, J., Tassi, C. R. N., Ali, M., Lee, J., Humt, M., Feng, J., et al. (2021). A             Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones, L., Gomez, A. N., et al.
+    survey of uncertainty in deep neural networks. arXiv preprint arXiv:2107.03342.                       (2017). Attention is all you need. Advances in neural information processing systems,
+Grover, A., & Leskovec, J. (2016). Node2vec: Scalable feature learning for networks. In                   30.
+    Proceedings of the 22nd ACM SIGKDD international conference on knowledge discovery               Wang, Z., Ji, S., Yu, B., et al. (2019). Short-term traffic volume forecasting with asym-
+    and data mining (pp. 855–864).                                                                        metric loss based on enhanced KNN method. Mathematical Problems in Engineering,
+Guo, S., Lin, Y., Feng, N., Song, C., & Wan, H. (2019). Attention based spatial-temporal                  2019.
+    graph convolutional networks for traffic flow forecasting. vol. 33, In Proceedings of            Wang, B., Lin, Y., Guo, S., & Wan, H. (2021). Gsnet: Learning spatial-temporal
+    the AAAI conference on artificial intelligence (pp. 922–929).                                         correlations from geographical and semantic aspects for traffic accident risk
+Guo, S., Lin, Y., Li, S., Chen, Z., & Wan, H. (2019). Deep spatial–temporal 3D                            forecasting. vol. 35, In Proceedings of the AAAI conference on artificial intelligence
+    convolutional neural networks for traffic data forecasting. IEEE Transactions on                      (pp. 4402–4409).
+    Intelligent Transportation Systems, 20(10), 3913–3926.                                           Wang, B., Lu, J., Yan, Z., Luo, H., Li, T., Zheng, Y., et al. (2019). Deep uncertainty
+Guo, S., Lin, Y., Wan, H., Li, X., & Cong, G. (2021). Learning dynamics and hetero-                       quantification: A machine learning approach for weather forecasting. In Proceedings
+    geneity of spatial-temporal graph data for traffic forecasting. IEEE Transactions on                  of the 25th ACM SIGKDD international conference on knowledge discovery & data
+    Knowledge and Data Engineering.                                                                       mining (pp. 2087–2095).
+
+
+                                                                                                13
+X. Jin et al.                                                                                                                           Expert Systems With Applications 238 (2024) 122143
+
+
+Wang, H., & Yeung, D.-Y. (2016). Towards Bayesian deep learning: A framework and                  Yao, H., Wu, F., Ke, J., Tang, X., Jia, Y., Lu, S., et al. (2018). Deep multi-view spatial-
+    some existing methods. IEEE Transactions on Knowledge and Data Engineering, 28(12),               temporal network for taxi demand prediction. vol. 32, In Proceedings of the AAAI
+    3395–3408.                                                                                        conference on artificial intelligence. (1).
+Wong, S. D., Walker, J. L., & Shaheen, S. A. (2021). Trust and compassion in willingness          Yu, F., & Koltun, V. (2015). Multi-scale context aggregation by dilated convolutions.
+    to share mobility and sheltering resources in evacuations: A case study of the 2017               arXiv preprint arXiv:1511.07122.
+    and 2018 california wildfires. International Journal of Disaster Risk Reduction, 52,          Yu, B., Yin, H., & Zhu, Z. (2017). Spatio-temporal graph convolutional networks: A
+    Article 101900.                                                                                   deep learning framework for traffic forecasting. arXiv preprint arXiv:1709.04875.
+Wu, D., Gao, L., Xiong, X., Chinazzi, M., Vespignani, A., Ma, Y.-A., et al. (2021).               Zhang, J., Shi, X., Xie, J., Ma, H., King, I., & Yeung, D.-Y. (2018). Gaan: Gated
+    Quantifying uncertainty in deep spatiotemporal forecasting. arXiv preprint arXiv:                 attention networks for learning on large and spatiotemporal graphs. arXiv preprint
+    2105.11982.                                                                                       arXiv:1803.07294.
+Wu, A., Nowozin, S., Meeds, E., Turner, R. E., Hernandez-Lobato, J. M., & Gaunt, A.               Zhang, J., Zheng, Y., & Qi, D. (2017). Deep spatio-temporal residual networks
+    L. (2018). Deterministic variational inference for robust bayesian neural networks.               for citywide crowd flows prediction. In Thirty-First AAAI conference on artificial
+    arXiv preprint arXiv:1810.03958.                                                                  intelligence.
+Wu, Z., Pan, S., Long, G., Jiang, J., Chang, X., & Zhang, C. (2020). Connecting the dots:         Zhao, Z., Chen, W., Wu, X., Chen, P. C., & Liu, J. (2017). LSTM network: a deep
+    Multivariate time series forecasting with graph neural networks. In Proceedings of                learning approach for short-term traffic forecast. IET Intelligent Transport Systems,
+    the 26th ACM SIGKDD international conference on knowledge discovery & data mining                 11(2), 68–75.
+    (pp. 753–763).                                                                                Zhao, L., Song, Y., Zhang, C., Liu, Y., Wang, P., Lin, T., et al. (2019). T-gcn: A temporal
+Wu, Z., Pan, S., Long, G., Jiang, J., & Zhang, C. (2019). Graph wavenet for deep                      graph convolutional network for traffic prediction. IEEE Transactions on Intelligent
+    spatial-temporal graph modeling. arXiv preprint arXiv:1906.00121.                                 Transportation Systems, 21(9), 3848–3858.
+Xu, Z., Lv, Z., Li, J., Sun, H., & Sheng, Z. (2022). A novel perspective on travel                Zheng, C., Fan, X., Wang, C., & Qi, J. (2020). Gman: A graph multi-attention network
+    demand prediction considering natural environmental and socioeconomic factors.                    for traffic prediction. vol. 34, In Proceedings of the AAAI conference on artificial
+    IEEE Intelligent Transportation Systems Magazine, 15(1), 136–159.                                 intelligence (pp. 1234–1241). (01).
+Yang, H., Li, X., Qiang, W., Zhao, Y., Zhang, W., & Tang, C. (2021). A network traffic            Zhou, T., Jiang, D., Lin, Z., Han, G., Xu, X., & Qin, J. (2019). Hybrid dual Kalman
+    forecasting method based on SA optimized ARIMA–bp neural network. Computer                        filtering model for short-term traffic flow forecasting. IET Intelligent Transport
+    Networks, 193, Article 108102.                                                                    Systems, 13(6), 1023–1032.
+Yang, G., Wang, Y., Yu, H., Ren, Y., & Xie, J. (2018). Short-term traffic state prediction        Zhou, Z., Wang, Y., Xie, X., Qiao, L., & Li, Y. (2021). Stuanet: Understanding uncertainty
+    based on the spatiotemporal features of critical road sections. Sensors, 18(7), 2287.             in spatiotemporal collective human mobility. In Proceedings of the web conference
+                                                                                                      2021 (pp. 1868–1879).
+
+
+
+
+                                                                                             14
+

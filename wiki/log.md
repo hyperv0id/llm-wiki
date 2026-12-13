@@ -4880,3 +4880,38 @@ Tier 2 轻量化入库（arXiv 2026）。同时压缩数据集的时间步与监
 创建的页面：[[source-stemdist]]
 更新的页面：[[large-scale-spatial-temporal-graph]]（补数据侧双维压缩正交路线）, [[traffic-forecasting]]（新增 Dataset Distillation 小节）, [[index]]
 ingest 报告：[[ingest-reports/2026-12-13-stemdist|WHY 报告]]
+
+
+## [2026-12-13] ingest | DynAGS: Dynamic Localisation of Spatial-Temporal Graph Neural Network
+Tier 2 轻量化入库（NeurIPS 2025）。针对自适应时空图网络在分布式部署中的跨节点通信瓶颈与静态稀疏掩码难适应分布漂移的矛盾，各节点仅基于自身池化分块残差历史与当前观测的时序交叉注意力逐时间步本地生成稀疏掩码（Hard Concrete + $L_0$ 正则）与时变图增量；九数据集上同剪枝率误差低于静态对照 AGS，99.5% 剪枝下通信量低约 40 倍而精度相当，代价是本地计算开销略高。
+创建的页面：[[source-dynags]]
+更新的页面：[[traffic-forecasting]]（补动态图局部化条目，source_count 77→79）, [[large-scale-spatial-temporal-graph]]（补结构感知稀疏化条目，source_count 13→14）, [[meta-dynamic-graph]]（补局部通信优化对照，source_count 1→2）, [[index]]
+ingest 报告：[[ingest-reports/2026-12-13-dynags|WHY 报告]]
+
+
+## [2026-12-13] ingest | When to Trust Memory: Retrieval-Guided Probabilistic Spatiotemporal Forecasting under Distribution Shift
+Tier 2 轻量化入库（arXiv 2026）。将检索相似度与检索目标离散度用作逐样本漂移程度信号，在线门控「低秩可分离仿射校准检索先验」与「当前观测 + 偏差残差」两支高斯分布预测并输出分层高斯混合；CAMELS/PEMS/ENERGY 上点精度与概率指标（CRPS/ES）优于八类概率基线，消融表明主要涨点来自偏差感知分支与检索离散度信号而非单纯复用记忆，缺口为消融仅在 ENERGY 单集且未验证记忆库缺失冷启动。
+创建的页面：[[source-when-to-trust-memory]]
+更新的页面：[[retrieval-augmented-spatio-temporal-forecasting]], [[spatio-temporal-ood-learning]], [[stationarity-aware-retrieval]]（source_count 1→2）, [[ood-generalization]], [[generative-time-series-forecasting]], [[index]]
+ingest 报告：[[ingest-reports/2026-12-13-when-to-trust-memory|WHY 报告]]
+
+
+## [2026-12-13] ingest | STRAP: Spatio-Temporal Pattern Retrieval for Out-of-Distribution Generalization
+Tier 2 轻量化入库（NeurIPS 2025）。针对流式时空图的空间、时间与联合分布漂移，将历史模式外置为空间/时间/时空三路键值库（键为手工拓扑与信号统计描述子，值为冻结预训练骨干均值池化表征），推理按 RBF 相似度检索前 $k$ 条并与当前分支凸组合；三数据集四骨干误差优于四类连续学习基线（个位数百分比提升），空间库与曲率键贡献最大，缺口为 Air-Stream MAPE 仅持平回放基线且未展开超参敏感性与检索开销对比。
+创建的页面：[[source-strap]]
+更新的页面：[[retrieval-augmented-spatio-temporal-forecasting]]（source_count 7→9）, [[spatio-temporal-ood-learning]]（source_count 7→9）, [[ood-generalization]]（source_count 5→7）, [[spatio-temporal-retrieval-store]]（source_count 1→2）, [[index]]
+ingest 报告：[[ingest-reports/2026-12-13-strap|WHY 报告]]
+
+
+## [2026-12-13] ingest | STACI: Spatio-Temporal Aleatoric Conformal Inference
+Tier 2 轻量化入库（NeurIPS 2025）。面向时空场插值，先用坐标多层感知机隐特征拼入随机傅里叶特征构建非平稳核，再由 SVGD 粒子变分训练多副本网络输出均值与未校准工作方差，最后在标准化时空距离 $K$ 近邻上执行局部共形校准区间；百万级数据集上精度与局部平稳 GP 混合相当而耗时约三分之一，局部共形使区间分数减半并保持覆盖率，缺口为消融无逐组件移除且真实数据仅单月单显著性水平。
+创建的页面：[[source-staci]]
+更新的页面：[[conformal-prediction]]（source_count 2→3）, [[spatio-temporal-decoupling]]（source_count 1→2）, [[bayesian-conformal-prediction]]（source_count 0→1）, [[index]]
+ingest 报告：[[ingest-reports/2026-12-13-staci|WHY 报告]]
+
+
+## [2026-12-13] ingest | STUP: Spatial–temporal uncertainty-aware graph networks for promoting accuracy and reliability of traffic prediction
+Tier 2 轻量化入库（ESWA 2024）。将不确定性拆为静态同方差（时空嵌入初始化）与动态异方差（与交通隐状态共享时空图卷积与全局自注意力算子同步演化，配合 GRU 门控互校），并以误差驱动方差下界约束与高斯 NLL 联合训练；五数据集上点误差低于所比基线且经验覆盖率约 94%–95%，消融显示涨点主要来自时空嵌入与约束损失而非高斯基初始化，缺口为个别数据集 MAE 略逊且未测突发事故与跨路网迁移。
+创建的页面：[[source-stup]]
+更新的页面：[[traffic-forecasting]], [[error-based-uncertainty-estimation]]（source_count 2→3）, [[kalmannet-uncertainty-modeling]]（source_count 1→2）, [[generative-time-series-forecasting]]（source_count 21→23）, [[index]]
+ingest 报告：[[ingest-reports/2026-12-13-stup|WHY 报告]]

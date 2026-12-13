@@ -8,9 +8,9 @@ tags:
   - robustness
   - machine-learning-theory
 created: 2026-06-08
-last_updated: 2026-11-07
-source_count: 5
-confidence: medium
+last_updated: 2026-12-13
+source_count: 7
+confidence: high
 status: active
 ---
 
@@ -31,7 +31,7 @@ For **natural year-over-year T-OOD in real cities**, the [[st-ood|ST-OOD]] bench
 
 A deployment-oriented reframing of T-OOD is **out-of-time (OOT) generalization** (see [[out-of-time-generalization]]): DynaSTar (IJCAI 2026) partitions the timeline into temporal phases and requires accuracy on future phases where *both* the signal distribution and the adjacency $\mathbf{A}_t$ evolve, arguing prior OOD methods model shifts with static graphs and therefore degrade over deployment time; it reports year-shift (2019→2020, LargeST SD/SGBA) state-of-the-art among ten baselines via a momentum-updated probabilistic graph plus per-node invariant learning[^src-dynastar].
 
-For a systematic comparison of ST-OOD solution approaches (causal, centralized messaging, information bottleneck, continual fine-tuning, test-time computing, benchmarks), see [[spatio-temporal-ood-learning]].
+For a systematic comparison of ST-OOD solution approaches (causal, centralized messaging, information bottleneck, continual fine-tuning, test-time computing, benchmarks), see [[spatio-temporal-ood-learning]]. Related retrieval-based OOD strategies include [[source-strap|STRAP]] (three-way external key-value pattern bank using topology and signal descriptors to mitigate streaming spatial/temporal shift)[^src-strap] and [[source-when-to-trust-memory|REMIND]] (using retrieval similarity and retrieved-target dispersion as sample-level shift indicators to gate between memory priors and observation-based residual prediction)[^src-when-to-trust-memory].
 
 ## Approaches
 
@@ -42,4 +42,6 @@ Strategies for ST-OOD include causal/invariant-learning frameworks (CauSTG, CaST
 [^src-st-ood]: [[source-st-ood]]
 [^src-dynastar]: [[source-dynastar]]
 [^src-stone]: [[source-stone]]
+[^src-strap]: [[source-strap]]
+[^src-when-to-trust-memory]: [[source-when-to-trust-memory]]
 

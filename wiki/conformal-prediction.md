@@ -6,9 +6,9 @@ tags:
   - uncertainty-quantification
   - distribution-free
 created: 2026-05-07
-last_updated: 2026-05-07
-source_count: 2
-confidence: medium
+last_updated: 2026-12-13
+source_count: 3
+confidence: high
 status: active
 ---
 
@@ -32,6 +32,7 @@ status: active
 | Bayesian CP | 时间折扣历史权重 | Zhang et al., 2024 |
 | **SA-BCP** | 时空解耦 + 状态自适应 | Fang & Lee, 2026 |
 | **SCALE** | 谱图条件可交换性 + 小波分解 | Guo et al., ICML 2026 |
+| **[[source-staci|STACI]]** | 以标准化时空距离 $K$ 近邻子集替代全局可交换性，粒子变分方差配局部共形校准 | Feng et al., NeurIPS 2025[^src-staci] |
 
 ## SA-BCP 方法
 
@@ -43,3 +44,4 @@ status: active
 
 [^src-sa-bcp]: [[source-sa-bcp]]
 [^src-scale]: [[source-scale]]
+[^src-staci]: [[source-staci]]

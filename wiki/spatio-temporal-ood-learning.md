@@ -8,9 +8,9 @@ tags:
   - generalization
   - distribution-shift
 created: 2026-07-23
-last_updated: 2026-11-07
-source_count: 7
-confidence: medium
+last_updated: 2026-12-13
+source_count: 9
+confidence: high
 status: active
 ---
 
@@ -43,6 +43,8 @@ The core diagnosis from [[stop|STOP]] (ICML 2025) is that the **node-to-node mes
 | **Perturbation + DRO** | [[stop|STOP]] (ICML 2025) | GenPU-generated variant environments + worst-case optimization |
 | **Explicit Graph Tokenization** | [[stunet|STUNet]] (KDD 2026) | Adjacency-matrix patches as frozen spatial tokens + [[query-aggregate-attention|query-aggregate attention]]; cross-network zero-shot (train A → test B)[^src-stunet] |
 | **Dynamic Topology Tracking** | DynaSTar (IJCAI 2026) | Momentum-updated Bernoulli graph prototype + per-node neighborhood environment sampling + FiLM-modulated predictor; [[dynastar|DynaSTar]] frames this as out-of-time (OOT) generalization under continuously evolving topology[^src-dynastar] |
+| **External Pattern Retrieval** | [[source-strap|STRAP]] (NeurIPS 2025) | Three-way external key-value bank (spatial/temporal/spatio-temporal) with handcrafted topology/signal descriptors as keys and pooled frozen-backbone embeddings as values, shifting retention burden out of weight updates[^src-strap] |
+| **Shift-Gated Probabilistic Retrieval** | [[source-when-to-trust-memory|REMIND]] (arXiv 2026) | Uses retrieval similarity and retrieved-target dispersion as sample-level shift signals to gate between calibrated memory priors and observation+deviation residual prediction in a hierarchical Gaussian mixture[^src-when-to-trust-memory] |
 
 STONE 的原始对照支持「空间漂移是主难点」：只保留时间断层（去掉节点增删）时它与 GWNet 基本持平（MAE 18.26 vs 18.38、25.06 vs 25.84、34.46 vs 34.62），增益集中在新增节点场景[^src-stone]。
 
@@ -64,6 +66,8 @@ A model-side data point for **same-graph year-shift (T-OOD)**: [[stgformer|STGfo
 - [[stgformer]] — same-graph year-shift T-OOD evidence (LargeST 2019→2020, arXiv 2024)
 - [[dynastar]] — DynaSTar, dynamic-topology OOT learning
 - [[out-of-time-generalization]] — the OOT setting DynaSTar proposes
+- [[source-strap]] — three-way external pattern retrieval for streaming ST-OOD (NeurIPS 2025)
+- [[source-when-to-trust-memory]] — retrieval-trust gating for probabilistic forecasting under distribution shift
 
 [^src-stop]: [[source-stop]]
 [^src-cast]: [[source-cast]]
@@ -72,4 +76,6 @@ A model-side data point for **same-graph year-shift (T-OOD)**: [[stgformer|STGfo
 [^src-dynastar]: [[source-dynastar]]
 [^src-stgformer]: [[source-stgformer]]
 [^src-stone]: [[source-stone]]
+[^src-strap]: [[source-strap]]
+[^src-when-to-trust-memory]: [[source-when-to-trust-memory]]
 

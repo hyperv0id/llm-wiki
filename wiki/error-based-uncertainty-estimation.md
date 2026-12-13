@@ -7,8 +7,8 @@ tags:
   - error-prediction
   - auxiliary-loss
 created: 2026-08-06
-last_updated: 2026-08-06
-source_count: 2
+last_updated: 2026-12-13
+source_count: 3
 confidence: medium
 status: active
 ---
@@ -42,6 +42,7 @@ status: active
 - **失败模式不解耦**：论文自述失败原因缺乏 ground truth 与度量，无法识别并解耦每个实例的具体失败原因，因此不显式定位失败模式，而是用误差代理统一覆盖[^src-pir]。
 - **与分布式的区别**：作为对照，生成式方法直接输出预测分布（[[generative-time-series-forecasting]]），共形预测提供有限样本覆盖保证（[[conformal-prediction]]）；误差代理则按论文描述是学习式点估计，不提供概率或保证[^src-pir]。
 - **与状态空间不确定性的区别**：[[kalmannet-uncertainty-modeling|KalmanNet]] 从线性状态空间模型的滤波协方差得到不确定性[^src-k2vae]，PIR 直接回归误差标量——两种不同的学习式路线。
+- **与参数化高斯约束的区别**：[[source-stup|STUP]]（ESWA 2024）不单设误差预测头，而是将单点绝对误差的常数倍作为双流高斯网络方差隐状态的下界约束损失项，与负对数似然联合训练[^src-stup]。
 
 ## 相关页面
 
@@ -52,3 +53,4 @@ status: active
 
 [^src-pir]: [[source-pir]]
 [^src-k2vae]: [[source-k2vae]]
+[^src-stup]: [[source-stup]]
