@@ -6,8 +6,8 @@ tags:
   - spectral-methods
   - deep-learning-theory
 created: 2026-06-08
-last_updated: 2026-08-30
-source_count: 4
+last_updated: 2026-12-13
+source_count: 5
 confidence: medium
 status: active
 ---
@@ -46,6 +46,8 @@ Over-smoothing 不是长程性能退化的唯一候选解释，也不应与 [[ov
 | **Sheaf Laplacian** | [[ssf|SSF]] | Replace graph Laplacian with [[sheaf-laplacian|sheaf Laplacian]] — edge-specific restriction maps prevent uniform feature averaging, preserving local discriminative signals[^src-ssf] |
 | **Spectral filtering** | [[ssf|SSF]] | Heat kernel $e^{-\alpha\lambda}$ over sheaf Laplacian eigenspectrum suppresses high-frequency noise while retaining low-frequency structure[^src-ssf] |
 
+与改造消息传递的路线正交，[[stid|STID]] 在输入端为每个变量分配可训练身份向量并配合残差 MLP 预测；由于不含任何图传播，它从源头上绕开了消息传递导致的节点表征趋同，而不属于图卷积层内的过平滑缓解机制[^src-stid]。
+
 ## HiFiNet's Solution
 
 [[hifinet|HiFiNet]] (AAAI 2026) addresses over-smoothing through a structural solution[^src-hifinet]:
@@ -69,3 +71,4 @@ The combined effect: restriction maps provide local protection against over-smoo
 [^src-ssf]: [[source-ssf]]
 [^src-graphgps]: [[source-graphgps]]
 [^src-over-squashing]: [[source-over-squashing]]
+[^src-stid]: [[source-stid]]

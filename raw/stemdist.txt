@@ -1,0 +1,1085 @@
+                                               Effective Dataset Distillation for Spatio-Temporal
+                                                Forecasting with Bi-dimensional Compression
+                                                                           Taehyung Kwon∗ , Yeonje Choi∗ , Yeongho Kim, Kijung Shin
+                                                                       Kim Jaechul Graduate School of AI, KAIST, Seoul, Republic of Korea
+                                                                           {taehyung.kwon, yeonjechoi, yeongho, kijungs}@kaist.ac.kr
+
+
+                                            Abstract—Spatio-temporal time series are widely used in real-       real-world scenarios, training these models leads to significant
+                                         world applications, including traffic prediction and weather           storage demands and computation costs.
+                                         forecasting. They are sequences of observations over extensive            Dataset distillation has emerged as a promising approach to
+                                         periods and multiple locations, naturally represented as multi-
+                                                                                                                mitigate the heavy computational and storage costs of training
+
+
+
+
+arXiv:2603.10410v1 [cs.LG] 11 Mar 2026
+                                         dimensional data. Forecasting is a central task in spatio-temporal
+                                         analysis, and numerous deep learning methods have been de-             deep learning models. The key idea is to create a small and
+                                         veloped to address it. However, as dataset sizes and model             informative synthetic dataset that can replace original data
+                                         complexities continue to grow in practice, training deep learning      in the training process while preserving comparable model
+                                         models has become increasingly time- and resource-intensive.
+                                                                                                                performance. Several well-known approaches to it include
+                                            A promising solution to this challenge is dataset distillation,
+                                         which synthesizes compact datasets that can effectively replace        gradient matching [15], trajectory matching [16], and meta-
+                                         the original data for model training. Although successful in           learning [17]. Gradient matching minimizes the discrepancy
+                                         various domains, including time series analysis, existing dataset-     between gradients computed on original and synthetic data,
+                                         distillation methods compress only one dimension, making them          while trajectory matching aligns the training dynamics of
+                                         less suitable for spatio-temporal datasets, where both spatial and     models trained on both datasets. Meta-learning focuses on
+                                         temporal dimensions jointly contribute to the large data volume.
+                                            To address this limitation, we propose STemDist, the first          improving the transferability of models trained on synthetic
+                                         dataset distillation method specialized for spatio-temporal time       data to original datasets. Although dataset distillation has been
+                                         series forecasting. A key idea of our solution is to compress both     mainly studied for image and graph data [18]–[21], recent
+                                         temporal and spatial dimensions in a balanced manner, reducing         work has explored its applications to time series [22]–[24].
+                                         training time and memory. We further reduce the distillation
+                                                                                                                   However, since existing dataset distillation methods typi-
+                                         cost by performing distillation at the cluster level rather than the
+                                         individual location level, and we complement this coarse-grained       cally compress only a single dimension, they are less suitable
+                                         approach with a subset-based granular distillation technique that      for spatio-temporal datasets, where both spatial and temporal
+                                         enhances forecasting performance.                                      dimensions jointly contribute to the large data volume. In
+                                            On five real-world datasets, we show empirically that, com-         particular, time-series distillation techniques compress only
+                                         pared to both general and time-series dataset distillation methods,
+                                                                                                                the temporal dimension, while leaving the spatial dimension
+                                         datasets distilled by our STemDist method enable model training
+                                         (1) faster (up to 6×) (2) more memory-efficient (up to 8×), and        (i.e., the number of locations) unchanged, which can lead to
+                                         (3) more effective (with up to 12% lower prediction error).            substantial training time and GPU memory usage, as evidenced
+                                            Index Terms—Dataset Distillation, Spatio-Temporal Time Se-          by the preliminary experiment below.
+                                         ries, Forecasting
+                                                                                                                Preliminary Experiment 1 (Necessity of Joint Reduction).
+                                                                     I. I NTRODUCTION                           In Figure 1, we compare two random sampling strategies
+                                            Spatio-temporal time series datasets are universal, playing         with the same overall reduction ratio: (1) reducing only
+                                         a key role in real-world applications, including traffic predic-       the temporal dimension by 0.5%, and (2) jointly reducing
+                                         tion [1]–[5] and weather forecasting [6], [7]. These datasets          both dimensions by 5% (spatial) and 10% (temporal). After
+                                         consist of observations from multiple locations over time, nat-        applying the strategies to five real-world spatio-temporal time-
+                                         urally represented as multi-dimensional arrays where different         series datasets (see Section V-A), we measure the training
+                                         dimensions capture spatial and temporal information along              time per outer iteration and GPU memory usage of MT-
+                                         with one or more measured features (e.g., wind, temperature,           GNN [25], a representative deep learning model for spatio-
+                                         and pressure in weather datasets). Since such time series are          temporal forecasting. Figure 1 shows that, even with the
+                                         typically collected from numerous locations over extended              same overall reduction ratio, jointly reducing the spatial and
+                                         periods [1], [2], [8], they are often massive in scale. A central      temporal dimensions significantly reduces training time and
+                                         task using spatio-temporal time series is forecasting [3], [7],        GPU memory usage, compared to temporal-only reduction.
+                                         [9], which aims to predict future time-series values across            Refer to Section V-A for detailed experimental settings, and
+                                         locations based on past observations. To this end, diverse deep        see also Theorems 1 and 2 in Section IV-F for related analyses.
+                                         learning methods [10]–[14] have been developed. However,                  In this work, we propose STemDist (Spatio-Temperal
+                                         as dataset sizes and model complexities continue to scale in           Dataset Distillation), the first dataset distillation method spe-
+                                           ∗
+                                               Equal contribution.                                              cialized for spatio-temporal time series. A crucial step needed
+                  Training Time
+                                                                                                               8
+
+                                                                                                Memory Usage
+                                                                                                                                                                    Spatial: 100%,
+                                    0.75
+                                                                                                                        2.42x
+                                                                                                               6
+                                                                                                                                   1.93x
+                                                7.21x
+                                                                                                                                                                    Temporal: 0.5%
+                                    0.50                                                                                                        2.13x
+                                                           5.52x
+                                                                                                               4
+
+                  per Epoch (sec)
+                                                                        5.87x
+                                                                                                    (GB)
+                                                                                4.07x                                                                               Spatial: 5%,
+                                    0.25                                                                       2
+                                                                                        2.22x                                                                       Temporal: 10%
+                                    0.00                                                                       0
+                                           CA           CAMS        ERA5        GLA     GBA                        CA           CAMS        ERA5        GLA   GBA
+                                                                   Datasets                                                                Datasets
+Fig. 1. Synthetic data compressed in both temporal and spatial dimensions in a balanced manner yields significantly lower training time and GPU memory
+usage compared to datasets of the same size compressed only along the temporal dimension. See Preliminary Experiment 1 for details.
+
+to compress the spatial dimension is to design a surrogate                                                         spatio-temporal dependencies and achieve state-of-the-art
+model that can be trained on a smaller number of locations                                                         forecasting performance. Previous works on STGNNs can
+(i.e., spatially compressed synthetic data) yet remains appli-                                                     be categorized into: (1) Prior-based models [10], [38]–
+cable for inference on a larger number of locations, which                                                         [40], which model spatial dependencies between locations
+is not supported by most existing spatio-temporal forecasting                                                      using a predefined adjacency matrix, i.e., explicit structural
+models. To this end, we integrate a location encoder mod-                                                          information, and (2) Structure-learning-based models [11],
+ule that produces embeddings independent of the number                                                             [12], [25], [41], [42], which infer the adjacency matrix
+of locations into Spatio-Temporal Graph Neural Networks                                                            end-to-end through a dedicated graph learning module.
+(STGNNs), which are widely-used deep-learning models for                                                              In this work, we adopt structure-learning-based models for
+spatio-temporal forecasting [26]–[32].                                                                             dataset distillation due to their flexibility and scalability. Since
+   Using the surrogate model with the location encoder mod-                                                        the adjacency matrix is learned dynamically, neither predefined
+ule, we build STemDist upon gradient matching (described                                                           nor stored graph structures are needed during training or distil-
+above) with two enhancements. First, for efficiency, we reduce                                                     lation. However, most STGNNs cannot be directly employed
+distillation time by performing distillation at the cluster level.                                                 as surrogate models in our distillation framework, since they
+Specifically, locations in the original dataset are grouped into                                                   require the number of locations to be identical during training
+clusters, and the averaged data within each cluster, rather                                                        and testing, as elaborated in Section IV-A.
+than data from individual locations, are distilled. Second, to                                                        As a particularly relevant STGNN-based approach, Zhou et
+offset potential quality loss from this coarse-grained approach,                                                   al. [43] proposed an inductive approach that infers embeddings
+we employ subset-based granular distillation. This technique                                                       for unobserved locations using an explicit graph structure and
+distills data using varying subsets of clusters, ensuring that all                                                 embeddings for observed locations. This is related to our
+parts (i.e., subsets) of the data are adequately reflected and                                                     location encoder (Section IV-C), which also yields location
+thereby enhancing the quality of the output synthetic dataset.                                                     embeddings. While their embeddings transfer knowledge from
+   Using five real-world spatio-temporal datasets and nine                                                         observed to unobserved locations, ours operate in the concep-
+baseline approaches, we conduct a comprehensive evaluation                                                         tually opposite direction by enabling knowledge transfer from
+of STemDist, which reveals the following advantages over the                                                       a synthetic dataset to a real dataset without graph structure.
+baselines under the same compression ratio:                                                                        Dataset distillation for general data: Dataset distillation
+• Faster: Model training is up to 6× faster on synthetic data                                                      aims to transform original datasets into smaller-scale synthetic
+   distilled by STemDist than on data distilled by the baselines.                                                  datasets that serve as effective substitutes for the original
+• Memory-efficient: Model training requires up to 8× less                                                          datasets in machine-learning model training [44]. Existing
+   GPU memory on synthetic data distilled by STemDist than                                                         approaches can be categorized into: (1) Coreset selecting
+   on data distilled by the baselines.                                                                             methods [21], [45]–[48], which select a few representative
+• Effective: Models trained on synthetic data distilled by                                                         samples from the original dataset, (2) Gradient matching
+   STemDist achieve up to 12% lower prediction error                                                               based methods [15], [20], [49]–[51], which reduce the
+   compared to those trained on data distilled by the baselines.                                                   discrepancy between the gradients of models when trained
+   The rest of the paper is organized as follows. We present                                                       on the original and synthetic datasets, (3) Trajectory
+related works in Section II, preliminaries in Section III, and                                                     matching based methods [16], [52], which minimize
+our proposed method in Section IV. We share experimental                                                           the discrepancy between the training trajectories of model
+results in Section V and conclude our paper in Section VI.                                                         parameters obtained on the original and synthetic datasets,
+Reproducibility: The code and datasets are available at https:                                                     (4) Meta-learning based methods [53], which directly
+//github.com/kbrother/STemDist.                                                                                    optimize the transferability of models trained on the synthetic
+                                                                                                                   dataset to the original dataset, and (5) Distribution matching
+                                    II. R ELATED W ORKS                                                            based methods [54], [55], which directly align the output
+Spatio-temporal time series forecasting: Spatio-temporal                                                           distributions of models initialized with random parameters.
+time series forecasting refers to the task of predicting                                                              Our proposed distillation method, STemDist, builds upon
+future values of time series over a set of locations based                                                         gradient matching due to its simplicity and superior empirical
+on their historical observations [33]. It is a key task in                                                         effectiveness over alternatives on spatio-temporal time series
+time series analysis that requires effectively capturing                                                           datasets (refer to Section V-B for empirical comparisons).
+both temporal dynamics and spatial dependencies. Recent                                                            Dataset distillation for time series: Several dataset distilla-
+advances largely rely on Spatio-Temporal Graph Neural                                                              tion methods have been developed specifically for time series
+Networks (STGNNs) [4], [34]–[37], which jointly model                                                              datasets. CondTSF [23] adapts general dataset distillation
+                            TABLE I                                   A. Basic Concepts
+          D ESCRIPTIONS OF FREQUENTLY USED NOTATIONS
+                                                                        We first define a spatio-temporal time series as follows:
+             Symbol             Description
+                                                                      Definition 1 (Spatio-temporal Time Series). A spatio-temporal
+         Z ∈ RM ×F ×N           Spatio-temporal time series
+          zt ∈ RF ×N            t-th observation in Z
+                                                                      time series Z = (z0 , · · · , zM −1 ) is a sequence of M observa-
+              M                 Total length of time series           tions, where each observation zt ∈ RF ×N contains F features
+               F                Number of (input) features            from N spatial locations.
+               N                Number of locations
+        Xt ∈ RLin ×F ×N         Input time series for time t             Following prior works [10]–[12], [25], we define the spatio-
+       Yt ∈ RLout ×Fout ×N      Target time series for time t         temporal time series forecasting problem as predicting the
+            Lin , Lout          Lengths of input and target windows
+              Fout              Number of target features
+                                                                      future values of target features from a window of past ob-
+                                                                      servations, where the target features are typically a subset of
+        T = (XT , YT )          Spatio-temporal time series dataset
+    XT ∈ RMT ×Lin ×F ×NT        List of input time series in T        the input features, as follows:
+   YT ∈ RMT ×Lout ×Fout ×NT     List of target time series in T
+             MT                 Number of input-target pairs in T     Problem 1. (Spatio-temporal Time Series Forecasting)
+             NT                 Number of locations in T              • Given: a past input spatio-temporal time series Xt =
+          S = (XS , YS )        Synthetic time series dataset           (zt−Lin , · · · , zt−1 ) ∈ RLin ×F ×N of length Lin ,
+     XS ∈ RMS ×Lin ×F ×NS       List of input time series in S
+                                                                      • Predict: the future target spatio-temporal time series Yt =
+    YS ∈ RMS ×Lout ×Fout ×NS    List of target time series in S
+              MS                Number of input-target pairs in S       (zt′ , · · · , zt+L
+                                                                                        ′
+                                                                                           out −1
+                                                                                                  ) ∈ RLout ×Fout ×N of length Lout ,
+               NS               Number of locations in S
+                                                                      where zt′ ∈ RFout ×N is the Fout target feature values at time t.
+     XTmat ∈ RNT ×(MT Lin F )   Reshaped version of XT
+                C               Clustered time series dataset           Using the input Xt and target Yt defined above, we formally
+               K                Number of location sets               define the spatio-temporal time series dataset as follows.
+            {Dk }K−1
+                 k=0            Divided location sets
+                                                                      Definition 2 (Spatio-temporal Time Series Dataset). A spatio-
+techniques to time series forecasting by incorporating a plugin       temporal time series dataset is defined as
+that refines the synthetic dataset based on the outputs of a
+                                                                                                       MT −1          T −1
+                                                                                                             , (Yt )M
+                                                                                                                           
+model trained on the original dataset. TimeDC [24] com-                        T = (XT , YT ) = (Xt )t=0            t=0      ,
+bines decomposition-driven frequency matching with trajec-                                MT −1
+                                                                      where XT = (Xt )t=0       ∈ RMT ×Lin ×F ×NT denotes a list
+tory matching. CondTSC [22] enhances the matching process                                                                   T −1
+                                                                      of input spatio-temporal time series, YT = (Yt )M   t=0     ∈
+through frequency-aware data augmentation, jointly leveraging
+                                                                      RMT ×Lout ×Fout ×NT denotes a list of target spatio-temporal
+temporal and frequency-domain information.
+                                                                      time series, MT denotes the number of input and target spatio-
+   It is worth noting, however, that these methods are designed       temporal time-series pairs, and NT denotes the number of
+for uni- or multi-variate time series rather than spatio-temporal     locations in the dataset.
+datasets, which are the focus of our work. Thus, when applied
+to spatio-temporal data, they compress only the temporal              An example of creating the spatio-temporal time series dataset
+dimension while leaving the spatial dimension (i.e., the num-         from spatio-temporal time series is in Appendix A [61].
+ber of locations) unchanged, leading to substantial training             Similarly, we define a synthetic spatio-temporal time series
+costs even after distillation (see Preliminary Experiment 1 in        dataset (hereafter referred to as a synthetic dataset), which is
+Section I). Moreover, they are designed for and applied to            obtained through dataset distillation, as follows:
+models [56], [57] that do not explicitly capture correlations
+                                                                      Definition 3 (Synthetic Dataset). A synthetic spatio-temporal
+across different locations. In addition, CondTSC [22] is devel-
+                                                                      time series dataset is defined as
+oped for classification, whereas our work targets forecasting.
+                                                                                                        MS −1         MS −1
+                                                                                                                            
+These gaps motivate the development of dataset distillation                     S = (XS , YS ) = (X̃i )i=0    , (Ỹi )i=0     ,
+methods specialized for spatio-temporal forecasting.
+                                                                                             S −1
+Dataset distillation for graphs: Several studies [18], [19],          where XS = (X̃i )M   i=0     ∈ RMS ×Lin ×F ×NS denotes a
+                                                                                                                            S −1
+[58]–[60] have explored graph dataset distillation. They focus        list of input synthetic time series, YS = (Ỹi )M   i=0     ∈
+                                                                        MS ×Lout ×Fout ×NS
+on reducing the number of nodes in a predefined graph topol-          R                     denotes a list of target synthetic time
+ogy. Our problem differs from theirs in that spatio-temporal          series, MS denotes the number of input-target pairs, and NS
+time series datasets lack a predefined graph structure, and we        denotes the number of locations in the synthetic dataset.
+aim to compress both spatial and temporal dimensions.                 B. Problem Definition
+                                                                         Building on the basic concepts, we now define the problem
+      III. P RELIMINARIES AND PROBLEM DEFINITION                      of dataset distillation for spatio-temporal time series fore-
+                                                                      casting. Let gθ denote a (predefined or arbitrary) machine
+  This section presents the basic concepts and the formal             learning model for spatio-temporal time series forecasting with
+definition of the problem, with a brief overview of gradient          parameters θ; and θS is the set of parameters obtained by
+matching. Frequently used notations are listed in Table I.            training on S. Dataset distillation aims to construct a synthetic
+dataset S such that the model trained on it, gθS , achieves the           A. Key Challenges and Our Corresponding Solutions
+best performance on ground-truth data distribution P , i.e.,                 There are three key challenges in solving Problem 2:
+                  min E(X,Y )∼P [ℓ(gθS (X), Y )],                  (1)    • C1. Existing methods insufficiently reduce training cost.
+                   S
+                                                                            Existing dataset distillation methods focus on compressing
+where ℓ is a loss function (e.g., sum of squared error). Since              only a single dimension, the temporal dimension in our
+the ground-truth data distribution P is unknown in practice,                context (i.e., MS in Definition 3). However, the training
+we formulate the problem using a given dataset T as follows:                cost of forecasting models is also affected by the number
+Problem 2. (Dataset Distillation for Spatio-temporal Time                   of locations (i.e., NS in Definition 3), which contributes
+Series Forecasting)                                                         quadratically to the computational cost. Thus, training re-
+                                                                            mains expensive without compressing the spatial dimension
+• Given: a spatio-temporal time series dataset T ,
+                                                                            (i.e., the number of locations).
+• Find: a synthetic dataset S,
+                                                                          • C2: Dataset distillation itself is time-consuming. The
+• to Minimize: the forecasting error of gθS on T , i.e.,
+                                                                            ultimate goal of dataset distillation is to reduce the overall
+    minS L(gθS , T )       subject to θS = arg minθ L(gθ , S),              computational cost associated with model training. Thus, if
+                                 PMT −1                                     a distillation process itself is too costly, then regardless of
+where L(gθS , T ) = M1T             t=0    ℓ(gθS (Xt ), Yt ) is the av-     its performance, a dataset distillation method fails to serve
+erage  prediction
+    PMS −1           error      of  g θ S
+                                          on   T ; and L(gθ , S) =          its intended purpose. Therefore, the distillation cost, which
+ 1
+MS    i=0    ℓ(gθ ( X̃i ), Ỹi ) is  that of gθ on S.                       often grows substantially with the number of locations (i.e.,
+                                                                            NT in Definition 2), must remain computationally efficient.
+C. Gradient Matching                                                      • C3: Synthetic datasets may not fully capture original
+
+   In this section, we briefly review gradient matching [15], a             data. Real-world spatio-temporal time series are often col-
+dataset distillation method that our method builds upon.                    lected from a large number of locations. The data from every
+   Gradient matching aims to learn synthetic data such that                 location should be effectively distilled for effective model
+the model parameters θS trained on it converge to a solu-                   training on the synthetic data. However, when the number
+tion close to parameters θT obtained from model training                    of locations is large, it becomes challenging to account for
+on original data. However, θS often converges to a local                    all of them during distillation, particularly given the limited
+minimum different from θT , making direct alignment with θT                 capacity of synthetic datasets.
+ineffective. Gradient matching addresses this issue by aligning              To tackle these challenges, our proposed method, STemDist,
+the gradients computed on T and S at every update of θS , even            introduces three corresponding solutions:
+before convergence, without depending on the values of θT .               • S1. Simultaneous compression of temporal and spatial
+   To formalize the gradient matching objective, we denote the              dimensions with location encoders. To address C1, we
+parameters of a surrogate machine learning model fθ after t                 jointly compress both temporal and spatial dimensions (i.e.,
+optimization steps as θt , initialized with θ0 . The objective is           MS and NS in Definition 3). To the best of our knowledge,
+to minimize the distance between the gradients computed on                  we are the first to propose such a bi-dimensional dataset
+synthetic data S and original data T along the optimization                 distillation strategy. A key to implementing this idea is the
+trajectory from t = 0 to Tmax − 1, i.e.,                                    introduction of location encoders (see Section IV-C), which
+                  "T −1
+                     max
+                     X
+                                                            #               allow deep learning models trained on a smaller number
+   min Eθ0 ∼Pθ0            Dist(∇θ L(S, θt ), ∇θ L(T , θt )) ,              of locations to be applied for inference on a larger number
+    S
+                       t=0                                                  of locations. Jointly compressing both dimensions yields a
+                                                                            synthetic dataset that balances both aspects, which not only
+           subject to    θt ← θt−1 − η∇θ L(S, θt−1 ),
+                                                                            lowers training cost but also improves model performance.
+where Pθ0 is the distribution of the initial parameter, η is the          • S2. Clustering of locations in original datasets. To tackle
+learning rate, Dist is the sum of cosine distances between two              C2, we reduce the number of locations in the original dataset
+gradients, and L is the training loss function.                             (i.e., NT in Definition 2) by clustering them. The time series
+                                                                            of individual locations are replaced with those of the cluster
+                    IV. P ROPOSED M ETHOD                                   centroids, resulting in a reduced version of the original
+   In this section, we present STemDist (Spatio-Temperal                    dataset, as detailed in Section IV-D. Distilling this clustered
+Dataset Distillation), our proposed dataset distillation method             dataset speeds up the overall distillation process. Note that
+for spatio-temporal time-series forecasting. We first outline the           this idea of reducing the number of locations in the original
+key challenges in solving Problem 2 and our corresponding                   dataset (NT ) is distinct from the earlier idea of reducing
+solutions (Section IV-A). Then, we provide an overview of                   that in synthetic datasets (NS ).
+STemDist (Section IV-B) and describe the three key compo-                 • S3. Subset-based granular distillation. To address C3,
+nents of STemDist: location encoders (Section IV-C), cluster-               we propose subset-based granular distillation. Instead of
+ing (Section IV-D), and granular distillation (Section IV-E).               using all locations at once, the distillation process leverages
+Lastly, we provide a complexity analysis (Section IV-F).                    varying subsets of locations. This allows different parts (i.e.,
+  subsets) of the data to be more effectively reflected in the                      Algorithm 1: Dataset Distillation in STemDist
+  synthetic dataset, improving its overall quality. Note that this                    Input: (1) the original dataset T = (XT , YT ),
+  idea complements the cluster-based coarse-grained approach                                   (2) a number Touter of outer iterations,
+  by mitigating potential quality loss caused by clustering.                                   (3) a number Tdistill of iterations for distillation,
+                                                                                               (4) a number Tmodel of epochs for model training,
+   These solutions reflect the central idea of our method, and                                 (5) a number K of location sets,
+their details are provided in Sections IV-C, IV-D, and IV-E.                                   (6) a learning rate η for θt .
+                                                                                      Output: Synthetic dataset S = (XS , YS ).
+B. Overview of STemDist                                                             1 Cluster the locations in T to get the clustered dataset
+                                                                                                                                        S −1
+                                                                                       C = (XC , YC ) and cluster weights (wi )N      i=0
+   In this subsection, we provide an overview of STemDist,                                                            ▷ Algo. 3 and Sect. IV-D
+with its overall procedure summarized in Algorithm 1.                               2 Compute the input IC of the location encoder from XC
+   Lines 1 - 3 describe the preprocessing steps before distil-                                                                            ▷ Sect. IV-C
+lation. First, locations in the original dataset T are clustered                    3 Initialize S = (XS , YS ) by random sampling from (XC , YC )
+                                                                                    4 for touter ← 0, · · · , Touter − 1 do
+to obtain a spatially reduced version, C = (XC , YC ), and the                      5      Initialize the surrogate model fθ with θ0 ∼ Pθ0
+                        S −1
+cluster weights (wi )Ni=0 , proportional to the number of loca-                     6      for t ← 0, · · · , Tdistill − 1 do
+tions in each cluster (line 1). The clustered dataset C replaces                    7           Sample a mini-batch pair XCB ∼ XC and YCB ∼ YC
+T in subsequent steps, accelerating the distillation process                        8           Partition locations {0, · · · , NS − 1} into {Dk }K−1
+                                                                                                                                                   k=0
+(see S2 in Section IV-A). Details for the clustering process                                                                              ▷ Sect. IV-E
+are provided in Section IV-D (see Algorithm 3). Then, the                           9           for k ← 0, · · · , K − 1 do
+                                                                                   10                Compute the input IS of the location encoder
+input of the location encoders (see S1 in Section IV-A), IC is                                         from XS                            ▷ Sect. IV-C
+computed from XC in advance (line 2) and subsequently used                         11                ỸC ← fθt (XCB (:, :, :, Dk ), IC (Dk , :))
+in the following steps. The synthetic dataset S = (XS , YS )                       12                L(C, θt ) ← i∈Dk wi ∥(ỸC − YCB )(:, :, :, i)∥22
+                                                                                                                   P
+is initialized by random sampling from C (line 3), naturally                       13                ỸS ← fθt (XS (:, :, :, Dk ), IS (Dk , :))
+assigning each cluster to a synthetic location in S.1                              14                L(S, θt ) ← i∈Dk wi ∥(ỸS − YS )(:, :, :, i)∥22
+                                                                                                                   P
+   Lines 5 - 17 describe the distillation process. Given the                       15                Lgrad ← Dist(∇θ L(C, θt ), ∇θ L(S, θt ))
+preprocessed inputs (C, IC , and initialized S), it outputs the                    16                Backpropagate Lgrad and update XS (:, :, :, Dk )
+distilled synthetic data S. Since the clustered dataset C can be                                       and YS (:, :, :, Dk )              ▷ Sect. IV-E
+large along the temporal dimension, we perform distillation                        17           θt+1 ← Training the surrogate model fθ using (XS ,
+                                                                                                                                       S −1
+using mini-batch pairs (XCB , YCB ) sampled along the temporal                                    YS , Tmodel , K, η, θt , and (wi )Ni=0 ) ▷ Algo. 2
+                                                                                   18 return (XS , YS )
+dimension from C = (XC , YC ) (line 7). For subset-based
+granular distillation (see S3 in Section IV-A), we partition the
+locations into K disjoint subsets {Dk }K−1k=0 (line 8).
+   For each location subset Dk , we perform gradient matching
+(see Section III-C) to update the synthetic time series of the
+corresponding synthetic locations (lines 10 - 16), and employ                       Algorithm 2: (Surrogate) Model Training in STemDist
+an STGNN equipped with our location encoder module (see                              Input: (1) a synthetic dataset S = (XS , YS ),
+Section IV-C) as a surrogate model fθ . A mini-batch XCB of                                 (2) a number T of training epochs,
+                                                                                            (3) a number K of locations sets,
+the input time series from the clustered dataset C and the input                            (4) a learning rate η, initial parameters θ0 ,
+time series XS of the synthetic dataset S are given to the model                            (5) cluster weights (wi )N   S −1
+                                                                                                                      i=0 .
+fθ along with the inputs of the location encoders, IC and IS                         Output: trained parameters θT of the (surrogate) model fθ .
+(lines 11 and 13). Then, the losses for C and S are computed                       1 Compute the input IS of the location encoder from XS
+                                   S −1                                                                                               ▷ Sect. IV-C
+considering the weights (wi )N   i=0    of clusters, assigned to
+                                                                                   2 for t ← 0, · · · , T − 1 do
+each synthetic location (lines 12 and 14). After that, the
+                                                                                   3     {Dk }K−1
+                                                                                               k=0 ← Partition locations {0, · · · , NS − 1}
+discrepancy between the gradients is measured, yielding the                                                                           ▷ Sect. IV-E
+gradient matching loss (line 15), which is backpropagated to                       4     for k ← 0, · · · , K − 1 do
+update the synthetic dataset S (line 16). After updating the                       5         ỸS ← fθt (XS (:, :, :, Dk ), IS (Dk , :))
+synthetic dataset for all location subsets, the parameters of fθ                             L(S, θt ) ← i∈Dk wi ∥(ỸS − YS )(:, :, :, i)∥22
+                                                                                                            P
+                                                                                   6
+are updated using the current synthetic dataset (line 17).                         7         θt ← θt − η∇θ L(S, θt )
+   The detailed training process of the surrogate model fθ on                      8     θt+1 ← θt
+                                                                                   9 return θT
+the synthetic dataset S = (XS , YS ) is provided in Algorithm 2.
+Given S, we first compute the input IS for the location
+encoders (line 1). For each training epoch t, the locations                        disjoint subsets (line 3), to be consistent with the subset-
+in the synthetic dataset are randomly partitioned into K                           level granularity used in the distillation stage. For each subset
+   1 As distillation progresses, the semantic meaning of synthetic locations may   Dk , the model fθ generates predictions for the corresponding
+be obscured, since distillation is designed to optimize training equivalence       inputs of the synthetic dataset (line 5). The weighted loss used
+rather than interpretability. Thus, synthetic locations should be interpreted as   also in the distillation process is computed (line 6), and finally,
+training-efficient proxies rather than semantically meaningful locations.          the model parameters are updated by gradient descent (line 7).
+C. Location Encoder                                                Inputs and outputs of location encoders: To obtain the
+   In this subsection, we elaborate on our first solution, S1      input to the location encoder, we preprocess XT ∈
+introduced in Section IV-A. Specifically, we present the lo-       RMT ×Lin ×F ×NT when using the original data T and XS ∈
+cation encoder module that enhances STGNNs (described in           RMS ×Lin ×F ×NS when using the synthetic data S (refer to
+Section II), which serve as the surrogate model fθ in the          Definitions 2 and 3 for XT and XS ). Since they can be
+distillation process and, more generally, as powerful models       excessively long, we first average them along the temporal
+for spatio-temporal time series forecasting.                       dimension. That is, X̄T and X̄S are computed as follows:
+   As described in C1 in Section IV-A, while compressing                               1    XM(T ,S) −1
+the spatial dimension (in addition to the temporal dimension)            X̄(T ,S) ←                      X(T ,S) (m, :, :, :). (3)
+                                                                                    M(T ,S)    m=0
+is desirable for dataset distillation, it is not straightforward
+because STGNNs (and also most alternatives) trained on a           Then, we reshape X̄T ∈ RLin ×F ×NT and X̄S ∈ RLin ×F ×NS
+(synthetic) dataset with fewer locations are inapplicable for      into matrices IT ∈ RNT ×Lin F and IS ∈ RNS ×Lin F , respec-
+inference on a larger number of locations. To address this, we     tively, which are used as the input of the location encoder.
+introduce a location encoder that makes STGNNs inductive              Given the input IT (or IS ), the location encoder outputs a
+with respect to the number of locations, as described below.       matrix ET ∈ RNT ×R (or ES ∈ RNS ×R ), where each row
+Transductivity of STGNNs: We first describe the compo-             represents an R-dimensional embedding of the corresponding
+nents of STGNNs that make them inapplicable when the               location. These output matrices are used (in place of the
+locations differ between training and inference. In the absence    transductive location embeddings) to construct the adjacency
+of a predefined graph (i.e., spatial dependencies between          matrix, following the structure-learning paradigm of STGNNs.
+locations), STGNNs [11], [12], [25] learn the graph structure      Detailed architecture of location encoders: The location
+through transductive (i.e., directly learnable) location embed-    encoder consists of a single-head self-attention layer [62]
+dings. For example, in AGCRN [12] and graph wavenet [11],          preceded and followed by linear layers. A residual connec-
+an adjacency matrix A is derived as follows:                       tion is applied around the attention layer, followed by layer
+                                                                   normalization [63]. For clarity, we present the equations using
+               A ← Softmax(ReLU(E1T E2 )),                   (2)   IT , but they can also be expressed with IS .
+                  N ×R                  N ×R
+where E1 ∈ R             and E2 ∈ R           are transductive
+                                                                             H1 = Linear1 (IT ), H2 = SelfAttn(H1 ),
+embeddings of dimension R for N locations, and Softmax                                                                         (4)
+and ReLU are activation functions. Note that the trained                     ET = Linear2 LayerNorm(H1 + H2 ) .
+parameters are directly tied to the locations in the training      The hidden vectors are denoted by H1 ∈ RNT ×d and H2 ∈
+dataset (i.e., the synthetic dataset in our dataset distillation   RNT ×d , with d representing the hidden dimension. By the self-
+context), making the STGNNs transductive. That is, when            attention layer (SelfAttn), each i-th row of H2 , the hidden
+the semantics of locations change or when new locations are        vector for the i-th location, is computed as follows:
+introduced during inference, the learned embeddings and the
+                                                                                        XNT
+derived adjacency matrix become inapplicable.                               H2 (i, :) =         α(i, j)H1 (j, :)WV WO , where (5)
+Overview of location encoders: Our approach to addressing                                  j=1
+                                                                                                                           √ 
+this limitation is to use a location encoder that can replace                        exp (H1 (i, :)WQ ) · (H1 (j, :)WK )T / d
+the transductive location embeddings. Specifically, for spatio-
+                                                                     α(i, j) = PNT                                            √ .
+                                                                                                                           T
+                                                                                   n=1 exp (H1 (i, :)WQ ) · (H1 (n, :)WK ) / d
+temporal time series with an arbitrary number of locations, the
+encoder is designed to generate embeddings for each location       Note that WQ , WK , WV , and WO ∈ Rd×d are learnable
+in the dataset. Especially, even when trained with a smaller       parameters. The self-attention layer computes the importance
+number of (synthetic) locations in the synthetic dataset S, the    score α(i, j) of each j-th location with respect to the i-
+encoder should be capable of generalizing to a larger number       th location. Then, the information extracted from each j-
+of locations in the original dataset T during inference.           th location, H1 (j, :)WV , is aggregated using α(i, j) as the
+   To this end, we design the location encoder as a sequence-      weight to produce the hidden vector for the i-th location,
+to-sequence architecture, since both the inputs (time series       H2 (i, :). Thus, the resulting hidden vector H2 (i, :) captures
+from multiple locations) and the outputs (corresponding lo-        the information from all locations, weighted by their learned
+cation embeddings) are naturally represented as sequences          relevance to the i-th location.
+indexed by locations. The encoder is further required to              This architecture satisfies the two aforementioned properties
+satisfy (1) Length-insensitivity: it should process sequences      required by location encoders. All components in Eq. (4)
+of arbitrary length, enabling it to handle both the synthetic      and Eq. (5) are length-insensitive, processing sequences of
+and original datasets with different numbers of locations, and     arbitrary length with parameter sizes independent of the se-
+(2) Parameter sharing: it uses shared parameters to generate       quence length. In addition, all parameters (i.e., those of the
+each location embedding, facilitating consistency and general-     linear layers, layer normalization, and WQ , WK , WV , and
+ization across varying numbers of locations. Note that, while      WO ) are shared across all locations. Thus, parameter sharing
+we focus on a sequence-to-sequence design, other architectures     is achieved facilitating consistency and generalization across
+satisfying these properties may also be viable.                    varying numbers of locations. Therefore, our location encoder
+                              Time series pairs 𝑴𝑻
+           Location                                                                                                                      Time series pairs 𝑴𝑻
+             𝑵𝑻                                                              𝑪𝟏                                     𝑳ocation
+                                                                                                                      𝑵𝑺
+        Feature                                                                                                     Feature
+          𝑭                                                                  𝑪𝟐                                       𝑭
+              Input window                    𝓧𝓣 ∈ ℝ𝟒×𝟑×𝟑×𝟖                                                               Input window
+                   𝑳𝒊𝒏                                                                                                         𝑳𝒊𝒏                    𝓧𝓒 ∈ ℝ𝟒×𝟑×𝟑×𝟒
+                                                                             𝑪𝟑
+        1. Matrix reshaping                          𝓧𝒎𝒂𝒕
+                                                      𝓣   ∈ ℝ𝟖×𝟑𝟔
+                                                                                                                                                                𝓧𝒎𝒂𝒕
+                                                                                                                                                                 𝓒   ∈ ℝ𝟒×𝟑𝟔
+
+                                                                             𝑪𝟒
+
+                                                                    2. Location                       3. Weighted
+                                                                     clustering                        averaging
+
+Fig. 2. An example illustrating location clustering, where eight locations in XT are reduced into four locations (cluster centroids) in XC . Entries with the
+same color correspond to the data for the same location. Refer to Example 1 for details.
+
+ Algorithm 3: Location Clustering in STemDist                                     and XTmat (6, :) are averaged to XCmat (1, :), XTmat (4, :) and
+  Input: (1) the original dataset (XT , YT )                                      XTmat (7, :) are averaged to XCmat (2, :), and XTmat (1, :) and
+          (2) a number Tkmeans of K-means iterations                              XTmat (5, :) are averaged to XCmat (3, :). Lastly, XCmat of size
+  Output: (1) the clustered dataset (XC , YC )                                    4 × 36 is reshaped into XC of size 4 × 3 × 3 × 4.
+                                           S −1
+            (2) the cluster weights (wi )N
+                                         i=0
+1 Reshape XT to XT
+                       mat
+                            and YT to YTmat                                          The clusters in C (i.e., reduced locations) may correspond
+        NS −1
+2 {Ci }i=0     ← K-means(XTmat , Tkmeans )                                        to different numbers of locations in T . To account for this
+                                                                                                                        S −1
+3 for i ← 0 to NS − 1 do                                                          imbalance, we assign weights {w}N   i=0 , where each weight is
+      (XCmat , YCmat )(i, :) ← |C1i | l∈Ci (XTmat , YTmat )(l, :)
+                                     P
+4                                                                                 defined as the ratio between the number of locations contained
+              |Ci |                                                               in the corresponding cluster and the total number of locations
+5     wi ←
+              NT                                                                  in T (line 5). These weights are used for loss computations
+6 Reshape XC
+              mat
+                    to XC and YCmat to YC
+                           NS −1                                                  in the subsequent distillation process (lines 12 and 14 of
+7 return (XC , YC ), (wi )i=0
+                                                                                  Algorithm 1, and line 6 of Algorithm 2).
+                                                                                     As shown in the complexity analysis in Section IV-F, distil-
+enables STGNNs to be applicable and effective for datasets
+                                                                                  lation cost grows quadratically with the number of locations.
+with varying numbers of locations, including the original
+                                                                                  By replacing the original dataset with its clustered counterpart,
+dataset with more locations than the synthetic training dataset.
+                                                                                  this number is reduced, thereby improving both the speed
+D. Clustering of Locations                                                        and efficiency of distillation. Beyond its effectiveness, subset-
+                                                                                  based granular distillation also reduces the time and space
+    As discussed in C2 in Section IV-A, reducing the number of
+                                                                                  complexity of STemDist by reducing the number of locations
+locations in the original dataset is necessary for efficient dis-
+                                                                                  processed at once (see Theorem 3 in Section IV-F for details).
+tillation. We address this by location clustering (A2) described
+                                                                                  Alternatives of K-means clustering: K-means can be re-
+in Algorithm 3, which consists of three steps:
+                                                                                  placed with alternative clustering methods, such as K-
+1) We reshape the input-target time series pairs (XT , YT )                       medoids [64].2 Since simple clustering methods may blur local
+    ∈ (RMT ×Lin ×F ×NT , RMT ×Lout ×Fout ×NT ) of the                             topological structures by ignoring geographical relationships,
+    original dataset T into matrices (XTmat , YTmat ) ∈                           when geographic information (e.g., longitude and latitude) of
+    (RNT ×(MT Lin F ) , RNT ×(MT Lout Fout ) ) (line 1). Each row                 locations is given, spatially informed clustering methods [65],
+    of XTmat , YTmat corresponds to a location in T .                             [66] can be used instead, as explored in Section V-E.
+2) Then, we treat each row of XTmat as a feature vector for a
+    location and apply K-means clustering on XTmat to group                       E. Subset-based Granular Distillation
+    NT locations into NS clusters (line 2). For each cluster Ci ,                    In this subsection, we present subset-based granular distil-
+    we compute its representative feature vector by averaging                     lation (S3 in Section IV-A). Our approach repeats distillation
+    over all the feature vectors of the locations assigned to Ci ,                on fewer, randomly chosen subsets of locations. This enables
+    yielding XCmat (i, :) and YCmat (i, :) (lines 4).                             weaker but important inter-location correlations, which are
+3) Lastly, we reshape the obtained features of the clusters                       often overlooked by simultaneous distillation over all loca-
+    (XCmat , YCmat ) ∈ (RNS ×(MT Lin F ) , RNS ×(MT Lout Fout ) )                 tions (C3 in Section IV-A), to be effectively reflected in the
+    into original dimensions (XC , YC ) ∈ (RMT ×Lin ×F ×NS ,                      synthetic dataset. Thus, the quality of the synthetic dataset is
+    RMT ×Lout ×Fout ×NS ), resulting in the clustered dataset C.                  improved, as we empirically show in Section V-E. Below, we
+    We treat (XC , YC ) as the input–target time series pairs from                describe the details of subset-based granular distillation.
+    the reduced locations, each representing a cluster.                              At each distillation iteration, we randomly partition the set
+Example 1. In Figure 2, we illustrate the clustering process                      of locations {0, ..., NS − 1} of the clustered dataset C (or the
+                                                                                     2 Zorrilla et al. [64] use K-medoids to cluster locations and train a repre-
+for the input time series XT . The same procedure is applied to
+                                                                                  sentative model (spec., ARIMA) for each cluster. During the online phase,
+the target time series YT to obtain YC . Entries with the same                    a suitable representative model is selected for each query location to make
+color correspond to the same location. First, XT ∈ R4×3×3×8                       predictions. This strategy avoids training a separate model for every location,
+is reshaped into XTmat ∈ R8×36 . We cluster the rows of XTmat                     thereby reducing overall training cost. Their strategy of training multiple
+                                                                                  cluster-specific models for selection stands in contrast to our approach that
+and use the result to build XCmat . In this example, XTmat (0, :                  trains a single model (specifically, an STGNN) that jointly incorporates all
+) and XTmat (2, :) are averaged to XCmat (0, :), XTmat (3, :)                     locations and their spatial relationships using a reduced synthetic dataset.
+                                                                    𝑵𝑺ൗ                 𝑴𝑻 time−series pairs                 𝑵𝑺ൗ     𝑴S time−series pairs
+                                                                        2                                                        2
+                                                                  locations                                                locations
+                                                                     𝑭                                                        𝑭
+                             Time series pairs 𝑴𝑻                 features                                                 features                                                        Time series pairs 𝑴S
+         𝑳ocation                                                                                                                                                             𝑳ocation
+           𝑵𝑺                                                                 Input window                                            Input window                              𝑵𝑺
+                                                                                                  𝓧𝒞 (: , : , : , [0,3])                             𝓧𝒮 (: , : , : , [0,3])
+                                                                                   𝑳𝒊𝒏                                                     𝑳𝒊𝒏
+        Feature                                                                                                                                                               Feature
+          𝑭                                                         𝑵𝑺ൗ                 𝑴𝑻 time−series pairs                 𝑵𝑺ൗ     𝑴S time−series pairs                       𝑭
+                                                                        2                                                        2
+              Input window              𝓧𝓒 ∈ ℝ𝟒×𝟑×𝟑×𝟒             locations                                                locations                                                Input window
+                   𝑳𝒊𝒏                                                                                                                                                                   𝑳𝒊𝒏     𝓧𝓢 ∈ ℝ𝟐×𝟑×𝟑×𝟒
+                                                                     𝑭                                                        𝑭
+                      Clustered dataset                           features                                                 features
+                                                                                                                                                                                        Synthetic dataset
+                                                                                                                                                                                          (final output)
+                                                                              Input window        𝓧𝒞 (: , : , : , [1,2])              Input window   𝓧𝒮 (: , : , : , [1,2])
+                                                                                   𝑳𝒊𝒏                                                     𝑳𝒊𝒏
+                                        Repeated 𝑻𝒅𝒊𝒔𝒕𝒊𝒍𝒍 times                     Random partitions                            Distilled partitions (update)
+
+
+Fig. 3. An illustrative example showing how the clustered spatio-temporal dataset (which is averaged within each cluster) are partitioned into two location
+subsets and distilled at the subset level. Entries with the same color correspond to the results for the same location. Refer to Example 2 for details.
+
+synthetic dataset S) into K non-overlapping subsets {Dk }K−1k=0                                                       Theorems 1 and 2 present the time and space complexity of
+of equal size NKS (line 8 in Algorithm 1; see also Example 2).                                                      model training on the synthetic dataset, where Tmodel denotes
+We re-partition the locations at every iteration to form a new                                                      the number of training epochs in Algorithm 2.
+set of different subsets to capture diverse spatial correlations
+                                                                                                                    Theorem 1 (Time Complexity of Model Training). Algorithm
+among locations throughout the distillation process.                                                                                     N2
+                                                                                                                    2 takes O(Tmodel MS ( KS + NS Lin )) time.
+Example 2. In Figure 3, we provide a partitioning example,
+where the locations are divided into two subsets (K = 2):                                                           Theorem 2 (Space Complexity of Model Training). Algorithm
+                                                                                                                                                        N2
+D0 = {0, 3} and D1 = {1, 2}. XC and YC are split ac-                                                                2 requires O(NS F (Lin + Lout )MS + KS2 ) space.
+cordingly, and each subset pair (XC , YC )(:, :, :, Dk ) is used to                                                    It is noteworthy that both the time and space complexities
+distill the corresponding synthetic subset (XS , YS )(:, :, :, Dk ).                                                grow quadratically with NS , the number of locations in the
+   The partitioned subsets are used in four ways. First, they                                                       synthetic dataset, which demonstrates the importance of our
+are used to construct the subset-level inputs from the original                                                     key idea to reduce NS (S1 in Section IV-A).
+inputs (i.e. XCB , XS , IC , and IS ) for the surrogate model.                                                      Dataset distillation by STemDist: We analyze the overall
+Second, the surrogate model fθ , which receives these subset-                                                       data-distillation cost of STemDist in Theorem 3. Recall that,
+level inputs, produces subset-level outputs, ỸC and ỸS (lines                                                     in Algorithm 1, Touter denotes the number of outer iterations,
+11 and 13). Third, they are used to compute the subset-level                                                        Tdistill denotes the number of iterations for distillation, and
+losses. For the k-th subset Dk , the losses are computed within                                                     Tmodel denotes the number of epochs for training the surrogate
+Dk by summing the reconstruction errors of its constituent                                                          model. Batch size for the clustered dataset is denoted by B.
+locations i ∈ Dk (lines 12 and 14). Lastly, the gradients of                                                        Detailed proofs and analyses are provided in Appendix B [61].
+the synthetic and clustered original datasets, computed from                                                        Theorem 3 (Time Complexity of STemDist). The time com-
+these losses, are applied to update the subset-specific synthetic                                                   plexity of Algorithm 1, the whole distillation process, is
+time series XS (:, :, :, Dk ) and YS (:, :, :, Dk ) (lines 15 and 16).                                              O(NT NS (MT Lin F )Tkmeans + Touter Tdistill ((Tmodel MS +
+                                                                                                                        N2
+F. Complexity Analysis                                                                                              B)( KS ) + (Lin (Tmodel MS + B) + (MS + B)Lout Fout )NS )).
+   In this subsection, we analyze the time and space complex-      As for space complexity, the location clustering step re-
+ities of the aforedescribed algorithms: (a) model training on quires O((NT + NS )MT Lin F ) space, and the remaining dis-
+                                                                                           2
+synthetic datasets (Algorithm 2) and (b) dataset distillation tillation steps require O( NS2 +NS F (Lin +Lout )(MS +MT )).
+                                                                                         K
+(Algorithm 1). The complexity of location clustering is an-        Both the time and space complexities of STemDist show
+alyzed in Appendix B [61]. Key notations commonly used the importance of spatial dimension reduction (S1 in Sec-
+in the analysis are reviewed as follows. We use NT and tion IV-A), which decreases N , and subset-based distillation
+                                                                                               S
+NS to denote the numbers of locations in the original and (S3), which increases K. Our location clustering strategy (S2)
+synthetic datasets, respectively. The numbers of time series in allows the complexities to grow only linearly with N .
+                                                                                                                     T
+the original and synthetic datasets are denoted by MT and
+MS , respectively. The input window size is denoted by Lin ,                          V. E XPERIMENTS
+the target window size by Lout , the number of input features
+by F , and the number of location subsets by K. We assume          We perform experiments to answer the following questions:
+that MTGNN [25] equipped with our location encoder is Q1. Distillation Performance: How effective and efficient
+used for both distillation (as the surrogate model fθ ) and         is training with the synthetic dataset from STemDist,
+training; and for simplicity, we omit the hyperparameters           compared to competing methods?
+that are treated as constants.                                  Q2. Cross-model Performance: How effective are synthetic
+Model training on synthetic datasets: We first analyze the          datasets from STemDist for training various models?
+complexity of model training using synthetic datasets gener- Q3. Scalability and Speed: How does STemDist scale w.r.t.
+ated by STemDist. Detailed proofs and analyses are provided         the number of time series, locations, and features in the
+in Appendix B [61].                                                 dataset? How fast is it, compared to competing methods?
+                               TABLE II                                   CRAIG [48] selects a subset of training data with weights
+                           DATASET STATISTICS .                           to closely estimate the full gradient.
+                        Data Dimensions                 # Total         • Distillation methods for general datasets: DC [15],
+                    M           N            F        Data Points         DM [54], MTT [16], DATM [52], IDM [55], and
+                           Real-world Datasets                            Frepo [53] employ gradient matching, distribution match-
+  GBA [2]         1, 977         2, 352      1         4,649,904
+                                                                          ing, trajectory matching, and meta-learning, respectively,
+  GLA [2]         1, 977         3, 834      1         7,579,818          which are detailed in Section II.
+  ERA5 [67]       2, 137         6, 561      6        84,125,142        • Distillation     methods for time series datasets:
+  CAMS [68]       2, 556         7, 070      6        108,425,520
+  CA [2]          1, 977         8, 600      1        17,002,200
+                                                                          CondTSF [23] and TimeDC [24], which are described in
+                                                                          Section II, are specialized dataset-distillation methods for
+                    Generated Artificial Datasets
+                                                                          univariate and multivariate time series datasets, respectively.
+  Minimum        262, 144        2, 352       1        616,562,688
+  Maximum       8, 388, 608     262, 144   8, 192   5,050,881,540,096   Distillation details: For all baselines, we use or adapt the im-
+                                                                        plementations provided by the authors. For STemDist and its
+Q4. Ablation Study: How does each component of STemDist                 variants, we use MTGNN [25] augmented with our proposed
+    affect the distillation time and performance?                       location encoder as the surrogate model fθ . For DC, DM,
+Q5. Hyperparameter Analysis: How does STemDist perform                  MTT, and Frepo, we also use MTGNN but without the location
+    under varying hyperparameter settings?                              encoder, as it is unnecessary when the number of locations is
+                                                                        not reduced. For CondTSF and TimeDC, we adopt the same
+A. Experimental Setup
+                                                                        surrogate models as specified in their papers. We use the target
+Machines: All experiments were conducted on a workstation               feature as the sole input feature in TimeDC and CondTSF, as
+with four RTX A6000 GPUs and 512GB of RAM.                              they support only a single input variable.
+Datasets: We use five real-world datasets, and their statistics            For all methods, we set the number of outer iterations
+are summarized in Table II. The GBA, GLA, and CA datasets               (Touter ) to 200 for the GBA/GLA datasets and 100 for the
+are traffic measurements in several locations. We use their             CA/ERA5/CAMS datasets. We use 20 distillation iterations
+versions preprocessed and released in [2], where traffic volume         (Tdistill ), 10 model training epochs (Tmodel ), and maximum of
+is used as both the input and target variables. In addition, we         300 iterations (Tkmeans ) for K-means clustering in STemDist.
+use the ERA5 and CAMS datasets provided in [69]. ERA5 [67]              For distillation methods which reduce the number of locations,
+provides global weather reanalysis data from ECMWF, while               when the compression ratio is 0.5%, we set the number of time
+CAMS [68] offers atmospheric analysis and forecasts from                series (MS ) and locations (NS ) to 10% and 5% of the original
+the Copernicus Atmospheric Monitoring Service. For both                 dataset, respectively, and to 10% and 10% when the compres-
+datasets, the six most popular variables are used as inputs;            sion ratio is 1% (see Section V-F for a related anaylsis). For
+the targets are 10U (10 m eastward wind) for ERA5 and CO                the baselines in Section V-B, to match the compression ratios,
+(carbon monoxide concentration) for CAMS. We also generate              we compress only the number of time series (MS ) as they
+artificial datasets of varying sizes for scalability evaluation.        do not inherently support compression of the location count
+We split each dataset into a training set (60%), a validation           (NS ). We set the number of location subsets (K) to 4 and the
+set (20%), and a test set (20%) in chronological order. The             embedding dimension for the location encoder model to 32.
+length of the input and target sequences is fixed to 12.                In Sections V-B and V-C each dataset is distilled five times
+Evaluation metrics: To evaluate the performance of models               with different seeds per method, and each model is trained
+trained on synthetic datasets, we use Relative Root Mean                with five random initial parameters per distilled data, yielding
+Squared Error (Relative RMSE) and Relative Mean Absolute                25 experiments in total. The learning rates used to train the
+Error (Relative MAE). They are defined as follows:                      surrogate model (η) and to update the synthetic data are tuned
+              v
+              u PN                            PN                        via grid search over {10−2 , 10−3 , 10−4 }. Refer to [61] for
+                                  2
+                   i=1 (yi − ŷi ) Relative    i=1 |yi − ŷi |          more details and hyperparameter settings of the baselines.
+              u
+   Relative = t
+    RMSE        PN                  , MAE   = PN               , (6)
+                    i=1 (yi − ȳ)
+                                  2
+                                                i=1 |yi − ȳ|
+                                                                        Inference details: For inference after training, each batch
+                                                                        consists of 8 time series. When the number of locations
+where yi is the ground truth value, ŷi is the predicted value,         exceeds 215 , we further split the data into batches of 215
+and ȳ is the mean of the ground truth values. Relative metrics         locations to avoid out-of-memory errors in STGNNs.
+are used to normalize differences in scale across datasets, and
+for these metrics, smaller values indicate better accuracy.             B. Distillation Performance
+Baselines: We employ nine baselines, categorized as follows:               We examine how effective and efficient training with the
+• Coreset selection methods: Random sampling randomly                   synthetic datasets from STemDist and its competitors are. To
+  draws samples (i.e., input-target time series pairs) from             evaluate the synthetic datasets, we train MTGNN [25] and
+  the original spatio-temporal time series dataset T . K-               incorporate our location encoder when required.
+  Center [47] selects representative samples from each cluster             Regarding effectiveness, STemDist consistently outperforms
+  from K-means clustering. Herding [46] greedily selects                all competitors across compression ratios, as shown in Table
+  samples to best approximate the mean of the original dataset.         III, where we report the mean and standard deviation of the
+                                                              TABLE III
+ E FFECTIVENESS OF DATASET- DISTILLATION METHODS . T HE SYNTHETIC DATASET FROM EACH METHOD IS USED TO TRAIN MTGNN, EQUIPPED WITH
+ THE LOCATION ENCODERS WHEN NECESSARY, FOR EVALUATION . T HE PERFORMANCES OF OUR PROPOSED METHOD ARE HIGHLIGHTED IN BOLD ; THE
+                      BEST PERFORMANCES IN EACH SETTING ARE HIGHLIGHTED IN YELLOW. O.O.M.: OUT OF MEMORY.
+
+                                                    GBA                                             GLA                                                 ERA5                                             CA                                  CAMS
+                                         Relative                Relative                Relative            Relative                        Relative             Relative                 Relative              Relative         Relative          Relative
+  Method
+                                          MAE                    RMSE                     MAE                RMSE                             MAE                 RMSE                      MAE                  RMSE              MAE              RMSE
+  Random                            0.380 ± 0.095           0.453 ± 0.086           0.313 ± 0.050         0.410 ± 0.051              0.482 ± 0.036             0.520 ± 0.028         0.323 ± 0.030            0.431 ± 0.065    0.660 ± 0.104    0.796 ± 0.109
+  K-Center [47]                     0.319 ± 0.001           0.400 ± 0.042           0.269 ± 0.002         0.356 ± 0.028              0.461 ± 0.011             0.524 ± 0.012         0.289 ± 0.051            0.355 ± 0.034    0.883 ± 0.836    0.883 ± 0.073
+  Herding [46]                      0.467 ± 0.008           0.506 ± 0.004           0.331 ± 0.013         0.428 ± 0.004              0.471 ± 0.000             0.522 ± 0.001         0.472 ± 0.000            0.521 ± 0.004    0.584 ± 0.000    0.730 ± 0.002
+  CRAIG [48]                        0.291 ± 0.007           0.354 ± 0.007           0.258 ± 0.015         0.323 ± 0.017              0.430 ± 0.004             0.470 ± 0.003         0.287 ± 0.020            0.354 ± 0.021    0.563 ± 0.006    0.685 ± 0.008
+  DC [15]                           0.281 ± 0.009           0.348 ± 0.006           0.243 ± 0.009         0.311 ± 0.009              0.392 ± 0.004             0.442 ± 0.004         0.254 ± 0.011            0.331 ± 0.014    0.630 ± 0.005    0.735 ± 0.006
+  DM [54]                           0.338 ± 0.021           0.409 ± 0.051           0.298 ± 0.023         0.380 ± 0.025              0.420 ± 0.007             0.467 ± 0.008         0.321 ± 0.027            0.405 ± 0.028    0.528 ± 0.020    0.674 ± 0.011
+  MTT [16]                          0.339 ± 0.051           0.414 ± 0.055           0.343 ± 0.058         0.439 ± 0.066                  O.O.M                     O.O.M                 O.O.M                    O.O.M            O.O.M            O.O.M
+  DATM [52]                         0.430 ± 0.012           0.517 ± 0.007           0.332 ± 0.016         0.402 ± 0.022                  O.O.M                     O.O.M                 O.O.M                    O.O.M            O.O.M            O.O.M
+  IDM [55]                          0.358 ± 0.062           0.420 ± 0.050           0.300 ± 0.017         0.381 ± 0.024              0.438 ± 0.018             0.481 ± 0.018         0.315 ± 0.037            0.394 ± 0.047    0.567 ± 0.054    0.709 ± 0.049
+  Frepo [53]                        0.397 ± 0.008           0.465 ± 0.075           0.350 ± 0.087         0.439 ± 0.084              0.482 ± 0.036             0.510 ± 0.031         0.361 ± 0.085            0.436 ± 0.084    0.688 ± 0.116    0.802 ± 0.118
+  CondTSF [23]                      0.337 ± 0.040           0.407 ± 0.041           0.311 ± 0.027         0.394 ± 0.031              0.449 ± 0.017             0.489 ± 0.017         0.322 ± 0.050            0.403 ± 0.051    0.555 ± 0.053    0.692 ± 0.037
+  TimeDC [24]                       0.350 ± 0.031           0.422 ± 0.030           0.344 ± 0.061         0.445 ± 0.068              0.437 ± 0.015             0.480 ± 0.015         0.360 ± 0.073            0.448 ± 0.074    0.585 ± 0.105    0.729 ± 0.078
+  STemDist-K-Center                 0.305 ± 0.014           0.367 ± 0.006           0.248 ± 0.007         0.313 ± 0.008              0.396 ± 0.003             0.440 ± 0.005         0.291 ± 0.012            0.348 ± 0.009    0.903 ± 0.093    0.884 ± 0.077
+  STemDist-DC                       0.263 ± 0.007           0.325 ± 0.006           0.227 ± 0.002         0.292 ± 0.006              0.392 ± 0.002             0.431 ± 0.002         0.247 ± 0.006            0.314 ± 0.005    0.545 ± 0.007    0.668 ± 0.008
+  STemDist-MTT                      0.263 ± 0.007           0.325 ± 0.004           0.227 ± 0.004         0.300 ± 0.004              0.399 ± 0.009             0.437 ± 0.007         0.250 ± 0.004            0.311 ± 0.006    0.570 ± 0.010    0.685 ± 0.010
+  STemDist-CondTSF                  0.260 ± 0.006           0.335 ± 0.010           0.225 ± 0.010         0.298 ± 0.005              0.407 ± 0.002             0.452 ± 0.002         0.247 ± 0.008            0.319 ± 0.013    0.514 ± 0.003    0.648 ± 0.002
+  STemDist                                                                                                                           0.385 ± 0.007             0.426 ± 0.004                                                   0.522 ± 0.005    0.653 ± 0.005
+  STemDist (1 feat.)                0.251 ± 0.005           0.317 ± 0.005           0.211 ± 0.008         0.277 ± 0.002                                                              0.226 ± 0.001            0.292 ± 0.002    0.520 ± 0.007    0.649 ± 0.007
+                                                                                                                                     0.400 ± 0.003             0.447 ± 0.003
+  Original data                     0.207 ± 0.008           0.264 ± 0.010           0.182 ± 0.001         0.250 ± 0.005              0.368 ± 0.004             0.424 ± 0.010         0.120 ± 0.002            0.253 ± 0.003    0.500 ± 0.005    0.661 ± 0.004
+
+                                                                                                              (a) Compression ratio: 0.5%
+                                                    GBA                                             GLA                                                 ERA5                                             CA                                  CAMS
+                                         Relative                Relative               Relative            Relative                     Relative                Relative                  Relative             Relative         Relative           Relative
+  Method
+                                          MAE                    RMSE                    MAE                RMSE                          MAE                    RMSE                       MAE                 RMSE              MAE               RMSE
+  Random                           0.291 ± 0.016            0.364 ± 0.017           0.271 ± 0.023         0.355 ± 0.033             0.453 ± 0.012              0.494 ± 0.009       0.289 ± 0.031              0.374 ± 0.045    0.617 ± 0.039    0.737 ± 0.041
+  K-Center [47]                    0.294 ± 0.001            0.366 ± 0.003           0.240 ± 0.001         0.309 ± 0.002             0.434 ± 0.000              0.480 ± 0.000       0.256 ± 0.001              0.326 ± 0.002    0.682 ± 0.010    0.841 ± 0.009
+  Herding [46]                     0.312 ± 0.001            0.387 ± 0.001           0.273 ± 0.000         0.342 ± 0.001             0.441 ± 0.000              0.478 ± 0.001       0.243 ± 0.001              0.313 ± 0.001    0.567 ± 0.000    0.696 ± 0.000
+  CRAIG [48]                       0.272 ± 0.007            0.339 ± 0.006           0.243 ± 0.005         0.311 ± 0.005             0.417 ± 0.011              0.457 ± 0.009       0.261 ± 0.005              0.323 ± 0.005    0.551 ± 0.010    0.679 ± 0.012
+  DC [15]                          0.272 ± 0.005            0.340 ± 0.006           0.236 ± 0.003         0.304 ± 0.001             0.393 ± 0.002              0.434 ± 0.002       0.253 ± 0.003              0.318 ± 0.002    0.520 ± 0.009    0.652 ± 0.008
+  DM [54]                          0.296 ± 0.013            0.361 ± 0.010           0.279 ± 0.028         0.356 ± 0.032             0.417 ± 0.017              0.461 ± 0.016       0.285 ± 0.022              0.361 ± 0.031    0.538 ± 0.018    0.678 ± 0.021
+  MTT [16]                         0.289 ± 0.015            0.357 ± 0.013               O.O.M                 O.O.M                     O.O.M                      O.O.M               O.O.M                      O.O.M            O.O.M            O.O.M
+  DATM [52]                        0.376 ± 0.014            0.463 ± 0.014           0.267 ± 0.008         0.336 ± 0.003                 O.O.M                      O.O.M               O.O.M                      O.O.M            O.O.M            O.O.M
+  IDM [55]                         0.290 ± 0.018            0.356 ± 0.018           0.280 ± 0.009         0.358 ± 0.008             0.411 ± 0.013              0.457 ± 0.012       0.283 ± 0.021              0.349 ± 0.019    0.527 ± 0.008    0.666 ± 0.008
+  Frepo [53]                       0.283 ± 0.002            0.356 ± 0.006           0.256 ± 0.012         0.330 ± 0.019             0.419 ± 0.012              0.460 ± 0.013       0.259 ± 0.011              0.329 ± 0.013    0.653 ± 0.007    0.748 ± 0.002
+  CondTSF [23]                     0.294 ± 0.014            0.364 ± 0.012           0.274 ± 0.024         0.356 ± 0.033             0.413 ± 0.005              0.461 ± 0.005       0.279 ± 0.018              0.359 ± 0.029    0.534 ± 0.032    0.680 ± 0.028
+  TimeDC [24]                      0.295 ± 0.017            0.367 ± 0.016           0.274 ± 0.028         0.358 ± 0.040             0.426 ± 0.013              0.472 ± 0.014       0.295 ± 0.036              0.377 ± 0.052    0.560 ± 0.054    0.689 ± 0.021
+  STemDist-K-Center                0.280 ± 0.003            0.340 ± 0.006           0.243 ± 0.007         0.302 ± 0.009             0.395 ± 0.004              0.436 ± 0.005       0.274 ± 0.008              0.332 ± 0.011    0.872 ± 0.106    0.866 ± 0.066
+  STemDist-DC                      0.258 ± 0.010            0.328 ± 0.009           0.223 ± 0.004         0.295 ± 0.007             0.392 ± 0.003              0.432 ± 0.003       0.240 ± 0.004              0.305 ± 0.003    0.537 ± 0.008    0.663 ± 0.002
+  STemDist-MTT                     0.261 ± 0.005            0.321 ± 0.004           0.224 ± 0.007         0.293 ± 0.003             0.403 ± 0.003              0.444 ± 0.004       0.248 ± 0.012              0.317 ± 0.014    0.550 ± 0.016    0.681 ± 0.005
+  STemDist-CondTSF                 0.261 ± 0.010            0.321 ± 0.003           0.220 ± 0.005         0.289 ± 0.004             0.405 ± 0.002              0.449 ± 0.002       0.243 ± 0.006              0.313 ± 0.004    0.513 ± 0.007    0.645 ± 0.002
+  STemDist                                                                                                                          0.384 ± 0.005              0.426 ± 0.004                                                   0.518 ± 0.008    0.652 ± 0.006
+  STemDist (1 feat.)               0.242 ± 0.001           0.307 ± 0.002            0.205 ± 0.001         0.272 ± 0.001                                                            0.222 ± 0.002              0.287 ± 0.002
+                                                                                                                                    0.399 ± 0.003              0.445 ± 0.004                                                   0.501 ± 0.006    0.644 ± 0.003
+  Original data                    0.207 ± 0.008            0.264 ± 0.010           0.182 ± 0.001         0.250 ± 0.005             0.368 ± 0.004              0.424 ± 0.010       0.120 ± 0.002              0.253 ± 0.003    0.500 ± 0.005    0.661 ± 0.004
+
+                                                                                                               (b) Compression ratio: 1%
+
+
+                        Training Time
+                                                                                                                                         8
+
+                                                                                                                          Memory Usage
+                                         0.75                                                                                            6
+                                                         6.26x                                                                                          7.7x
+                                                                                                                                                                                                                              Baselines
+                                                                        4.68x                                                                                         6.46x
+                                         0.50                                                                                            4
+                                                                                     4.64x                                                                                         6.65x
+
+                       per Epoch (sec)                                                                                       (GB)
+                                                                                               2.33x                                                                                             3.68x                        StemDist
+                                         0.25                                                                                            2                                                                      2.17x
+                                         0.00                                                                                            0
+                                                    CA            CAMS           ERA5         GLA         GBA                                      CA           CAMS           ERA5            GLA            GBA
+                                                                                Datasets                                                                                      Datasets
+      Fig. 4. Training on synthetic datasets distilled by STemDist is faster and more memory-efficient than training on those distilled by the baselines.
+
+forecasting errors. Specifically, when the compression ratio                                                                                   are consistent with Theorems 1 and 2 in Section IV-F.
+is 0.5%, the model trained on the synthetic data distilled by                                                                                     In addition, we evaluate variants of STemDist that integrate
+STemDist achieves 12% lower Relative RMSE in the CA                                                                                            our location encoder and spatial reduction into four baseline
+dataset compared to the best competitor. This demonstrates                                                                                     distillation methods, denoted as STemDist-[baseline name]
+that STemDist effectively preserves both temporal and spatial                                                                                  in Table III. These variants outperform their corresponding
+information in a balanced manner within the synthetic dataset.                                                                                 baselines, showing the effectiveness of our ideas; however,
+                                                                                                                                               the variants still underperform STemDist on most datasets.
+    Training the model with the synthetic datasets distilled by                                                                                   We further examine when the input is limited to a single
+STemDist is also more efficient than training with those dis-                                                                                  feature, spec., the target feature for each dataset. For the GBA,
+tilled by the baselines. As shown in Figure 4, at a compression                                                                                GLA, and CA datasets, this corresponds to their original setup,
+ratio of 0.5%, training on the dataset distilled by STemDist is                                                                                as they contain only one feature. As shown in Table III, even
+up to 6.3× faster with up to 7.7× less memory.3 These results                                                                                  under this constraint, STemDist outperforms most baselines.
+  3 For clarity, this experiment differs from Preliminary Experiment 1 in                                                                      C. Cross-model Performance
+Section I, as it employs different models (MTGNN with our location encoder)
+and training strategies (subset-based training in Algorithm 2). In contrast,                                                                     We evaluate the cross-model generalization ability of
+Preliminary Experiment 1 follows those in [25].                                                                                                the synthetic datasets, by training widely-used spatio-
+                                                              TABLE IV
+  C ROSS - MODEL GENERALIZATION OF DATASET- DISTILLATION METHODS . T HE SYNTHETIC DATASET PRODUCED BY EACH METHOD IS USED TO TRAIN
+     VARIOUS MACHINE LEARNING MODELS FOR EVALUATION . T HE PERFORMANCES OF OUR METHODS ARE HIGHLIGHTED IN BOLD ; AND THE BEST
+                                      PERFORMANCES IN EACH SETTING ARE HIGHLIGHTED IN YELLOW.
+
+                                                                                             Graph wavenet [11]
+                                 GBA                                   GLA                                   ERA5                                 CA                                CAMS
+                   Relative              Relative        Relative              Relative           Relative          Relative        Relative             Relative        Relative          Relative
+ Method
+                    MAE                  RMSE             MAE                  RMSE                MAE              RMSE             MAE                 RMSE             MAE              RMSE
+ K-Center [47]   0.336 ± 0.027         0.427 ± 0.032   0.279 ± 0.021         0.367 ± 0.018     0.466 ± 0.017      0.510 ± 0.012   0.318 ± 0.032        0.396 ± 0.030   0.763 ± 0.055   0.796 ± 0.028
+ DC [15]         0.321 ± 0.036         0.395 ± 0.033   0.288 ± 0.031         0.312 ± 0.009     0.424 ± 0.007      0.470 ± 0.004   0.292 ± 0.043        0.369 ± 0.038   0.550 ± 0.006   0.688 ± 0.004
+ CondTSF [23]    0.346 ± 0.065         0.416 ± 0.066   0.302 ± 0.030         0.387 ± 0.028     0.464 ± 0.008      0.514 ± 0.007   0.322 ± 0.038        0.413 ± 0.031   0.531 ± 0.026   0.695 ± 0.022
+ STemDist        0.241 ± 0.007         0.310 ± 0.007   0.212 ± 0.006         0.273 ± 0.003     0.385 ± 0.004      0.431 ± 0.003   0.222 ± 0.004        0.293 ± 0.006   0.528 ± 0.006   0.665 ± 0.007
+ Original data   0.181 ± 0.005         0.227 ± 0.009   0.166 ± 0.007         0.212 ± 0.011     0.376 ± 0.007      0.419 ± 0.005   0.169 ± 0.009        0.215 ± 0.007   0.488 ± 0.014   0.631 ± 0.007
+
+                                                                                                STGCN [10]
+                                 GBA                                   GLA                                   ERA5                                 CA                                CAMS
+                   Relative              Relative        Relative              Relative           Relative          Relative        Relative             Relative        Relative          Relative
+ Method
+                    MAE                  RMSE             MAE                  RMSE                MAE              RMSE             MAE                 RMSE             MAE              RMSE
+ K-Center [47]   0.606 ± 0.091         0.714 ± 0.085   0.643 ± 0.094         0.746 ± 0.062     0.791 ± 0.081      0.800 ± 0.046   0.625 ± 0.046        0.731 ± 0.073   1.155 ± 0.045   1.075 ± 0.019
+ DC [15]         0.767 ± 0.077         0.812 ± 0.053   0.767 ± 0.078         0.866 ± 0.031     0.733 ± 0.044      0.753 ± 0.060   0.655 ± 0.088        0.736 ± 0.068   0.936 ± 0.035   0.986 ± 0.018
+ CondTSF [23]    0.628 ± 0.065         0.697 ± 0.038   0.622 ± 0.070         0.734 ± 0.087     0.762 ± 0.065      0.796 ± 0.052   0.616 ± 0.095        0.730 ± 0.094   0.896 ± 0.069   0.950 ± 0.037
+ STemDist        0.441 ± 0.038         0.501 ± 0.041   0.392 ± 0.032         0.459 ± 0.034     0.632 ± 0.032      0.667 ± 0.037   0.443 ± 0.050        0.504 ± 0.045   0.748 ± 0.022   0.844 ± 0.011
+ Original data   0.247 ± 0.008         0.294 ± 0.008   0.240 ± 0.005         0.295 ± 0.003     0.511 ± 0.006      0.546 ± 0.012   0.371 ± 0.348        0.268 ± 0.006   0.667 ± 0.020   0.743 ± 0.010
+
+                                                                                              FourierGNN [70]
+                                 GBA                                   GLA                                   ERA5                                 CA                                CAMS
+                   Relative              Relative        Relative              Relative           Relative          Relative        Relative             Relative        Relative          Relative
+ Method
+                    MAE                  RMSE             MAE                  RMSE                MAE              RMSE             MAE                 RMSE             MAE              RMSE
+ K-Center [47]   0.353 ± 0.032         0.419 ± 0.027   0.310 ± 0.027         0.395 ± 0.025     0.432 ± 0.005      0.480 ± 0.005   0.360 ± 0.020        0.437 ± 0.021   0.651 ± 0.012   0.795 ± 0.021
+ DC [15]         0.335 ± 0.015         0.403 ± 0.015   0.301 ± 0.020         0.376 ± 0.021     0.426 ± 0.005      0.469 ± 0.003   0.337 ± 0.010        0.409 ± 0.011   0.561 ± 0.024   0.703 ± 0.028
+ CondTSF [23]    0.348 ± 0.021         0.419 ± 0.036   0.313 ± 0.018         0.421 ± 0.009     0.469 ± 0.022      0.511 ± 0.019   0.351 ± 0.028        0.441 ± 0.023   0.557 ± 0.059   0.715 ± 0.070
+ STemDist        0.309 ± 0.003         0.384 ± 0.002   0.263 ± 0.003         0.339 ± 0.004     0.412 ± 0.001      0.459 ± 0.001   0.293 ± 0.007        0.371 ± 0.006   0.534 ± 0.008   0.658 ± 0.001
+ Original data   0.248 ± 0.006         0.307 ± 0.012   0.216 ± 0.009         0.284 ± 0.006     0.396 ± 0.002      0.444 ± 0.002   0.219 ± 0.009        0.288 ± 0.006   0.496 ± 0.003   0.642 ± 0.002
+
+
+                                                                                                         Table II, and measure the per-epoch distillation time required
+                                                                                                         to make a pass over the dataset. While we control the number
+                                                                                                         of locations in the original dataset, the synthetic dataset size
+                                                                                                         is set accordingly as NS = 0.05 × NT . Each experiment is
+                                                                                                         conducted three times, and the mean is reported.
+                                                                                                            As shown in Figure 5, the distillation time of STemDist
+                                                                                                         scales linearly (slope of 1 on log–log scale) with the numbers
+Fig. 5. Scalability of STemDist. Its empirical distillation time grows (sub-
+)linearly with (a) the number of original time series, (b) the location count in
+                                                                                                         of original time series and locations, and sublinearly (slope
+the original dataset, and (c) the feature count in the original dataset.                                 less than 1 on log–log scale) with the numbers of features
+                                                                                                         and the number of synthetic time series (see Appendix F [61]
+temporal time series forecasting models: Graph wavenet [11],
+                                                                                                         for results with respect to the number of synthetic time
+STGCN [10], and FourierGNN [70], which are equipped
+                                                                                                         series). The results w.r.t. the number of original time series are
+with our location encoder when necessary.4 K-Center [47],
+                                                                                                         consistent with Theorem 3 in Section IV-F. For other factors,
+DC [15], and CondTSF [23], each of which is the best in
+                                                                                                         STemDist shows better empirical scalability than the theoret-
+its respective baseline category, are used as baselines; and
+                                                                                                         ical upper bounds in Theorem 3, due to the benefits of GPU
+the compression ratio is set to 0.5%. As shown in Table
+                                                                                                         parallelization within each batch. Note that parallelization does
+IV, STemDist leads to the best performance across all tested
+                                                                                                         not take effect when the number of original time series grows,
+models and datasets, demonstrating strong cross-model gen-
+                                                                                                         as it increases the number of batches rather than batch size.
+eralizability. This indicates that the synthetic datasets from
+STemDist capture key information that generalizes beyond                                                    We also compare the distillation time of STemDist with the
+the surrogate model. Results for additional models (spec.,                                               baselines, at a compression ratio of 0.5%, in Figure 6. The
+AGCRN [12] and STNORM [36]) are in Appendix E [61].                                                      trajectory matching-based approaches (MTT [16], DATM [52],
+                                                                                                         CondTSF [23], and TimeDC [24]) generally require less
+D. Scalability and Speed                                                                                 time for distillation. However, they require additional time to
+   We evaluate the scalability of STemDist w.r.t. various                                                generate expert trajectories prior to the distillation process.
+input/output factors, using artificially generated large-scale                                           Compared to DM [54] and IDM [55], STemDist shows clear
+datasets. We progressively double each factor while keeping                                              time efficiency on datasets with a larger number of locations.
+the others fixed to their default values5 , as summarized in                                             Compared to DC [15], STemDist consistently shows superior
+  4 We modify STGCN to learn a graph with Eq. (2) without relying on a                                   time efficiency across all datasets.
+predefined adjacency matrix. Note that some models (e.g., [36], [70]) do not                               The location encoder incurs negligible inference latency, at
+require a location encoder when trained on synthetic datasets.
+  5 262, 144 original time series, 64 synthetic time series, 2, 352 locations,                           most 0.0002 seconds for the real-world datasets (Table II) and
+and 1 feature.                                                                                           0.002 seconds for the artificially generated datasets, account-
+                                                                                STemDist                    STemDist w/o F        STemDist w/o F & C                        DC
+
+
+
+
+                                          STemDist                         DC       DM                CondTSF            MTT       DATM                      IDM     Frepo        TimeDC                                         TABLE V
+                                                                                                                                                                                                   E FFECT OF HYPERPARAMETERS ON THE DISTILLATION PERFORMANCE OF
+
+
+                                        Distillation Time per
+                                                                                                                                                                                                         ST EM D IST , MEASURED BY R ELATIVE RMSE UNDER A TOTAL
+                                                                200                                                                                                                                                       COMPRESSION RATIO OF 1%.
+
+                                                                100
+
+
+                                        Outer Iteration (sec)
+                                                                                                                                                                                                                                                                MS NS
+                                                                                                                                                                                                                           Temporal–Spatial Compression Pairs ( M ,N )
+                                                                                                                                                                                                                                                                T    T
+                                                                      0
+                                                                                                                                                                                                     Dataset      (2%, 50%)         (5%, 20%)      (10%, 10%)        (25%, 4%)
+                                                                              GBA               GLA      ERA5                                  CA                           CAMS
+IGHT-IT++ (Proposed)                    SPARTan                             COPA           PARAFAC2-ALS Datasets
+                                                                                                          DPar2                              RD-ALS                       REPAIR         HyTuck2     GBA
+                                                                                                                                                                                                   BTD2         0.319 ± 0.008     0.307 ± 0.004   0.307 ± 0.002     0.324 ± 0.007
+                                                                                                                                                                                                     GLA        0.291 ± 0.004     0.278 ± 0.002   0.272 ± 0.001     0.279 ± 0.003
+                 Fig. 6. Comparison of distillation time per outer iteration across different                                                                                                        ERA5       0.426 ± 0.004     0.424 ± 0.003   0.426 ± 0.004     0.424 ± 0.003
+                 dataset distillation methods.
+              STemDist
+                                                                                                                                                                                                     CA         0.302 ± 0.009     0.292 ± 0.002   0.287 ± 0.002     0.293 ± 0.003
+                                                                                                                                                                                                     CAMS       0.656 ± 0.007     0.652 ± 0.003   0.652 ± 0.006     0.653 ± 0.003
+                                                                          STemDist         STemDist w/o G                       STemDist w/o G & C                         DC
+                                                                                                                                                                                                     Avg.       0.399 ± 0.006     0.391 ± 0.003   0.389 ± 0.003     0.395 ± 0.004
+                                                                                                            0.48                                             0.78
+                STemDistDist
+
+
+
+
+                       Relative RMSE                                                        Relative RMSE                                    Relative RMSE
+                                       0.33                                                                                                                  0.74
+                                                                                                                                                                                                               (a) Effect of temporal and spatial compression ratios
+                                                                                                            0.46
+                STemDist
+                w/o G
+                      0.31                                                                                                                                   0.70                                                                      Number of Subsets K
+                                                                                                            0.44
+                                       0.29                                                                                                                  0.66
+                                                                                                                                                                                                     Dataset          2                 4               8                16
+                STemDist
+                w/o G & C                                                                                   0.42
+                                       0.27                                                                                                                                                          GBA        0.352 ± 0.007     0.307 ± 0.002   0.313 ± 0.009     0.310 ± 0.011
+                 DC
+                                                                200       400      600                             300    600    900   1200                         300     600    900               GLA        0.274 ± 0.006     0.272 ± 0.001   0.275 ± 0.004     0.276 ± 0.004
+                                                        Distillation Time (sec)                                    Distillation Time (sec)                          Distillation Time (sec)          ERA5       0.425 ± 0.005     0.426 ± 0.004   0.434 ± 0.005     0.429 ± 0.003
+                            (a) GLA                  (b) ERA5             (c) CAMS                                                                                                                   CA         0.297 ± 0.007     0.287 ± 0.002   0.281 ± 0.002     0.280 ± 0.006
+                                                                                                                                                                                                     CAMS       0.664 ± 0.003     0.652 ± 0.006   0.652 ± 0.003     0.654 ± 0.003
+                  Fig. 7. Ablation study. Distillation performance of STemDist and its variants
+                  over distillation time on GLA, ERA5, CAMS datasets                                                                                                                                 Avg.       0.402 ± 0.006     0.389 ± 0.003   0.391 ± 0.006     0.390 ± 0.005
+
+                                                                                                                                                                                                                          (b) Effect of the number of subsets
+                  ing for only 0.06% and 0.004% of the total inference time.
+                                                                                                                                                                                                   are balanced (Table V(a)). We further examine the impact of
+                  E. Ablation Study
+                                                                                                                                                                                                   the number of subsets K in subset-based granular distillation.
+                     To confirm the effectiveness of each component of                                                                                                                             As shown in Table V(b), STemDist performs similarly well
+                  STemDist, we compare STemDist with three variants:                                                                                                                               when the number of subsets is four or greater. Recall that, in
+                  • STemDist w/o G: STemDist without subset-based Granular                                                                                                                         Section V-E, we observe a substantial performance drop when
+                    distillation.                                                                                                                                                                  the number of subsets is one (STemDist w/o G in Figure 7).
+                  • STemDist w/o G & C: STemDist without subset-based                                                                                                                              Hyperparameter analysis results under a total compression
+                    Granular distillation and Clustering of locations.                                                                                                                             ratio of 0.5% are provided in Appendix I [61].
+                  • DC [15]: A naive gradient matching method.
+                                                                                                                                                                                                            VI. C ONCLUSIONS AND F UTURE D IRECTIONS
+                  At a compression ratio of 0.5%, we perform the distillation
+                  three times for each method and evaluate each synthetic dataset                                                                                                                      In this work, we propose STemDist, a novel dataset dis-
+                  three times. We report the mean.                                                                                                                                                 tillation method specialized for spatio-temporal time series.
+                     Figure 7 shows how the performance of each variant                                                                                                                            The main idea of STemDist is bi-dimensional compression,
+                  changes over distillation time for GLA, ERA5, and CAMS                                                                                                                           which simultaneously reduces both the temporal and spatial
+                  datasets (refer to Appendix H [61] for results on the other                                                                                                                      dimensions in the synthetic dataset, enabling more effective
+                  datasets). Notably, each component of STemDist helps achieve                                                                                                                     and efficient model training. This is done by three core compo-
+                  effective distillation (i.e., lower forecasting error) more rapidly.                                                                                                             nents (location encoders, location clustering, and subset-based
+                     We evaluate variants of STemDist that replace K-means with                                                                                                                    granular distillation), which enhance both effectiveness and
+                  spatially constrained clustering (RedCap [65]) or graph coars-                                                                                                                   efficiency of the distillation process. In our experiments, the
+                  ening (METIS [66]) for location clustering. For ERA5 and                                                                                                                         synthetic data generated by STemDist makes model training
+                  CAMS, we construct grid-based spatial graphs from longitude                                                                                                                      faster (up to 6×), more memory-efficient (up to 8×), and
+                  and latitude coordinates, while traffic datasets are excluded due                                                                                                                more effective (with up to 12% lower prediction error). A
+                  to missing spatial information. Compared to using K-means                                                                                                                        potential future direction is to extend STemDist in a cost-
+                  (with Relative RMSE of 0.426 on ERA5, 0.653 on CAMS),                                                                                                                            sensitive manner to prioritize performance preservation for
+                  using METIS (0.421 on ERA5, 0.656 on CAMS) or RedCap                                                                                                                             high-stakes or rare events (e.g., extreme weather events in
+                  (0.429 on ERA5, 0.672 on CAMS) results in comparable                                                                                                                             meteorological data).
+                  distillation performance without clear improvements.                                                                                                                             Acknowledgements: This work was supported by Institute
+                                                                                                                                                                                                   of Information & communications Technology Planning &
+                  F. Hyperparameter Analysis                                                                                                                                                       Evaluation (IITP) grant funded by the Korea government
+                     We examine the effect of hyperparameters on the distillation                                                                                                                  (MSIT) (No. RS-2024-00457882, AI Research Hub Project,
+                  performance of STemDist under a fixed total compression                                                                                                                          40%) (No. RS-2022-II220157, Robust, Fair, Extensible Data-
+                  ratio of 1% on the GBA, GLA, and ERA5 datasets. Except                                                                                                                           Centric Continual Learning, 40%) (No. RS-2024-00438638,
+                  for the controlled hyperparameters, all others are fixed to the                                                                                                                  EntireDB2AI: Foundations and Software for Comprehensive
+                  default values described in Section V-A. We evaluate four tem-                                                                                                                   Deep Representation Learning and Prediction on Entire Rela-
+                  poral–spatial ratio combinations and observe that STemDist                                                                                                                       tional Databases, 10%) (RS-2019-II190075, Artificial Intelli-
+                  tends to be more effective when the temporal and spatial ratios                                                                                                                  gence Graduate School Program (KAIST), 10%).
+       AI-G ENERATED C ONTENT ACKNOWLEDGEMENT                                       [24] H. Miao, Z. Liu, Y. Zhao, C. Guo, B. Yang, K. Zheng, and C. S. Jensen,
+                                                                                         “Less is more: Efficient time series dataset condensation via two-fold
+   Portions of the manuscript were revised with assistance                               modal matching,” PVLDB, vol. 18, no. 2, pp. 226–238, 2024.
+from ChatGPT (GPT-5, OpenAI) for language refinement. The                           [25] Z. Wu, S. Pan, G. Long, J. Jiang, X. Chang, and C. Zhang, “Con-
+                                                                                         necting the dots: Multivariate time series forecasting with graph neural
+authors reviewed and edited all AI-generated content and take                            networks,” in KDD, 2020.
+full responsibility for the final version of the manuscript.                        [26] K. Zhao, C. Guo, Y. Cheng, P. Han, M. Zhang, and B. Yang, “Multiple
+                                                                                         time series forecasting with dynamic graph modeling,” PVLDB, vol. 17,
+                                                                                         no. 4, pp. 753–765, 2023.
+                               R EFERENCES                                          [27] M. Ma, J. Hu, C. S. Jensen, F. Teng, P. Han, Z. Xu, and T. Li,
+                                                                                         “Learning time-aware graph structures for spatially correlated time series
+ [1] J. Han, W. Zhang, H. Liu, T. Tao, N. Tan, and H. Xiong, “Bigst: Linear              forecasting,” in ICDE, 2024.
+     complexity spatio-temporal graph neural network for traffic forecasting        [28] X. Wu, D. Zhang, C. Guo, C. He, B. Yang, and C. S. Jensen, “Autocts:
+     on large-scale road networks,” PVLDB, vol. 17, no. 5, pp. 1081–1090,                Automated correlated time series forecasting,” PVLDB, vol. 15, no. 4,
+     2024.                                                                               pp. 971–983, 2021.
+ [2] Y. Fang, Y. Liang, B. Hui, Z. Shao, L. Deng, X. Liu, X. Jiang, and             [29] X. Wu, X. Wu, D. Zhang, M. Zhang, C. Guo, B. Yang, and C. S. Jensen,
+     K. Zheng, “Efficient large-scale traffic forecasting with transformers: A           “Fully automated correlated time series forecasting in minutes,” PVLDB,
+     spatial data management perspective,” in KDD, 2025.                                 vol. 18, no. 2, pp. 144–157, 2024.
+ [3] R.-G. Cirstea, B. Yang, C. Guo, T. Kieu, and S. Pan, “Towards spatio-          [30] Y. Cheng, P. Chen, C. Guo, K. Zhao, Q. Wen, B. Yang, and C. S. Jensen,
+     temporal aware traffic time series forecasting,” in ICDE, 2022.                     “Weakly guided adaptation for robust time series forecasting,” PVLDB,
+ [4] D. Kieu, T. Kieu, P. Han, B. Yang, C. S. Jensen, and B. Le, “Team:                  vol. 17, no. 4, pp. 766–779, 2023.
+     Topological evolution-aware framework for traffic forecasting,” PVLDB,         [31] Y. Jiang, X. Li, Y. Chen, S. Liu, W. Kong, A. F. Lentzakis, and G. Cong,
+     vol. 18, no. 2, 2024.                                                               “Sagdfn: A scalable adaptive graph diffusion forecasting network for
+ [5] Z. Lai, D. Zhang, H. Li, C. S. Jensen, H. Lu, and Y. Zhao, “Lightcts: A             multivariate time series forecasting,” in ICDE, 2024.
+     lightweight framework for correlated time series forecasting,” SIGMOD,         [32] R.-G. Cirstea, T. Kieu, C. Guo, B. Yang, and S. J. Pan, “Enhancenet:
+     2023.                                                                               Plugin neural networks for enhancing correlated time series forecasting,”
+ [6] R. A. Angryk, P. C. Martens, B. Aydin, D. Kempton, S. S. Mahajan,                   in ICDE, 2021.
+     S. Basodi, A. Ahmadzadeh, X. Cai, S. Filali Boubrahimi, S. M. Hamdi            [33] G. Atluri, A. Karpatne, and V. Kumar, “Spatio-temporal data mining:
+     et al., “Multivariate time series dataset for space weather data analytics,”        A survey of problems and methods,” ACM Computing Surveys, vol. 51,
+     Scientific data, 2020.                                                              no. 4, pp. 1–41, 2018.
+ [7] M. Ma, P. Xie, F. Teng, B. Wang, S. Ji, J. Zhang, and T. Li, “Histgnn:         [34] G. Jin, Y. Liang, Y. Fang, Z. Shao, J. Huang, J. Zhang, and Y. Zheng,
+     Hierarchical spatio-temporal graph neural network for weather forecast-             “Spatio-temporal graph neural networks for predictive learning in urban
+     ing,” Information Sciences, vol. 648, p. 119580, 2023.                              computing: A survey,” IEEE Transactions on Knowledge and Data
+ [8] H. Miao, Y. Zhao, C. Guo, B. Yang, K. Zheng, F. Huang, J. Xie, and                  Engineering, vol. 36, no. 10, pp. 5388–5408, 2023.
+     C. S. Jensen, “A unified replay-based continuous learning framework            [35] S. Lan, Y. Ma, W. Huang, W. Wang, H. Yang, and P. Li, “Dstagnn:
+     for spatio-temporal prediction on streaming data,” in ICDE, 2024.                   Dynamic spatial-temporal aware graph neural network for traffic flow
+ [9] X. Wu, X. Wu, B. Yang, L. Zhou, C. Guo, X. Qiu, J. Hu, Z. Sheng,                    forecasting,” in ICML, 2022.
+     and C. S. Jensen, “Autocts++: zero-shot joint neural architecture and          [36] J. Deng, X. Chen, R. Jiang, X. Song, and I. W. Tsang, “St-norm: Spatial
+     hyperparameter search for correlated time series forecasting,” The VLDB             and temporal normalization for multi-variate time series forecasting,” in
+     Journal, vol. 33, no. 5, 2024.                                                      KDD, 2021.
+[10] B. Yu, H. Yin, and Z. Zhu, “Spatio-temporal graph convolutional                [37] Z. Shao, Z. Zhang, F. Wang, W. Wei, and Y. Xu, “Spatial-temporal
+     networks: a deep learning framework for traffic forecasting,” in IJCAI,             identity: A simple yet effective baseline for multivariate time series
+     2018.                                                                               forecasting,” in CIKM, 2022.
+[11] Z. Wu, S. Pan, G. Long, J. Jiang, and C. Zhang, “Graph wavenet for             [38] Z. Fang, Q. Long, G. Song, and K. Xie, “Spatial-temporal graph ode
+     deep spatial-temporal graph modeling,” in IJCAI, 2019.                              networks for traffic flow forecasting,” in KDD, 2021.
+[12] L. Bai, L. Yao, C. Li, X. Wang, and C. Wang, “Adaptive graph                   [39] Z. Fang, L. Pan, L. Chen, Y. Du, and Y. Gao, “Mdtp: A multi-source
+     convolutional recurrent network for traffic forecasting,” in NeurIPS,               deep traffic prediction framework over spatio-temporal trajectory data,”
+     2020.                                                                               PVLDB, vol. 14, no. 8, pp. 1289–1297, 2021.
+[13] Z. Wu, S. Pan, G. Long, J. Jiang, X. Chang, and C. Zhang, “Con-                [40] Y. Li, R. Yu, C. Shahabi, and Y. Liu, “Diffusion convolutional recurrent
+     necting the dots: Multivariate time series forecasting with graph neural            neural network: Data-driven traffic forecasting,” ICLR, 2018.
+     networks,” in KDD, 2020.                                                       [41] Z. Shao, Z. Zhang, F. Wang, and Y. Xu, “Pre-training enhanced spatial-
+[14] Z. Shao, Z. Zhang, W. Wei, F. Wang, Y. Xu, X. Cao, and C. S. Jensen,                temporal graph neural network for multivariate time series forecasting,”
+     “Decoupled dynamic spatial-temporal graph neural network for traffic                in KDD, 2022.
+     forecasting,” PVLDB, vol. 15, no. 11, pp. 2733–2746, 2022.                     [42] J. Choi, H. Choi, J. Hwang, and N. Park, “Graph neural controlled
+[15] B. Zhao, K. R. Mopuri, and H. Bilen, “Dataset condensation with                     differential equations for traffic forecasting,” in AAAI, 2022.
+     gradient matching,” in ICLR, 2021.                                             [43] Q. Zhou, Y. Zhang, M. A. Makridis, A. Kouvelas, Y. Wang, and S. Hu,
+[16] G. Cazenavette, T. Wang, A. Torralba, A. A. Efros, and J.-Y. Zhu,                   “Mogernn: An inductive traffic predictor for unobserved locations,”
+     “Dataset distillation by matching training trajectories,” in CVPR, 2022.            Transportation Research Part C: Emerging Technologies, vol. 174, p.
+[17] T. Wang, J.-Y. Zhu, A. Torralba, and A. A. Efros, “Dataset distillation,”           105080, 2025.
+     arXiv, 2018.                                                                   [44] N. Sachdeva and J. McAuley, “Data distillation: A survey,” arXiv, 2023.
+[18] W. Jin, L. Zhao, S. Zhang, Y. Liu, J. Tang, and N. Shah, “Graph                [45] C. Chai, J. Liu, N. Tang, J. Fan, D. Miao, J. Wang, Y. Luo, and G. Li,
+     condensation for graph neural networks,” ICLR, 2021.                                “Goodcore: Data-effective and data-efficient machine learning through
+[19] W. Jin, X. Tang, H. Jiang, Z. Li, D. Zhang, J. Tang, and B. Yin,                    coreset selection over incomplete data,” SIGMOD, 2023.
+     “Condensing graphs via one-step gradient matching,” in KDD, 2022.              [46] M. Welling, “Herding dynamical weights to learn,” in ICML, 2009.
+[20] X. Gao, T. Chen, Y. Zang, W. Zhang, Q. V. H. Nguyen, K. Zheng, and             [47] R. Z. Farahani and M. Hekmatfar, Facility location: concepts, models,
+     H. Yin, “Graph condensation for inductive node representation learning,”            algorithms and case studies. Springer Science & Business Media, 2009.
+     in ICDE, 2024.                                                                 [48] B. Mirzasoleiman, J. Bilmes, and J. Leskovec, “Coresets for data-
+[21] Y. Liang, W. Zhang, X. Gao, L. Yang, C. Chen, H. Yin, Y. Tong,                      efficient training of machine learning models,” in ICML, 2020.
+     and B. Cui, “Training-free heterogeneous graph condensation via data           [49] B. Zhao and H. Bilen, “Dataset condensation with differentiable siamese
+     selection,” in ICDE, 2025.                                                          augmentation,” in ICML, 2021.
+[22] Z. Liu, K. Hao, G. Zheng, and Y. Yu, “Dataset condensation for time            [50] J. Wu, W. Fan, J. Chen, S. Liu, Q. Liu, R. He, Q. Li, and K. Tang,
+     series classification via dual domain matching,” in KDD, 2024.                      “Condensing pre-augmented recommendation data via lightweight pol-
+[23] J. Ding, Z. Liu, G. Zheng, H. Jin, and L. Kong, “Condtsf: one-line plugin           icy gradient estimation,” IEEE Transactions on Knowledge and Data
+     of dataset condensation for time series forecasting,” NeurIPS, 2024.                Engineering, vol. 37, no. 1, pp. 162–173, 2025.
+[51] J. Gao, J. Wu, and J. Ding, “Heterogeneous graph condensation,” IEEE
+     Transactions on Knowledge and Data Engineering, vol. 36, no. 7, pp.
+     3126–3138, 2024.
+[52] Z. Guo, K. Wang, G. Cazenavette, H. Li, K. Zhang, and Y. You,
+     “Towards lossless dataset distillation via difficulty-aligned trajectory
+     matching,” ICLR, 2024.
+[53] Y. Zhou, E. Nezhadarya, and J. Ba, “Dataset distillation using neural
+     feature regression,” NeurIPS, 2022.
+[54] B. Zhao and H. Bilen, “Dataset condensation with distribution match-
+     ing,” in WACV, 2023.
+[55] G. Zhao, G. Li, Y. Qin, and Y. Yu, “Improved distribution matching for
+     dataset condensation,” in CVPR, 2023.
+[56] H. Wu, J. Xu, J. Wang, and M. Long, “Autoformer: Decomposition
+     transformers with auto-correlation for long-term series forecasting,”
+     NeurIPS, 2021.
+[57] H. Zhou, S. Zhang, J. Peng, S. Zhang, J. Li, H. Xiong, and W. Zhang,
+     “Informer: Beyond efficient transformer for long sequence time-series
+     forecasting,” in AAAI, 2021.
+[58] Y. Zhang, T. Zhang, K. Wang, Z. Guo, Y. Liang, X. Bresson, W. Jin, and
+     Y. You, “Navigating complexity: Toward lossless graph condensation via
+     expanding window matching,” in ICML, 2024.
+[59] M. Liu, S. Li, X. Chen, and L. Song, “Graph condensation via receptive
+     field distribution matching,” arXiv, 2022.
+[60] L. Wang, W. Fan, J. Li, Y. Ma, and Q. Li, “Fast graph condensation
+     with structure-based neural tangent kernel,” in WWW, 2024.
+[61] T. Kwon, Y. Choi, Y. Kim, and K. Shin. (2025) Effective
+     dataset distillation for spatio-temporal forecasting with bi-dimensional
+     compression (code, datasets, and online appendix). [Online]. Available:
+     https://github.com/kbrother/STemDist
+[62] A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez,
+     Ł. Kaiser, and I. Polosukhin, “Attention is all you need,” NeurIPS, 2017.
+[63] J. L. Ba, J. R. Kiros, and G. E. Hinton, “Layer normalization,” arXiv,
+     2016.
+[64] R. Zorrilla, E. Ogasawara, P. Valduriez, and F. Porto, “A data-driven
+     model selection approach to spatio-temporal prediction,” in Transactions
+     on Large-Scale Data-and Knowledge-Centered Systems. Springer, 2024,
+     pp. 98–118.
+[65] D. Guo, “Regionalization with dynamically constrained agglomerative
+     clustering and partitioning (redcap),” International Journal of Geograph-
+     ical Information Science, vol. 22, no. 7, pp. 801–823, 2008.
+[66] G. Karypis and V. Kumar, “Multilevelk-way partitioning scheme for
+     irregular graphs,” Journal of Parallel and Distributed computing, vol. 48,
+     no. 1, 1998.
+[67] H. Hersbach, B. Bell, P. Berrisford, G. Biavati, A. Horányi,
+     J. Muñoz Sabater, J. Nicolas, C. Peubey, R. Radu, I. Rozum, D. Schep-
+     ers, A. Simmons, C. Soci, D. Dee, and J.-N. Thépaut, “Era5 hourly
+     data on single levels from 1940 to present,” Copernicus Climate Change
+     Service (C3S) Climate Data Store (CDS), 2023.
+[68] A. Inness, M. Ades, A. Agustı́-Panareda, J. Barré, A. Benedictow, A.-
+     M. Blechschmidt, J. J. Dominguez, R. Engelen, H. Eskes, J. Flemming
+     et al., “The cams reanalysis of atmospheric composition,” Atmospheric
+     Chemistry and Physics, vol. 19, no. 6, 2019.
+[69] C. Bodnar, W. P. Bruinsma, A. Lucic, M. Stanley, A. Allen, J. Brandstet-
+     ter, P. Garvan, M. Riechert, J. A. Weyn, H. Dong et al., “A foundation
+     model for the earth system,” Nature, 2025.
+[70] K. Yi, Q. Zhang, W. Fan, H. He, L. Hu, P. Wang, N. An, L. Cao,
+     and Z. Niu, “Fouriergnn: Rethinking multivariate time series forecasting
+     from a pure graph perspective,” in NeurIPS, 2023.
+

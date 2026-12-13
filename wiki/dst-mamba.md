@@ -9,9 +9,9 @@ tags:
   - decomposition
   - time-series
 created: 2026-06-08
-last_updated: 2026-06-08
+last_updated: 2026-12-13
 source_count: 1
-confidence: high
+confidence: medium
 status: active
 ---
 
@@ -113,5 +113,6 @@ DST-Mamba 在多数数据集和预测 horizon（12–96 步）上取得 SOTA，�
 - [[spatio-temporal-decomposition]] — 时空分解的概念与对比
 - [[multi-scale-linear-prediction]] — 多尺度线性预测技术
 - [[traffic-forecasting|交通预测]] — 时空预测的核心应用场景
+- [[source-migc-cmamba]] — 同槽位互斥：同样在交通序列上使用选择性状态空间，MIGC-CMamba 把多尺度聚合序列画成灰度热图送入视觉 Mamba 主干并辅以粒球聚类图卷积
 
 [^src-dst-mamba]: [[source-dst-mamba]]

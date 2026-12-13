@@ -7,8 +7,8 @@ tags:
   - zero-shot
   - generalization
 created: 2026-05-03
-last_updated: 2026-11-07
-source_count: 18
+last_updated: 2026-12-13
+source_count: 19
 confidence: high
 status: active
 ---
@@ -41,6 +41,7 @@ Before the emergence of true foundation models, **[[gpt-st|GPT-ST]]** (NeurIPS 2
 - **[[uniflow|UniFlow]]** (arXiv 2024): First unified grid+graph foundation model using pure Transformer + ST-MRA (Spatio-Temporal Memory Retrieval Augmentation). Four structured learnable memory pools store shared spatio-temporal patterns for cross-learning. 9 datasets (6 grid + 3 graph), 9.1% avg RMSE improvement. Same Tsinghua FIB Lab as UrbanDiT and UniST[^src-uniflow].
 - **[[urbanfm|UrbanFM]]** (arXiv 2026): First scaling-centric ST foundation model with WorldST (100+ cities, 1B+ data points), MiniST (KD-Tree clustering tokenization), and minimalist factorized attention architecture. Achieves 39-70.2% zero-shot improvement over existing foundation models, surpasses full-shot experts. Imputation capability without any imputation training[^src-urbanfm].
 - **[[factost|FactoST]]** (NeurIPS 2025 / arXiv 2026): Factorized two-stage STFM — Universal Temporal Pretraining (UTP, encoder-only, 11B+ time points) + Spatio-Temporal Adaptation (STA, lightweight adapter). First STFM to achieve linear O(N) complexity through complete stage-level factorization. 4 model scales (2.5M-30.4M), SOTA on few-shot/full-shot/zero-shot across 9 benchmarks. Same HKUST-GZ group (Yuxuan Liang) as UrbanFM[^src-factost].
+- **[[source-compactst|CompactST]]** (PVLDB 2025): Compact multi-domain pre-training along the capacity/edge-budget axis (~300K parameters). Uses two-level instance normalization (domain + node-wise top-1 routed normalizers), multi-scale MLP mixing, and parameter-free graph shifts during pre-training, deferring target-specific prompts and $O(N)$ low-rank node mixing to fine-tuning; matches or slightly outperforms several larger STFMs (TimesFM/Timer/OpenCity) in zero-shot and 5% few-shot settings while remaining over two orders of magnitude smaller[^src-compactst].
 - **[[urbangpt|UrbanGPT]]** (KDD 2024): First spatio-temporal LLM using Vicuna-7b + instruction-tuning paradigm. Encoder uses multi-level gated dilated convolution (no graph), spatial reasoning delegated to LLM via textual POI descriptions. Processes one sensor at a time, making it computationally expensive (7B parameters, 174s inference)[^src-urbangpt].
 - **[[urbanmind|UrbanMind]]** (KDD 2025): Extends the LLM-based ST paradigm with multifaceted dynamics learning. Core innovations: (1) Muffin-MAE — dual-encoder masked autoencoder with temporal/spatial/global masking that captures inter-correlations across multiple urban dynamics (speed, inflow, demand); (2) selective LLaMA3 fine-tuning — frozen early layers, query-only update in later layers; (3) test-time adaptation — masked reconstruction module that shares layers with predictor, adapting to distributional shifts at inference. SOTA zero-shot across 9 urban dynamics datasets (3 cities × 3 dynamics), 8.5% MAE improvement over UrbanGPT in cross-city transfer, ~33-47% MAE reduction on multiple tasks[^src-urbanmind].
 - **Pangu-Weather / Fengwu**: Weather-specific foundation models on Euclidean grids[^src-most].
@@ -118,3 +119,4 @@ Before the emergence of true foundation models, **[[gpt-st|GPT-ST]]** (NeurIPS 2
 [^src-stbp]: [[source-stbp]]
 [^src-weathergfm]: [[source-weathergfm]]
 [^src-urbangpt]: [[source-urbangpt]]
+[^src-compactst]: [[source-compactst]]

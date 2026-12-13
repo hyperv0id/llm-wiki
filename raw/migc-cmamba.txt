@@ -1,0 +1,831 @@
+MIGC-CMamba: Cross-Domain Mamba with Multi-Scale Imaging
+   and Granular-Ball Computing for Traffic Flow Prediction
+                            Wenxia Chang                                                                   Chao Zhang∗
+                           Shanxi University                                                             Shanxi University
+                            Taiyuan, China                                                                Taiyuan, China
+                         18536202190@163.com                                                            czhang@sxu.edu.cn
+
+                               Wentao Li                                                                       Deyu Li
+                          Southwest University                                                            Shanxi University
+                            Chongqing, China                                                                Taiyuan, China
+                         drliwentao@swu.edu.cn                                                             lidy@sxu.edu.cn
+
+Abstract                                                                           Keywords
+With the increasing relevance of web mining and content analy-                     Traffic Flow Prediction; Multi-Scale Imaging; Granular-Ball Com-
+sis in uncovering mobility patterns from large-scale online data,                  puting; Mamba; Cross-Domain Enhancement
+traffic flow prediction plays a crucial role in proactive urban plan-              ACM Reference Format:
+ning and enhancing the responsiveness of intelligent transporta-                   Wenxia Chang, Chao Zhang, Wentao Li, and Deyu Li. 2026. MIGC-CMamba:
+tion systems. However, existing traffic flow prediction methods                    Cross-Domain Mamba with Multi-Scale Imaging and Granular-Ball Comput-
+often fail to explicitly capture correlations in continuous multi-                 ing for Traffic Flow Prediction . In Proceedings of the ACM Web Conference
+variate sequences that are naturally suited for trend and periodic                 2026 (WWW ’26), April 13–17, 2026, Dubai, United Arab Emirates. ACM, New
+pattern extraction by vision models and rely on fixed spatial graphs               York, NY, USA, 11 pages. https://doi.org/10.1145/3774904.3792359
+that neglect the cognitive advantages of granular-ball structures,
+which limits their ability to model interactions and strengthen                    1    Introduction
+spatiotemporal dependencies. To address these challenges, this pa-                 In the era of rapidly evolving information technology, vast amounts
+per proposes a Cross-domain Mamba framework that integrates                        of unstructured traffic-related data have emerged in cyberspace,
+Multi-scale Imaging and Granular-ball Computing for traffic flow                   including social media posts, news reports, navigation records, and
+prediction (MIGC-CMamba). First, a multi-scale sequence imaging                    user reviews. Web mining and content analysis techniques make it
+method is presented, which converts the original time series into                  possible to transform these heterogeneous sources into structured
+image modality and leverages MambaVision to capture both local                     knowledge, revealing travel behaviors, road usage patterns, and
+and global dependencies. Second, a multi-granularity spatial graph                 emerging traffic events [14]. By integrating such insights with tra-
+is constructed via granular-ball clustering, which balances global                 ditional sensing data, traffic flow prediction can be more effectively
+trend representation and local detail preservation. Third, a cross-                advanced, providing crucial support for alleviating congestion, op-
+domain enhancement mechanism adaptively integrates temporal                        timizing resource allocations, and improving travel efficiencies in
+and spatial domains, strengthening spatiotemporal dependencies.                    intelligent transportation systems [21, 36].
+Lastly, extensive experiments demonstrate superior performance                        A key challenge in traffic flow prediction involves accurately
+over state-of-the-art baselines, highlighting how vision-based imag-               capturing complex spatiotemporal dynamics. Traditional sequence
+ing, cognition-inspired granular-ball modeling, and content-aware                  models such as recurrent neural networks (RNNs) and long short-
+mining jointly advance the modeling of spatiotemporal dependen-                    term memory (LSTM) capture short-term temporal dependencies
+cies in traffic flow prediction.                                                   but experience vanishing gradients and struggle to model long-
+                                                                                   range modeling [23]. To overcome these drawbacks, Transform-
+CCS Concepts                                                                       ers have become mainstream by leveraging self-attention, which
+• Computing methodologies → Artificial intelligence; • In-                         enables parallel computation and effectively captures long-range
+formation systems → Spatial-temporal systems.                                      temporal dependencies, thereby improving training efficiency and
+                                                                                   predictive accuracy [29]. However, Transformers face two criti-
+                                                                                   cal issues. First, their quadratic computational complexity 𝑂 (𝑁 2 ),
+∗ Corresponding author
+                                                                                   where 𝑁 represents the input sequence length, results from the
+                                                                                   pairwise attention operation between all tokens. This leads to high
+                                                                                   computational and memory costs, severely limiting scalability in
+                                                                                   long-sequence modeling. Second, their ability to effectively capture
+This work is licensed under a Creative Commons Attribution-NonCommercial-          localized spatial or temporal dependencies remains limited [15]. In
+NoDerivatives 4.0 International License.                                           contrast, state space models (SSMs) reduce complexity to 𝑂 (𝑁 ) via
+WWW ’26, Dubai, United Arab Emirates.                                              linear recurrence, making them highly efficient for long sequences,
+© 2026 Copyright held by the owner/author(s).
+ACM ISBN 979-8-4007-2307-0/2026/04                                                 yet their linear nature constrains their ability to model nonlinear
+https://doi.org/10.1145/3774904.3792359                                            interactions and complex spatial correlations that are essential in
+
+
+
+
+                                                                            7167
+WWW ’26, April 13–17, 2026, Dubai, United Arab Emirates.                                                     Wenxia Chang, Chao Zhang, Wentao Li, and Deyu Li
+
+
+traffic data [22]. To address this issue, the recently proposed Mamba
+architecture introduces a dynamic selection mechanism combined
+with attention mechanism, enabling more expressive spatiotem-
+poral fusion while preserving linear complexity [10]. Neverthe-
+less, even with these improvements, sequence models including
+Mamba struggle to explicitly capture multivariate correlations and
+long-term periodicity. Since traffic flow exhibits strong trends and
+peaks, image-based representations provide a promising comple-
+mentary solution, as they naturally encode continuous temporal
+patterns and allow vision models to leverage pre-trained knowledge
+of structural regularities. Building on this intuition, MambaVision
+extends Mamba into the visual domain, where multi-scale imag-
+ing enhances spatiotemporal representation learning, making it
+particularly suitable for traffic flow prediction, which requires the
+accurate modeling of both spatial dependencies and long-range
+temporal dynamics [9].                                                            Figure 1: Traffic flow prediction modules. (a) visualizes
+   Although recent advances have enhanced spatiotemporal rep-                     weekly traffic periodicity, (b) shows daily flow fluctuations,
+resentation learning, traffic flow prediction still faces several chal-           (c) presents multi-granularity spatial topology, and (d) illus-
+lenges.                                                                           trates spatiotemporal dependencies.
+
+     • Single-scale temporal modeling fails to capture multi-
+       scale patterns. Modeling multi-scale temporal patterns is
+       difficult, as traffic exhibits both rapid fluctuations and long-           in Fig. 1 (c) [34]. Effectively modeling such multi-granularity de-
+       term periodic trends.                                                      pendencies requires adaptive representations that can balance local
+     • Fixed-topology spatial modeling struggles to represent                     detail with global coherence. The granular-ball framework naturally
+       multi-granularity dependencies. Spatial dependencies                       provides this advantage as it adaptively groups data points into
+       span multiple granularities, from local segments to regional               hierarchically organized balls based on similarity, allowing flexible
+       clusters, demanding adaptive clustering beyond fixed topolo-               granularity control without relying on predefined thresholds or
+       gies.                                                                      fixed topology. Accordingly, this paper constructs the granular-ball
+     • Independent spatiotemporal modeling lacks effective                        clustering method to adaptively aggregate traffic network nodes
+       cross-domain interaction. Effective prediction requires                    across multiple granularities, preserving spatial topology while
+       not only separate temporal and spatial modeling but also                   reducing graph complexity.
+       their dynamic interaction to capture cross-domain comple-                     Thirdly, temporal and spatial dependencies in traffic flow exhibit
+       mentarities.                                                               inherently complementary characteristics, where temporal features
+                                                                                  reflect sequential evolution and periodic patterns, while spatial
+   To this end, this paper proposes three modules: multi-scale time
+                                                                                  features capture structural correlations and regional interactions
+series imaging for temporal dynamics, granular-ball clustering for
+                                                                                  [12]. As illustrated in Fig. 1 (d), the spatial correlation of traffic flow
+adaptive multi-granularity spatial modeling, and a cross-domain
+                                                                                  across different nodes further demonstrates the coupled nature
+complementary enhancement module for fusing spatial and tempo-
+                                                                                  of spatiotemporal dependencies. Effectively integrating these two
+ral features.
+                                                                                  domains is crucial for modeling complex spatiotemporal dynam-
+   Firstly, traffic flow exhibits complex temporal patterns charac-
+                                                                                  ics. The cross-domain complementary enhancement mechanism
+terized by rapid short-term fluctuations and recurring long-term
+                                                                                  naturally facilitates effective information integration by enabling
+periodicity, posing significant challenges for effective temporal
+                                                                                  bidirectional interaction and mutual reinforcement among hetero-
+modeling, as illustrated in Fig. 1 (a,b) [18, 25]. To address this limi-
+                                                                                  geneous feature domains. Accordingly, this paper suggests a cross-
+tation, multi-scale modeling captures patterns across multiple time
+                                                                                  domain complementary enhancement module that dynamically
+scales, enabling the representation of both fine-grained local varia-
+                                                                                  fuses temporal and spatial feature channels, thereby strengthening
+tions and overarching long-term trends. Furthermore, images nat-
+                                                                                  inter-domain interactions and improving the overall modeling of
+urally provide a structured representation of traffic data, which
+                                                                                  spatiotemporal dependencies.
+facilitates the extraction of local patterns as well as global trends.
+                                                                                     In summary, this paper proposes the MIGC-CMamba model,
+Taking advantage of this structured representation, MambaVision
+                                                                                  which integrates multi-modal with multi-granularity information
+employs structured SSMs to efficiently capture long-range temporal
+                                                                                  for spatiotemporal modeling, effectively enhancing feature interac-
+dependencies, making it well suited for multi-scale temporal feature
+                                                                                  tions and improving the representation of complex spatiotemporal
+extraction. Accordingly, this paper designs multi-scale time series
+                                                                                  relationships. The key innovations of this paper are summarized as
+imaging to represent temporal dynamics and applies MambaVision
+                                                                                  follows:
+to extract multi-modal temporal features.
+   Secondly, traffic networks inherently exhibit hierarchical spa-                     • Multi-scale sequence imaging enhances multi-range
+tial structures, where local roads interact within subregions and                        temporal modeling. A multi-scale sequence imaging method
+regional flows reflect broader connectivity patterns, as illustrated                     is designed, leveraging the advantages of image processing
+
+
+
+
+                                                                           7168
+MIGC-CMamba: Cross-Domain Mamba with Multi-Scale Imaging and Granular-Ball for Traffic Flow Prediction      WWW ’26, April 13–17, 2026, Dubai, United Arab Emirates.
+
+
+       in extracting both local and global features for traffic flow                  3.1    Multi-Scale Temporal Representation
+       prediction.                                                                           Module
+     • Granular-ball clustering enables adaptive spatial mod-
+                                                                                      To effectively capture temporal dependencies across different res-
+       eling. A multi-granularity spatial graph construction method
+                                                                                      olutions, this paper design a multi-scale temporal representation
+       based on granular-ball clustering is constructed. To the best
+                                                                                      module, which consists of three key components: image construc-
+       of our knowledge, granular-ball computation is employed in
+                                                                                      tion, temporal attribute extraction, and raw sequence preservation.
+       traffic flow prediction for the first time.
+                                                                                      The temporal features obtained through these three approaches
+     • Cross-domain fusion strengthens spatiotemporal in-
+                                                                                      jointly capture both high-level abstractions and fine-grained se-
+       teraction. A cross-domain feature complementary enhance-
+                                                                                      quential details for prediction.
+       ment method is suggested, enabling dynamic interaction and
+       collaborative enhancement of spatiotemporal features.                          3.1.1 Multi-scale time series imaging. To better capture peri-
+     • Extensive experiments demonstrate strong baseline                              odic fluctuations and multi-scale temporal dependencies, traffic flow
+       performance. Experiments are conducted on four real-world                      sequences are transformed into two-dimensional heatmaps, where
+       datasets, including highway traffic data from the California                   local regions encode short-term variations and global structures
+       Performance Measurement System (PeMS), namely PeMS03,                          reflect long-term trends. The proposed model leverages computer
+       PeMS-Bay, and METR-LA, and an urban dataset (JiNan). The                       vision techniques to exploit their strength in learning hierarchical
+       proposed model consistently outperforms baselines, achiev-                     and spatially organized representations for more effective temporal
+       ing a 33.94% reduction in RMSE on PeMS-Bay.                                    feature extraction. The model consists of two main components:
+                                                                                      scale expansion and image transformation. The former adjusts the
+2    Problem Definition                                                               time window size 𝑃 to generate multi-scale sequences, while the
+                                                                                      latter converts them into structured image representations.
+This section focuses on two key concepts in traffic prediction, i.e.,
+the graph representation of the traffic network and historical-data-                     Scale expansion. The time series is expanded across multiple
+based traffic flow prediction.                                                        scales by adjusting the time window       size 𝑃. Specifically, for each
+Definition 1 (Traffic Network): The traffic network can be rep-                       time step 𝑡, the sequence 𝑋𝑡𝑛 𝑆𝑐𝑎𝑙𝑒𝑆 at the node 𝑛 and the scale
+resented as a graph 𝐺 = (𝑉 , 𝐸, 𝐴), where 𝑉 = {𝑣 1, 𝑣 2, · · · , 𝑣𝑛 } is              𝑆 is constructed by aggregating consecutive observations within
+the set of nodes (|𝑉 | = 𝑁 ), each indicating a key location in the                   non-overlapping windows of length.
+traffic network, such as intersections, transit stations, or sensors.                                                     h                               
+𝐸 ⊆ 𝑉 × 𝑉 is the set of edges, representing the connections between                    𝑋𝑡𝑛−𝑆 ×𝑃 +1, · · · , 𝑋𝑡𝑛 𝑆𝑐𝑎𝑙𝑒_1 → 𝑋𝑡𝑛−𝑆 ×𝑃 +1 + · · · + 𝑋𝑡𝑛−𝑆 ×𝑃 +𝑆 , · · ·
+nodes. 𝐴 ∈ 𝑅 𝑁 ×𝑁 denotes the adjacency matrix, which represents the                                                                              i
+                                                                                                                            𝑋𝑡𝑛−𝑆+1 + · · · + 𝑋𝑡𝑛         . (2)
+connection strengths among nodes.                                                                                                                   𝑆𝑐𝑎𝑙𝑒_𝑆
+    With the traffic network defined above, the aim of traffic flow                      Furthermore, Eq. (3) defines the computation of each element
+prediction can be formally stated.                                                    at the scale 𝑆, where 𝑆 successive values from scale 𝑆 − 1 are
+Definition 2 (Traffic Flow Prediction): Traffic flow prediction                       summed, thereby maintaining the same temporal span while cap-
+focuses on predict the traffic flow for a future time period by analyz-               turing longer-term dynamics.
+ing historical traffic data. Given the traffic flow data 𝑋 ∈ 𝑅𝑇 ×𝑁 ×𝐶                                           h
+                                                                                                                                                 
+for the past 𝑇 time steps, where 𝑇 represents the historical window                        𝑋𝑡𝑛−𝑆 ×𝑃 +1 𝑆𝑐𝑎𝑙𝑒_𝑆 = 𝑋𝑡𝑛−𝑆 ×𝑃 +1 + · · · + 𝑋𝑡𝑛−𝑆 ×𝑃 +𝑆 , · · · ,
+length, 𝑁 indicates the total nodes in the traffic network, and 𝐶 de-                                                                    i
+notes the number of node attributes. By learning a mapping function                                                𝑋𝑡𝑛−𝑆+1 + · · · + 𝑋𝑡𝑛            .        (3)
+                                                        ′                                                                                       𝑆𝑐𝑎𝑙𝑒_𝑆
+𝑓 , the model predicts traffic flow for the upcoming 𝑇 time steps.
+                                                                                         In the process of scale expansion, the number of time steps in
+                                            𝑓                                       the series is directly determined by the scale 𝑆. For scale 1, the time
+          [𝑋𝑡 −𝑇 +1, 𝑋𝑡 −𝑇 +2, · · · , 𝑋𝑡 ] → 𝑌𝑡 +1, · · · , 𝑌𝑡 +𝑇 ′ .   (1)          series length is 𝑃, consisting of 𝑃 complete data points without
+                                                                                      missing values. For scales 𝑆 > 1, the time window increases, which
+3    Methodology                                                                      reduces the number of data points at each scale to 𝑃𝑆 , resulting
+                                                                                      in missing values. To ensure consistent data length across scales
+Figure 2 illustrates the MIGC-CMamba model architecture. Module
+                                                                                      and to capture features at different scales, the observation period is
+(a) takes raw traffic data as input and performs the initial preprocess-
+                                                                                      extended to compensate for these missing values. Specifically, for
+ing for subsequent learning. Module (b) focuses on spatiotemporal
+                                                                                      scales 𝑆 > 1, a longer time period of 𝑆 × 𝑇 is selected to observe
+representation, where submodule (b-1) designs multi-scale time
+                                                                                      flow variations. The missing entries in the extended period are
+series imaging to represent both short-term variations and long-
+                                                                                      replaced with zeros, ensuring that each scale’s time series retains a
+term recurring patterns, and submodule (b-2) constructs multi-
+                                                                                      consistent length of 𝑃.
+granularity spatial graphs to adaptively aggregate nodes while
+preserving spatial topology. Module (c) suggests a Mamba-based                           Image transformation. In the process of time series to image
+enhancement mechanism to fuse temporal and spatial information                        conversion, each time series of a node within a sample window is
+through cross-domain interaction, refining the learned representa-                    transformed into a single multi-scale heatmap. Specifically, rows in
+tions. Finally, Module (d) integrates the enhanced features with                      the heatmap correspond to different temporal scales 𝑆, and columns
+generates accurate traffic flow predictions.                                          represent time steps. Within each scale, the normalized flow values
+
+
+
+
+                                                                               7169
+WWW ’26, April 13–17, 2026, Dubai, United Arab Emirates.                                               Wenxia Chang, Chao Zhang, Wentao Li, and Deyu Li
+
+
+
+
+Figure 2: MIGC-CMamba model architecture. Module (a) inputs the raw traffic data; Module (b) is used for spatiotemporal
+modeling, mainly includes two submodules: (b-1) multi-scale time series imaging and (b-2) multi-granularity spatial graph
+construction; Module (c) uses Mamba to extract spatiotemporal features and enhances temporal and spatial information via
+cross-domain supplementation; finally, Module (d) outputs the traffic flow prediction results.
+
+
+are mapped to pixel intensities, producing a grayscale representa-            3.2    Multi-Granularity Spatial Graph
+tion of temporal dynamics. All scales are uniformly allocated along                  Construction via Granular-Ball Clustering
+the vertical axis, and each is compressed to an equal height such
+                                                                              To preserve spatial topological features while reducing graph com-
+that the final image has a fixed resolution of 𝐻 × 𝑊 . The normal-
+                                                                              plexity and capturing dependencies at multiple granularities, this
+ized flow values are mapped to pixel intensities, producing image
+                                                                              paper design a spatial graph construction module consisting of
+representations:
+                                                                              two components: a multi-granularity spatial graph generated by
+                                                                              granular-ball clustering and the original spatial graph derived from
+                       𝐼 𝑛 = ImageTransform(𝑋 𝑛 ),               (4)          original adjacency matrix. The former adaptively aggregates nodes
+                                                                              into granular-balls based on spatial similarity, modeling spatial de-
+the resulting batch of images has dimensions R𝐵×𝑁 ×𝐻 ×𝑊 , where               pendencies at multiple scales, while the latter preserves the funda-
+𝐵 is the batch size and (𝐻,𝑊 ) is the image dimension.                        mental topology of the traffic network. The spatial features obtained
+                                                                              from these two graphs can provide complementary representations.
+3.1.2 Temporal attribute extraction. Explicit temporal attributes
+including the hour-of-day 𝐻𝑡 , the day-of-week 𝐷𝑡 , and the flow vol-         3.2.1 Multi-granularity spatial graph construction. The multi-
+ume 𝐹𝑡 are extracted and concatenated to form auxiliary temporal              granularity spatial graph 𝐺𝑐 is constructed using granular-ball clus-
+features:                                                                     tering, which adaptively aggregates traffic network nodes based
+                                                                              on spatial similarity. Given the adjacency matrix 𝐴 ∈ R𝑁 ×𝑁 , a
+                       𝑍𝑎𝑡𝑡𝑟 = Concat(𝐻𝑡 , 𝐷𝑡 , 𝐹𝑡 ).            (5)          similarity matrix 𝑆𝑖𝑚𝑖 𝑗 is first derived.
+
+                                                                                                                       𝐴𝑖2𝑗
+                                                                                                                            !
+3.1.3 Raw sequence preservation. While imaging and tempo-
+ral feature extraction enrich traffic representation, valuable fine-                                 𝑆𝑖𝑚𝑖 𝑗 = exp − 2 .                         (7)
+                                                                                                                       2𝜎
+grained dynamics in the original time series may be lost during
+transformation. To preserve fine-grained temporal details, the orig-             Subsequently, nodes are adaptively clustered based on this ma-
+inal traffic sequences are retained:                                          trix. Granular-ball clustering enables flexible control of granularity
+                                                                              via adjustable clustering radius, effectively modeling multi-scale
+                            𝑋𝑟𝑎𝑤 ∈ R𝑇 ×𝑁 ×𝐶 .                    (6)          spatial dependencies in traffic networks.
+
+
+
+
+                                                                       7170
+MIGC-CMamba: Cross-Domain Mamba with Multi-Scale Imaging and Granular-Ball for Traffic Flow Prediction     WWW ’26, April 13–17, 2026, Dubai, United Arab Emirates.
+
+
+   The core step in granular-ball clustering is the formation of                        Finally, global pooling and linear projection generate the image-
+granular-balls. Initially, a node is randomly selected as the center                  based temporal features:
+of the first granular-ball, and then new granular-balls are gener-
+                                                                                                  𝑇𝑖𝑚𝑔 = Linear(GlobalAvgPool(𝑋𝑀𝑎𝑚𝑏𝑎 )).                      (11)
+ated around this center based on the similarity between nodes. By
+iteratively checking for overlaps and similarities between granular-                    This hybrid architecture effectively captures both local variations
+balls, multiple granular-balls are eventually formed, completing                      and global trends in traffic patterns.
+the clustering process. To prevent over-aggregation and ensure
+that multi-scale spatial features are not overly coarse, an adaptive                      Attribute feature embedding. To enhance temporal context
+refinement strategy is incorporated into the clustering procedure.                    modeling, three types of auxiliary attributes are incorporated in
+Specifically, when the number of generated clusters is lower than                     addition to the main traffic sequences: hour-of-day, day-of-week,
+the target, large granular-balls are iteratively split into smaller                   and flow volume. Hour-of-day and Day-of-week capture the period-
+ones if their internal density and purity still satisfy the quality                   icity of traffic patterns and are encoded through separate learnable
+constraints, i.e., granular-ball clustering therefore aims to balance                 embedding layers, yielding the continuous latent representations
+the coverage 𝐶𝑜𝑣 and the specificity 𝑆𝑝, ensuring compact clusters                    𝐻 𝑒𝑚𝑏 ∈ R𝐵×𝑁 ×𝑑ℎ and 𝐷 𝑒𝑚𝑏 ∈ R𝐵×𝑁 ×𝑑𝑑 . The continuous at-
+with distinct boundaries. The calculation formulas are as follows:                    tribute of flow volume is projected into a lower-dimensional space
+                                                                                      through a linear transformation, enabling the model to capture
+                               1            ∑︁
+                  𝐶𝑜𝑣 =                            𝑆𝑖𝑚𝑖 𝑗 ,                           fine-grained fluctuations in traffic intensity. The resulting feature
+                         |𝐶 |(|𝐶 | − 1)                                               representations are concatenated and passed through a fusion layer
+                                        𝑖,𝑗 ∈𝐶,𝑖≠𝑗                 (8)
+                   𝑆𝑝 = min 𝑆𝑖𝑚𝑖 𝑗 ,                                                  to produce a unified temporal embedding. The specific formulas
+                        𝑖,𝑗 ∈𝐶,𝑖≠𝑗                                                    are as follows:
+where |𝐶 | represents the total number of samples contained in the                       𝑇𝑎𝑡𝑡𝑟 = Linear ([Embed(𝐻𝑡 ), Embed(𝐷𝑡 ), Linear(𝐹𝑡 )]) .             (12)
+cluster 𝐶𝑘 . The clustering produces a mapping matrix 𝑀 where
+𝑀𝑖,𝐶 = 1 if a node 𝑖 belongs to the cluster 𝐶.                                           Raw sequence feature extraction. To extract fine-grained tem-
+                                                                                      poral features from raw traffic sequences, a Mamba-based temporal
+3.2.2 Original spatial graph construction. The original spa-                          extractor is employed.
+tial graph 𝐺 𝑓 𝑖𝑛𝑒 = (𝑉 , 𝐴) is preserved to maintain fine-grained                       Firstly, the input sequence is first reshaped and linearly projected
+topological relationships between individual nodes.                                   into a latent space to ensure dimensional consistency for subsequent
+                                                                                      modeling.
+3.3    A Cross-Domain Feature Complementary
+                                                                                                 𝑋𝑝𝑟𝑜 𝑗 = Linear Reshape(𝑋 ) , 𝑋 ∈ R𝐵×𝑁 ×𝑇 .
+                                                                                                                                 
+                                                                                                                                                         (13)
+       Enhancement Method
+Temporal features capture the evolving patterns of traffic flow over                     Next, the projected sequence then undergoes temporal modeling
+time, while spatial features reflect the dependencies between dif-                    through the Mamba mechanism, which employs selective SSMs to
+ferent regions. However, relying solely on one-dimensional local                      adaptively capture relevant temporal patterns:
+information cannot comprehensively capture the global complexity                                         𝑋𝑚𝑎𝑚𝑏𝑎 = MambaBlock(𝑋𝑝𝑟𝑜 𝑗 ).                        (14)
+of the traffic system. To address this limitation, this paper proposes
+a cross-domain feature supplementation and enhancement method.                           Finally, a linear transformation produces the temporal feature
+This method employs an interaction mechanism to complement and                        representations for downstream spatiotemporal fusion. The process
+enhance temporal and spatial information, effectively overcoming                      can be formulated as:
+the limitations of each dimension.                                                                   𝑇𝑠𝑒𝑞 = Linear(𝑋𝑚𝑎𝑚𝑏𝑎 ) ∈ R𝐵×𝑁 ×𝑑 .                       (15)
+3.3.1 Temporal feature extraction and fusion. This module                                Temporal feature fusion. The extracted image features 𝑇𝑖𝑚𝑔 ,
+integrates information from three temporal sources: image features,                   auxiliary attributes 𝑇𝑎𝑡𝑡𝑟 , and sequence features 𝑇𝑠𝑒𝑞 are linearly
+attributes features, and raw sequences features.                                      projected and summed to obtain a unified temporal representation:
+   MambaVision-based image feature extraction. The Mam-                                             𝑇 = 𝑊𝑖𝑚𝑔𝑇𝑖𝑚𝑔 + 𝑊𝑎𝑡𝑡𝑟 𝑇𝑎𝑡𝑡𝑟 + 𝑊𝑠𝑒𝑞𝑇𝑠𝑒𝑞 ,                   (16)
+baVision architecture is employed to extract features from traffic
+heatmaps, leveraging the combined strengths of convolutional op-                      where 𝑊𝑖𝑚𝑔 ,𝑊𝑎𝑡𝑡𝑟 ,𝑊𝑠𝑒𝑞 are learnable matrices. This fused feature
+erations and the Mamba framework.                                                     captures temporal dynamics from all modalities.
+   Firstly, the input heatmap 𝐼 passes through convolutional blocks                   3.3.2 Spatial feature extraction and fusion. This module mod-
+to extract local spatial features:                                                    els spatial dependencies at multiple granularities, combining coarse-
+                                                                                      to-fine and original graph features to generate a comprehensive
+                        𝑋𝑐𝑜𝑛𝑣 = CNNBlocks(𝐼 ).                           (9)
+                                                                                      spatial representation.
+   Next, the convolutional features are then passed through Mamba
+                                                                                         Clustered graph features. Spatial dependencies across differ-
+blocks to model long-range temporal dependencies using selective
+                                                                                      ent granularities are modeled by applying Chebyshev Graph Con-
+SSMs:
+                                                                                      volution Networks (ChebGCNs) on the clustered multi-granularity
+                  𝑋𝑀𝑎𝑚𝑏𝑎 = MambaBlocks(𝑋𝑐𝑜𝑛𝑣 ).                         (10)          spatial graph.
+
+
+
+
+                                                                               7171
+WWW ’26, April 13–17, 2026, Dubai, United Arab Emirates.                                                   Wenxia Chang, Chao Zhang, Wentao Li, and Deyu Li
+
+
+  Firstly, the clustered adjacency matrix 𝐴𝑐𝑙𝑢𝑠𝑡𝑒𝑟 is constructed by              where 𝛼 ∈ [0, 1] is a balance coefficient controlling the threshold
+aggregating connections between clusters:                                         level.
+                                                                                                                                                 𝑒 ex-
+                                                                                     Third, a spatial channel is retained if its scaling factor 𝛾𝑠𝑝𝑎
+                            𝐴𝑐𝑙𝑢𝑠𝑡𝑒𝑟 = 𝑀𝑇 𝐴𝑀.                      (17)
+                                                                                  ceeds the threshold 𝜎𝑠𝑝𝑎 ; otherwise, it is enhanced by element-wise
+   Next, Chebyshev graph convolution is performed on the clus-                    multiplication with the temporal features, and vice versa for tem-
+tered graph to capture spatial dependencies:                                      poral channels. This interaction supplements information-poor
+                              𝐾
+                                                                                  channels and yields the updated spatial and temporal features. The
+                                                                                  calculation formulas are:
+                             ∑︁
+                𝑆𝑐𝑙𝑢𝑠𝑡𝑒𝑟 =         𝑇𝑘 (𝐿˜𝑐𝑙𝑢𝑠𝑡𝑒𝑟 )𝑋𝑐𝑙𝑢𝑠𝑡𝑒𝑟 𝚯𝑘 ,    (18)                                 (
+                                                                                                          𝑆,           𝑐
+                                                                                                                   if 𝛾𝑠𝑝𝑎  > 𝜎𝑠𝑝𝑎
+                             𝑘=0
+                                                                                                   𝑆′ =                            ,
+where the 𝐿˜𝑐𝑙𝑢𝑠𝑡𝑒𝑟 denotes the normalized Laplacian of the clustered                                     𝑆 ⊙ 𝑇 , otherwise
+                                                                                                                                                    (24)
+graph, the 𝑇𝑘 represents the 𝑘-th order Chebyshev polynomial, the
+                                                                                                        (
+                                                                                                         𝑇,            𝑐
+                                                                                                                   if 𝛾𝑡𝑒𝑚𝑝   > 𝜎𝑡𝑒𝑚𝑝
+                                                                                                    ′
+𝑋𝑐𝑙𝑢𝑠𝑡𝑒𝑟 = 𝑀𝑇 𝑋 corresponds to the cluster-level features, and the                                 𝑇 =                                 .
+                                                                                                         𝑇 ⊙ 𝑆, otherwise
+𝚯𝑘 are the learnable parameters associated with each polynomial
+order.                                                                              Fourth, the enhanced spatial and temporal features are concate-
+   Finally, the cluster-level features are mapped back to the original            nated to obtain the fused features.
+node space:                                                                                             𝐹 𝑓 𝑢𝑠𝑒𝑑 = Concat(𝑆 ′,𝑇 ′ ).                  (25)
+                          𝑆𝑐𝑜𝑎𝑟𝑠𝑒 = 𝑀𝑆𝑐𝑙𝑢𝑠𝑡𝑒𝑟 .                   (19)
+                                                                                     Fifth, the final traffic flow predictions are generated through a
+   This coarse-to-fine mapping ensures that each node receives                    Multi-Layer Perceptron (MLP) head, which maps the fused spa-
+information from its assigned cluster while maintaining the original              tiotemporal representations to the output space, as formulated
+graph structure.                                                                  below:
+                                                                                                   𝑌ˆ𝑡 = 𝑊2 · 𝜎 (𝑊1 · 𝐹 𝑓 𝑢𝑠𝑒𝑑 + 𝑏 1 ) + 𝑏 2 .     (26)
+   Original graph features. To preserve fine-grained spatial struc-
+tures, ChebGCNs are directly applied on the original spatial graph                   Finally, the loss function for MIGC-CMamba is calculated as
+constructed from the adjacency matrix. The formulation is given                   follows:
+                                                                                                                    𝑇
+by:                                                                                                              1 ∑︁ ˆ
+                                                                                                           L=           ∥𝑌𝑡 − 𝑌𝑡 ∥ 2,              (27)
+                               𝐾
+                              ∑︁                                                                                 𝑇 𝑡 =1
+                    𝑆 𝑓 𝑖𝑛𝑒 =    𝑇𝑘 ( ˜𝐿)𝑋 𝚯𝑘 .                (20)
+                                                                                  where 𝑌ˆ𝑡 represents the predicted traffic flow at time step 𝑡, and 𝑌𝑡
+                                    𝑘=0
+                                                                                  denotes the corresponding ground-truth value.
+   Spatial feature fusion. The multi-granularity graph features
+𝑆𝑐𝑜𝑎𝑟𝑠𝑒 and the original graph features 𝑆 𝑓 𝑖𝑛𝑒 are fused to obtain               4     Experiments
+the final spatial representation. A simple linear projection followed             In this section, this paper begins by presenting the datasets and
+by element-wise addition is used:                                                 experimental settings, followed by an evaluation of the proposed
+                   𝑆 = 𝑊𝑐𝑜𝑎𝑟𝑠𝑒 𝑆𝑐𝑜𝑎𝑟𝑠𝑒 + 𝑊 𝑓 𝑖𝑛𝑒 𝑆 𝑓 𝑖𝑛𝑒 ,         (21)           MIGC-CMamba model for spatiotemporal traffic prediction, aiming
+                                                                                  to answer the following research questions:
+where 𝑊𝑐𝑜𝑎𝑟𝑠𝑒 and 𝑊 𝑓 𝑖𝑛𝑒 are learnable matrices.                                    RQ1: Does MIGC-CMamba outperform state-of-the-art baselines
+3.3.3 Complementary enhancement for spatiotemporal in-                            across different traffic datasets?
+teraction. In traffic flow prediction, traffic at a given time is influ-             RQ2: How do different components of MIGC-CMamba con-
+enced by the previous time step, with varying influence over time.                tribute to its performance?
+Enhancing the interaction between spatial and temporal features                      RQ3: How does the model’s performance vary with key hy-
+helps capture these dependencies. However, spatial and temporal                   perparameters, such as image resolution in multi-scale sequence
+features may contain different amounts of information. Spatial fea-               imaging?
+tures can be sparse, while temporal features often provide crucial                   RQ4: Can the effectiveness of the proposed framework be demon-
+supplementary information. Strengthening their interaction fills                  strated through visualization results that reveal meaningful spatial
+these gaps and improves feature representation.                                   partitions and coherent temporal patterns?
+                                              𝑐 and 𝛾 𝑐
+   First, the channel-wise scaling factors 𝛾𝑠𝑝𝑎         𝑡𝑒𝑚𝑝 are com-
+puted for the spatial and temporal branches to quantify the infor-
+                                                                                  4.1    Datasets
+mation richness of each feature channel.                                          Experiments for evaluating the MIGC-CMamba model are per-
+                       𝑒                                                          formed on four real-world traffic datasets: PeMS03, PeMS-BAY,
+                      𝛾𝑠𝑝𝑎 = 𝐵𝑁𝑠𝑝𝑎 · weight[𝑆] ,
+                                                                   (22)           METR-LA, and JiNan, as detailed in Appendix B.
+                       𝑒
+                      𝛾𝑡𝑒𝑚 = |𝐵𝑁𝑡𝑒𝑚 · weight[𝑇 ] | .
+   Second, the thresholds for spatial and temporal feature selection              4.2    Experimental Settings and Evaluation
+are adaptively determined as follows:                                                    Metrics
+                          min       max    min                                    The datasets are split into training, validation, and test sets with a
+                  𝜎𝑠𝑝𝑎 = 𝛾𝑠𝑝𝑎 + 𝛼 (𝛾𝑠𝑝𝑎 − 𝛾𝑠𝑝𝑎 ),
+                                                                   (23)           ratio of 6:2:2. Single-step traffic flow prediction is performed, with
+                           min        max     min
+                  𝜎𝑡𝑒𝑚𝑝 = 𝛾𝑡𝑒𝑚𝑝 + 𝛼 (𝛾𝑡𝑒𝑚𝑝 − 𝛾𝑡𝑒𝑚𝑝 ),                             the number of historical time steps 𝑃 set to 12 and the number
+
+
+
+
+                                                                           7172
+MIGC-CMamba: Cross-Domain Mamba with Multi-Scale Imaging and Granular-Ball for Traffic Flow Prediction   WWW ’26, April 13–17, 2026, Dubai, United Arab Emirates.
+
+
+of future time steps 𝑄 set to 1. In addition, multi-scale sequence                     As shown in Table 2, removing any of the proposed modules
+imaging is employed to generate 64×64 temporal representations,                     leads to a clear performance drop, demonstrating that each part
+and granular-ball clustering is used to construct multi-granularity                 plays an indispensable role. Among them, multi-scale imaging has
+spatial graphs.                                                                     the most significant impact on capturing trend and periodic pat-
+   Experiments are conducted on a high-performance platform with                    terns, granular-ball clustering improves spatial adaptability, and
+an NVIDIA H100 PCIe GPU with 80 GB of memory using CUDA 12.8                        complementary enhancement further strengthens cross-domain
+and cuDNN, enabling efficient training of large spatiotemporal mod-                 spatiotemporal interactions.
+els like MIGC-CMamba. Three evaluation metrics are used, with def-
+initions provided in Appendix C, and all datasets and code are pub-                 4.5    Parameter Sensitivity Study (RQ3)
+licly available at https://github.com/changwenx/MIGC-CMmaba.                        To assess the effect of image resolution in the multi-scale sequence
+to ensure reproducibility.                                                          imaging module, this paper performs a parameter sensitivity analy-
+                                                                                    sis by testing image sizes of 4×4, 8×8, 16×16, 32×32, 64×64, 128×128.
+4.3    Baselines (RQ1)
+To provide a comprehensive evaluation, this paper selects represen-
+tative baseline models spanning diverse methodological paradigms
+in traffic flow prediction, as detailed in Appendix D.
+   (1) Statistical methods: Classical and interpretable baselines
+that capture linear temporal dependencies.
+   (2) RNN-based architectures: Sequence learning models widely
+adopted for traffic prediction tasks.
+   (3) Graph neural network (GNN)-based architectures: Mod-
+els that explicitly incorporate spatial topology, reflecting the main-
+stream of spatiotemporal modeling.
+   (4) Transformer and attention-based models: Models us-
+ing attention to capture long-range spatiotemporal dependencies,                    Figure 3: The impact of image resolution on test loss and
+reflecting recent research trends.                                                  prediction performance.
+   (5) Mamba-based models: Emerging approaches designed for
+efficient modeling of long sequences with improved scalability.                        As shown in Figure 3, overly low resolutions (e.g., 4×4) lose fine-
+   As shown in Table 1, our model achieves the best performance on                  grained spatial-temporal details and degrade accuracy, while very
+most datasets and metrics, while remaining competitive elsewhere.                   high resolutions (e.g., 128×128) offer marginal gains at substan-
+                                                                                    tial computational cost. Overall, 64×64 provides the best balance
+4.4    Ablation Study (RQ2)                                                         between performance and efficiency.
+To further verify the effectiveness of each component in our model,
+this paper conduct ablation experiments by progressively removing                   4.6    Visualization (RQ4)
+the proposed modules:                                                               Visualization helps interpret the model by revealing the patterns it
+   (1) w/o Multi-Scale Imaging: removing the multi-scale se-                        captures. This paper evaluates the spatial feature extraction strategy
+quence imaging, where the original traffic time series is directly                  by examining whether clustering produces meaningful partitions
+fed into the model without visual feature extraction.                               and groups nodes with similar traffic dynamics. The analysis ex-
+   (2) w/o Granular-Ball Clustering: replacing granular-ball clus-                  amines two aspects: network topology and temporal consistency
+tering with fixed spatial graphs, which ignores the adaptive cogni-                 within clusters.
+tive advantages of multi-granularity structures.
+   (3) w/o Complementary Enhancement: discarding the cross-
+domain complementary enhancement module and relying solely
+on single-domain representations for spatiotemporal modeling.
+
+
+Table 2: The ablation study on PeMS03. The best performance
+is highlighted in bold and the second-best is underlined.
+
+ Variants                               MAE     RMSE MAPE (%) LOSS
+ w/o Multi-Scale Imaging                28.19   38.68      23.41      0.20
+ w/o Granular-Ball Clustering           28.04   38.59      23.05      0.20
+ w/o Complementary Enhancement          28.22   38.71      23.41      0.19
+ Full model (Ours)                     13.35    19.98      14.29      0.06             Figure 4: The clustering results on the traffic network.
+
+
+
+
+                                                                             7173
+WWW ’26, April 13–17, 2026, Dubai, United Arab Emirates.                                                   Wenxia Chang, Chao Zhang, Wentao Li, and Deyu Li
+
+
+Table 1: The performance comparison on PeMS03, PeMS-Bay, METR-LA, JiNan. The best performance is highlighted in bold
+and the second-best is underlined.
+
+                                     PeMS03                       PeMS-Bay                         METR-LA                             JiNan
+  Models
+                          MAE       RMSE      MAPE (%)     MAE    RMSE      MAPE (%)      MAE     RMSE      MAPE (%)      MAE       RMSE       MAPE (%)
+  HA                      31.59     52.40        33.79     4.51   7.83        15.62        4.68    8.24        17.41       13.25    22.86       46.84
+  ARIMA                   35.32     47.51        32.67     4.01   7.21        13.11        4.16    7.96        14.81       14.90    26.23       48.54
+  VAR                     23.64     38.24        24.53     1.76   3.15        3.61         4.43    7.82        13.01       12.57    20.61       40.55
+  LSTM                    20.97     47.60        20.77     3.03   5.74        9.82         3.26    6.57        11.83       11.31    19.41       38.01
+  GRU                     20.20     35.09        20.89     3.02   5.74        9.72         3.26    6.54        11.72       12.11    19.40       36.95
+  STGCN                   17.54     30.41        17.33     2.89   5.88        5.16         3.23    7.54        9.83        9.42     16.10       36.41
+  ASTGCN                  17.24     29.51        17.23     2.72   5.49        4.83         3.36    7.06        9.34        10.08    17.21       38.92
+  DCRNN                   18.01     30.32        18.32     1.40   2.96        3.21         2.78    5.39        7.31        11.41    20.55       41.75
+  HSTGNN                  14.55     24.18        13.76     1.32   2.78        2.70         2.68    5.36        6.51        9.65     15.65       38.62
+  STDN                    17.06     28.54        16.54     2.61   2.87        3.65         2.65    5.24        6.56        8.39     14.58       32.29
+  PDFormer                14.92     25.36        15.85     1.33   2.84        2.78         2.79    5.46        7.79        8.52     13.56       32.26
+  DTRformer               14.51     25.46        14.95     1.32   2.80        2.76         2.67    5.12        7.05        8.61     14.24       34.56
+  MDPM                    14.33     24.83        15.55     1.35   2.74        2.83         2.71    5.11        7.02        9.64     13.65       33.42
+  ST-Mamba                15.29     27.31        15.15     1.31   2.88        2.93         2.67    5.18        6.62        9.12     13.58       33.62
+  ST-MambaSync            15.32     27.48        15.21     1.31   2.76        2.71         2.64    5.05        6.80        9.21     13.61       33.59
+  Ours                    13.67     20.21        15.20     1.20   1.81        2.30         2.40    4.15        5.87        8.00     12.98       32.19
+  Improvement (%)          4.60     16.41           -      8.40   33.94       14.81        9.09    18.79       9.83        4.65      4.28        0.21
+
+
+    As shown in Fig. 4, the granular-ball clustering generates com-               5   Conclusion and Future Work
+pact and spatially coherent regions while effectively preserving the              This paper presents a novel MIGC-CMamba framework that unifies
+overall topology, thereby reducing graph complexity. To further                   multi-scale sequence imaging, granular-ball-based multi-granularity
+illustrate its spatial coherence, two nodes within the same cluster               spatial graph construction, and cross-domain complementary en-
+are selected for analyzing their traffic flow patterns.                           hancement for traffic flow prediction. The framework encodes tem-
+                                                                                  poral sequences as images to capture both local and global temporal
+                                                                                  trends, employs granular-ball clustering to enable adaptive multi-
+                                                                                  granularity spatial modeling, and further enhances spatial-temporal
+                                                                                  interactions to overcome the inherent limitations of static graph
+                                                                                  structures and single-scale modeling methods. The detailed algo-
+                                                                                  rithm of MIGC-CMamba is provided in Appendix E. Experiments
+                                                                                  on real-world datasets demonstrate its consistent superiority over
+                                                                                  strong baselines, while future work will focus on improving effi-
+                                                                                  ciency, scalability, and sensitivity analysis.
+
+                                                                                  Acknowledgments
+                                                                                  The paper was supported by grants from the National Natural
+                                                                                  Science Foundation of China (62272284, 62473241, 12201518), the
+                                                                                  Central Government Guides Local Science and Technology Innova-
+Figure 5: The traffic flow trajectories of two nodes within the                   tion (YDZJSX2024D015), the Science and Technology Cooperation
+same cluster.                                                                     and Exchange Special Projects of Shanxi (Research on Privacy En-
+                                                                                  hancement Technology for Trusted Data Space Based on Quantum
+                                                                                  Multi-Granularity Group Consensus), the Top Young Talents of
+   Fig. 5 illustrates that nodes within the same cluster exhibit consis-          Shanxi “Three Jin” Talents Program, the Sichuan Science and Tech-
+tent temporal patterns, including synchronized peak hours, fluctu-                nology Program (2025ZNSFSC0806), the Wenying Young Scholars
+ation amplitudes, and overall trends, confirming that the clustering              of Shanxi University, and the Project of Science and Technology
+strategy effectively groups nodes with similar traffic dynamics and               Research Program of Chongqing Education Commission (KJZD-
+underlying functional correlations within the network.                            K20250020).
+
+
+
+
+                                                                           7174
+MIGC-CMamba: Cross-Domain Mamba with Multi-Scale Imaging and Granular-Ball for Traffic Flow Prediction                          WWW ’26, April 13–17, 2026, Dubai, United Arab Emirates.
+
+
+References                                                                                            [25] Peng Wang, Longxi Feng, Yijie Zhu, and Haopeng Wu. 2025. Hybrid spatial–
+ [1] Jinyoung Ahn, Eunjeong Ko, and Eun Yi Kim. 2016. Highway traffic flow predic-                         temporal graph neural network for traffic forecasting. Information Fusion 118
+     tion using support vector regression and Bayesian classifier. In 2016 International                   (2025), 102978.
+     Conference On Big Data and Smart Computing (BigComp). IEEE, 239–244.                             [26] Senzhang Wang, Meiyue Zhang, Hao Miao, Zhaohui Peng, and Philip S Yu. 2022.
+ [2] Lingxiao Cao, Bin Wang, Guiyuan Jiang, Yanwei Yu, and Junyu Dong. 2025.                               Multivariate correlation-aware spatio-temporal graph convolutional networks
+     Spatiotemporal-aware trend-seasonality decomposition network for traffic flow                         for multi-scale traffic prediction. ACM Transactions on Intelligent Systems and
+     forecasting. In Proceedings of the AAAI Conference on Artificial Intelligence, Vol. 39.               Technology 38 (2022).
+     11463–11471.                                                                                     [27] Shuyin Xia, Yunsheng Liu, Xin Ding, Guoyin Wang, Hong Yu, and Yuoguo Luo.
+ [3] Jing Chen, Haocheng Ye, Zhian Ying, Yuntao Sun, and Wenqiang Xu. 2025. Dy-                            2019. Granular ball computing classifiers for efficient, scalable and robust learning.
+     namic trend fusion module for traffic flow prediction. Applied Soft Computing                         Information Sciences 483 (2019), 136–152.
+     174 (2025), 112979.                                                                              [28] Qin Xie, Qinghua Zhang, Shuyin Xia, Fan Zhao, Chengying Wu, Guoyin Wang,
+ [4] Kyunghyun Cho, Bart Van Merriënboer, Caglar Gulcehre, Dzmitry Bahdanau,                               and Weiping Ding. 2024. GBG++: A fast and stable granular ball generation
+     Fethi Bougares, Holger Schwenk, and Yoshua Bengio. 2014. Learning phrase                              method for classification. IEEE Transactions on Emerging Topics in Computational
+     representations using RNN encoder-decoder for statistical machine translation.                        Intelligence 8, 2 (2024), 2022–2036.
+     arXiv preprint arXiv:1406.1078 (2014).                                                           [29] Mingxing Xu, Wenrui Dai, Chunmiao Liu, Xing Gao, Weiyao Lin, Guojun Qi,
+ [5] Andrew Chu, Xi Jiang, Shinan Liu, Arjun Bhagoji, Francesco Bronzino, Paul                             and Hongkai Xiong. 2020. Spatial-temporal transformer networks for traffic flow
+     Schmitt, and Nick Feamster. 2024. Feasibility of state space models for network                       forecasting. arXiv preprint arXiv:2001.02908 (2020).
+     traffic generation. In Proceedings of the 2024 SIGCOMM Workshop on Networks                      [30] Bing Yu, Haoteng Yin, and Zhanxing Zhu. 2017. Spatio-temporal graph con-
+     for AI Computing. 9–17.                                                                               volutional networks: A deep learning framework for traffic forecasting. arXiv
+ [6] Yanjie Duan, Yisheng Lv, Yu-Liang Liu, and Fei-Yue Wang. 2016. An efficient                           preprint arXiv:1709.04875 (2017).
+     realization of deep learning for traffic data imputation. Transportation Research                [31] Yong Yu, Xiaosheng Si, Changhua Hu, and Jianxun Zhang. 2019. A review
+     Part C: Emerging Technologies 72 (2016), 168–181.                                                     of recurrent neural networks: LSTM cells and network architectures. Neural
+ [7] Rui Fu, Zuo Zhang, and Li Li. 2016. Using LSTM and GRU neural network methods                         Computation 31, 7 (2019), 1235–1270.
+     for traffic flow prediction. In 2016 31st Youth Academic Annual Conference of                    [32] Lotfi A Zadeh. 1997. Toward a theory of fuzzy information granulation and its
+     Chinese Association of Automation (YAC). IEEE, 324–328.                                               centrality in human reasoning and fuzzy logic. Fuzzy Sets and Systems 90, 2
+ [8] Shengnan Guo, Youfang Lin, Ning Feng, Chao Song, and Huaiyu Wan. 2019.                                (1997), 111–127.
+     Attention based spatial-temporal graph convolutional networks for traffic flow                   [33] Qinghua Zhang, Chengying Wu, Shuyin Xia, Fan Zhao, Man Gao, Yunlong Cheng,
+     forecasting. In Proceedings of the AAAI Conference on Artificial Intelligence, Vol. 33.               and Guoyin Wang. 2023. Incremental learning based on granular ball rough sets
+     922–929.                                                                                              for classification in dynamic mixed-type decision system. IEEE Transactions on
+ [9] Ali Hatamizadeh and Jan Kautz. 2025. Mambavision: A hybrid mamba-                                     Knowledge and Data Engineering 35, 9 (2023), 9319–9332.
+     transformer vision backbone. In Proceedings of the Computer Vision and Pattern                   [34] Xinru Zhao, Wenhao Yu, and Yifan Zhang. 2025. MST-GNN: graph neural network
+     Recognition Conference. 25261–25270.                                                                  with multi-granularity in space and time for traffic prediction. GeoInformatica
+[10] Sicheng He, Junzhong Ji, and Minglong Lei. 2025. Decomposed Spatio-Temporal                           29, 3 (2025), 377–401.
+     Mamba for Long-Term Traffic Prediction. In Proceedings of the AAAI Conference                    [35] Jie Zhou and Qian Yu. 2023. Dcrnn: A deep cross approach based on rnn for
+     on Artificial Intelligence, Vol. 39. 11772–11780.                                                     partial parameter sharing in multi-task learning. arXiv preprint arXiv:2310.11777
+[11] Jiawei Jiang, Chengkai Han, Wayne Xin Zhao, and Jingyuan Wang. 2023.                                  (2023).
+     Pdformer: Propagation delay-aware dynamic long-range transformer for traffic                     [36] Tian Zhou, Lixin Gao, and Daiheng Ni. 2014. Road traffic prediction by incor-
+     flow prediction. In Proceedings of the AAAI Conference on Artificial Intelligence,                    porating online information. In Proceedings of the ACM on Web Conference 2014.
+     Vol. 37. 4365–4373.                                                                                   1235–1240.
+[12] Di Jin, Cuiying Huo, Jiayi Shi, Dongxiao He, Jianguo Wei, and Philip S Yu. 2025.                 [37] Zhuang Zhuang, Lingbo Liu, Kan Guo, Xingtong Yu, Heng Qi, Yanming Shen,
+     LLGFormer: Learnable long-range graph transformer for traffic flow prediction.                        and Baocai Yin. 2025. MDPM: Modulating domain-specific prompt memory for
+     In Proceedings of the ACM on Web Conference 2025. 2860–2871.                                          multi-domain traffic flow prediction with transformers. Knowledge-Based Systems
+[13] S Vasantha Kumar and Lelitha Vanajakshi. 2015. Short-term traffic flow predic-                        325 (2025), 113881.
+     tion using seasonal ARIMA model with limited input data. European Transport
+     Research Review 7, 3 (2015), 21.
+[14] Chenxi Liu, Kethmi Hirushini Hettige, Qianxiong Xu, Cheng Long, Shili Xiang,
+                                                                                                      A      Related Work
+     Gao Cong, Ziyue Li, and Rui Zhao. 2025. ST-LLM+: Graph Enhanced Spatio-                          This section reviews related studies on traffic flow prediction from
+     Temporal Large Language Models for Traffic Prediction. IEEE Transactions on
+     Knowledge and Data Engineering 37, 8 (2025), 4846–4859.                                          three perspectives: traditional traffic flow prediction methods, multi-
+[15] Qingyao Liu, Jianwu Li, and Zhaoming Lu. 2021. ST-Tran: Spatial-temporal                         scale time series imaging, and multi-granularity spatial graph con-
+     transformer for cellular traffic prediction. IEEE Communications Letters 25, 10                  struction based on granular-balls. These three research directions
+     (2021), 3325–3329.
+[16] Tongbin Liu, Yong Wang, Hongyu Zhou, Jian Luo, and Fangming Deng. 2024.                          collectively reflect the evolution of traffic prediction from statis-
+     Distributed short-term traffic flow prediction based on integrating federated                    tical modeling to deep learning approaches capable of capturing
+     learning and TCN. IEEE Access 12 (2024), 148026–148036.
+[17] Qinzhi Lv, Lijuan Liu, Ruotong Yang, and Yan Wang. 2025. Multimodal urban traf-
+                                                                                                      complex temporal and spatial dependencies.
+     fic flow prediction based on multi-scale time series imaging. Pattern Recognition
+     164 (2025), 111499.                                                                              A.1       Traditional Traffic Flow Prediction Methods
+[18] Jiaming Ma, Binwu Wang, Pengkun Wang, Zhengyang Zhou, Xu Wang, and
+     Yang Wang. 2025. Bist: A lightweight and efficient bi-directional model for                      Research on traffic flow prediction has transitioned from traditional
+     spatiotemporal prediction. Proceedings of the VLDB Endowment 18, 6 (2025),                       statistical and machine learning approaches to modern deep learn-
+     1663–1676.
+[19] H Zare Moayedi and MA Masnadi-Shirazi. 2008. Arima model for network                             ing and structured sequence models, increasing the capacity to
+     traffic prediction and anomaly detection. In 2008 International Symposium on                     represent complex temporal dynamics and their interactions across
+     Information Technology, Vol. 4. IEEE, 1–6.                                                       the spatial network. Early research on time series prediction rely on
+[20] Duo Qin. 2011. Rise of VAR modelling approach. Journal of Economic Surveys 25,
+     1 (2011), 156–174.                                                                               statistical models such as Autoregressive Integrate Moving Average
+[21] Dong-Hyuk Seo, Hyomin Shin, and Sang-Wook Kim. 2025. Exploring Search                            (ARIMA) and Vector Autoregression (VAR) [19], which are inter-
+     Volumes of Terms in Web Portals for Accurate Event-Aware Traffic Prediction.
+     In Companion Proceedings of the ACM on Web Conference 2025. 1293–1297.
+                                                                                                      pretable and parameter-efficient but limited in capturing nonlinear
+[22] Zhiqi Shao, Michael GH Bell, Ze Wang, D Glenn Geers, Haoning Xi, and Junbin                      patterns and long-term dependencies. To address these limitations,
+     Gao. 2024. ST-Mamba: Spatial-temporal selective state space model for traffic                    machine learning methods including support vector regression
+     flow prediction. arXiv preprint arXiv:2404.13257 (2024).
+[23] Manchun Tan, Szechun Wong, Jianmin Xu, Zhanrong Guan, and Peng Zhang.                            and ensemble learning are explored [1], though they depend on
+     2009. An aggregation approach to short-term traffic flow prediction. IEEE                        handcrafted features and cannot automatically model temporal dy-
+     Transactions on Intelligent Transportation Systems 10, 1 (2009), 60–69.                          namics. With the rise of deep learning, RNNs and their variants
+[24] Ran Tian, Chu Wang, Jia Hu, and Zhongyu Ma. 2023. Multi-scale spatial-temporal
+     aware transformer for traffic prediction. Information Sciences 648 (2023), 119557.
+
+
+
+
+                                                                                               7175
+WWW ’26, April 13–17, 2026, Dubai, United Arab Emirates.                                                 Wenxia Chang, Chao Zhang, Wentao Li, and Deyu Li
+
+
+such as LSTM and Gated Recurrent Unit (GRU) [7] enable non-                      adaptive multi-granularity representation. Granular-ball cluster-
+linear sequence modeling but suffer from sequential computation                  ing offers an adaptive and scalable approach to multi-granularity
+and vanishing gradients. Convolutional architectures such as Con-                modeling, capable of automatically determining cluster boundaries
+volutional Neural Networks (CNNs) and Temporal Convolutional                     based on data distribution rather than fixed rules. It achieves a
+Networks (TCNs) [16] improve parallelism and receptive fields, yet               balance between global structural integrity and local detail preser-
+remain insufficient for capturing global dependencies. Transformer-              vation, enhancing robustness against noise and uneven data density.
+based models [15] further address long-range dependencies via                    Despite these advances, applying granular-ball-based modeling to
+self-attention, but their quadratic complexity limits scalability to             traffic flow prediction remains underexplored, and effectively cap-
+ultra-long sequences. Recently, structured SSMs emerge as efficient              turing multi-granularity spatial dependencies in large-scale traffic
+alternatives for long-term dependency modeling [22], and Mamba                   networks continues to pose a significant challenge.
+and its variants [5] demonstrate strong scalability and effectiveness
+on ultra-long sequences. Compared with traditional approaches,                   B    Dataset
+incorporating multi-scale temporal modeling and multi-granularity                This paper evaluates the MIGC-CMamba model on four real-world
+spatial representation offers a more comprehensive understanding                 traffic datasets: PeMS03, PeMS-BAY, METR-LA, and JiNan. PeMS03
+of traffic dynamics by jointly capturing both fine-grained variations            and PeMS-BAY reflect traffic flow on different highway networks in
+and global structural patterns. Despite these advances, effectively              California, METR-LA represents complex urban traffic conditions
+modeling multi-scale temporal dependencies and multi-granularity                 in Los Angeles, and JiNan captures inner-city traffic dynamics in
+spatial correlations remains a significant challenge.                            China. Together, these datasets provide representative benchmarks
+                                                                                 across diverse traffic scenarios, as summarized in Table 3.
+A.2      Multi-Scale Time Series Imaging
+Traffic flow exhibits complex temporal dynamics, including short-                           Table 3: The summary of traffic datasets
+term fluctuations and long-term periodicity, which are difficult to
+capture using single-scale sequence modeling. Multi-scale modeling                Datasets      Nodes     Time steps        Time ranges         Days
+has proven effective in capturing temporal dependencies at different
+                                                                                  PeMS03          358        26,208       09/2018–11/2018          91
+resolutions, allowing both fine- and coarse-grained patterns to be
+                                                                                  PeMS-BAY        325        52,116       01/2017–05/2017         151
+represented [24, 26]. Furthermore, transforming one-dimensional
+                                                                                  METR-LA         207        34,272       03/2012–06/2012         122
+traffic sequences into two-dimensional image-like representations
+                                                                                  JiNan           406        8,928        08/2016–09/2016          31
+enables the exploitation of spatially structured feature extraction
+and the application of powerful neural network operators, such as
+CNNs, to capture richer temporal correlations [17]. Despite these
+advantages, existing imaging-based methods often suffer from high                C    Evaluation Metrics
+computational costs and struggle to preserve fine-grained temporal               This paper adopt three evaluation metrics: mean absolute error
+information, limiting their ability to efficiently capture multi-scale           (MAE), root mean squared error (RMSE), and mean absolute per-
+temporal dependencies.                                                           centage error (MAPE). Lower values indicate superior predictive
+                                                                                 performance. The definitions of the three metrics are given as fol-
+A.3      Multi-Granularity Spatial Graph                                         lows.
+         Construction Based on Granular-balls                                                                   𝑚
+                                                                                                             1 ∑︁ ˆ
+                                                                                                    𝑀𝐴𝐸 =          |𝑌𝑖 − 𝑌𝑖 |,
+Spatial dependencies in traffic networks exhibit heterogeneity across                                       𝑚 𝑖=1
+multiple granularities, from individual nodes and road segments                                             v
+                                                                                                            t 𝑚
+to broader regional clusters, making effective multi-granularity                                               1 ∑︁ ˆ
+                                                                                                   𝑅𝑀𝑆𝐸 =             (𝑌𝑖 − 𝑌𝑖 ) 2,            (28)
+modeling essential for accurate prediction [34]. Existing methods                                              𝑚 𝑖=1
+often rely on manually designed partitions or fixed rules, which
+                                                                                                              100 ∑︁ 𝑌ˆ𝑖 − 𝑌𝑖
+                                                                                                                   𝑚
+are inflexible and lack a unified theoretical foundation. Granular                                  𝑀𝐴𝑃𝐸 =                    ,
+computing (GC) [32] provides a natural paradigm for organizing in-                                             𝑚 𝑖=1     𝑌𝑖
+formation into hierarchical granules, enabling efficient and scalable            where 𝑚 denotes the number of predicted values, 𝑌ˆ𝑖 is the predicted
+multi-granularity representation. Early GC-based methods treated                 traffic flow, and 𝑌𝑖 is the ground truth.
+granules mainly as auxiliary feature-processing tools without funda-
+mentally modifying underlying classifiers. To improve integration,               D    Baselines
+Xia et al. [27] introduced granular-ball, leveraging the symme-                  Representative baseline models covering various methodological
+try and simplicity of spheres to better incorporate granules into                paradigms and recent advances in traffic flow prediction are se-
+classifiers. Subsequent studies refined granular-ball generation by              lected for evaluation, ensuring a comprehensive comparison across
+considering factors such as radius, sample size [33], and distribution-          statistical, machine learning, and deep learning approaches from
+based methods for unlabeled data [28], enhancing robustness and                  recent years.
+
+
+
+
+                                                                          7176
+MIGC-CMamba: Cross-Domain Mamba with Multi-Scale Imaging and Granular-Ball for Traffic Flow Prediction   WWW ’26, April 13–17, 2026, Dubai, United Arab Emirates.
+
+
+   Statistical methods.                                                             E     Algorithm
+   HA [6] predicts future traffic flow using historical averages from               The algorithm proposed in this paper is as follows.
+corresponding time slots, offering a simple yet effective baseline.
+   ARIMA [13] captures linear temporal dependencies through                         Algorithm 1 The algorithm of MIGC-CMamba.
+autoregressive and moving average components.
+                                                                                    Require: The historical traffic flow data 𝑋 ∈ R𝑇 ×𝑁 ×𝐶
+   VAR [20] extends univariate autoregressive models to multivari-
+                                                                                        The adjacency matrix 𝐴 ∈ R𝑁 ×𝑁
+ate settings, capturing linear interdependencies among multiple
+                                                                                        The number of clusters 𝐾, Balance coefficient 𝛼
+time series.
+                                                                                        The prediction horizon 𝑇 ′
+   RNN-based architectures.                                                                                                     ′
+                                                                                    Ensure: The predicted traffic flow 𝑌ˆ ∈ R𝑇 ×𝑁
+   LSTM [31] uses gated memory units to capture the long-term
+                                                                                     1: // Multi-Scale Temporal Representation
+temporal dependencies, effectively modeling sequential traffic flow
+                                                                                     2: for each node 𝑛 = 1 to 𝑁 do
+data while alleviating the vanishing gradient problem.
+                                                                                     3:    Apply scales expansion using the Eq. (2) and Eq. (3)
+   GRU [4] is a streamlined LSTM variant that achieves similar
+                                                                                     4:    Transform time series to image: 𝐼 𝑛 = ImageTransform(𝑋 𝑛 )
+predictive performance with fewer parameters and lower computa-
+                                                                                     5: end for
+tional cost.
+                                                                                     6: Extract temporal attributes: 𝑍𝑎𝑡𝑡𝑟 = Concat(𝐻𝑡 , 𝐷𝑡 , 𝐹𝑡 )
+   GNN-based architectures.
+                                                                                     7: Preserve the raw sequence: 𝑋𝑟𝑎𝑤 = 𝑋
+   STGCN [30] is a fully convolutional deep learning framework
+                                                                                     8: // Multi-Granularity Spatial Graph Construction
+based on graph convolutions that efficiently captures spatiotempo-                                                                        
+                                                                                                                                                𝐴2
+ral dependencies for accurate traffic flow prediction.                               9: Compute the similarity matrix: 𝑆𝑖𝑚𝑖 𝑗 = exp          − 2𝜎𝑖 𝑗2
+   ASTGCN [8] is an attention-based spatiotemporal graph con-
+                                                                                    10: Apply the granular-ball clustering to generate the mapping
+volutional network that models recent, daily, and weekly traffic
+                                                                                          matrix 𝑀
+dependencies, using spatial-temporal attention and convolutions
+                                                                                    11: Construct the clustered graph: 𝐴𝑐𝑙𝑢𝑠𝑡𝑒𝑟 = 𝑀𝑇 𝐴𝑀
+to capture dynamic spatiotemporal correlations for accurate traffic
+                                                                                    12: Preserve the original graph: G𝑓 𝑖𝑛𝑒 = (𝑉 , 𝐴)
+flow prediction.
+                                                                                    13: // Temporal Feature Extraction
+   DCRNN [35] employs RNN-based cross networks for enhanced
+                                                                                    14: Extract image features: 𝑇𝑖𝑚𝑔 = MambaVision(𝐼 )
+feature interaction, adopts a novel partial parameter sharing ar-
+                                                                                    15: Extract attribute features: 𝑇𝑎𝑡𝑡𝑟 = Embedding(𝑍𝑎𝑡𝑡𝑟 )
+chitecture, and effectively captures task correlations to improve
+                                                                                    16: Extract sequence features: 𝑇𝑠𝑒𝑞 = MambaBlock(𝑋𝑟𝑎𝑤 )
+multi-task learning efficiency.
+                                                                                    17: Fuse temporal features: 𝑇 = 𝑊𝑖𝑚𝑔𝑇𝑖𝑚𝑔 +𝑊𝑎𝑡𝑡𝑟 𝑇𝑎𝑡𝑡𝑟 +𝑊𝑠𝑒𝑞𝑇𝑠𝑒𝑞
+   STDN [2] employs a dynamic graph with spatiotemporal embed-
+                                                                                    18: // Spatial Feature Extraction
+dings, trend-seasonality decomposition, and an encoder-decoder
+                                                                                    19: Extract clustered graph features: 𝑆𝑐𝑙𝑢𝑠𝑡𝑒𝑟 = ChebGCN
+network for accurate and efficient traffic prediction.
+                                                                                        (𝐴𝑐𝑙𝑢𝑠𝑡𝑒𝑟 , 𝑋 )
+   Transformer and attention-based models.
+                                                                                    20: Map to the node space: 𝑆𝑐𝑜𝑎𝑟𝑠𝑒 = 𝑀𝑆𝑐𝑙𝑢𝑠𝑡𝑒𝑟
+   HSTGNN [25] is a hybrid spatiotemporal graph neural network
+                                                                                    21: Extract original graph features: 𝑆 𝑓 𝑖𝑛𝑒 = ChebGCN(𝐴, 𝑋 )
+that captures heterogeneous temporal patterns via frequency-based
+                                                                                    22: Fuse spatial features: 𝑆 = 𝑊𝑐𝑜𝑎𝑟𝑠𝑒 𝑆𝑐𝑜𝑎𝑟𝑠𝑒 + 𝑊 𝑓 𝑖𝑛𝑒 𝑆 𝑓 𝑖𝑛𝑒
+decoupling and dual-channel learning, while modeling dynamic
+                                                                                    23: // Cross-domain Complementary Enhancement
+spatial correlations through hybrid graph learning, enabling accu-
+                                                                                    24: Compute scaling factors 𝛾𝑠𝑝𝑎 and 𝛾𝑡𝑒𝑚𝑝 using Eq. (15)
+rate long-term traffic prediction.
+                                                                                    25: Compute thresholds 𝜎𝑠𝑝𝑎 and 𝜎𝑡𝑒𝑚𝑝 using Eq. (16)
+   PDFormer [11] leverages spatiotemporal attention and pro-
+                                                                                    26: for each channel 𝑐 = 1 to 𝑑 do
+gressive feature decomposition to efficiently capture long-range                              𝑐
+                                                                                    27:   if 𝛾𝑠𝑝𝑎 > 𝜎𝑠𝑝𝑎 then
+dependencies, achieving accurate traffic flow prediction.
+                                                                                    28:      𝑆′ = 𝑆
+   DTRformer [3] is a transformer-based framework that captures
+                                                                                    29:    else
+spatiotemporal correlations in traffic data by combining dynamic
+                                                                                    30:       𝑆′ = 𝑆 ⊙ 𝑇
+trend representations and static graph information through cross
+                                                                                    31:    end if
+spatial-temporal attention for accurate traffic flow prediction.                               𝑐
+                                                                                    32:    if 𝛾𝑡𝑒𝑚𝑝  > 𝜎𝑡𝑒𝑚𝑝 then
+   MDPM [37] uses a domain-shared encoder to capture univer-
+sal spatiotemporal patterns, a gated fusion mechanism for cross-                    33:       𝑇′ = 𝑇
+domain alignment, and domain-specific prompt vectors for dataset-                   34:    else
+specific traffic features.                                                          35:       𝑇′ = 𝑇 ⊙ 𝑆
+   Mamba-based models.                                                              36:    end if
+                                                                                    37: end for
+   ST-Mamba [22] captures long-range spatiotemporal dependen-
+                                                                                    38: Fuse features: 𝐹 𝑓 𝑢𝑠𝑒𝑑 = Concat(𝑆 ′ ,𝑇 ′ )
+cies in traffic flow without graph modeling by integrating spatial
+                                                                                    39: // Prediction and Optimization
+and temporal data via a selective state space framework, improving
+                                                                                    40: Generate predictions: 𝑌ˆ = MLP(𝐹 𝑓 𝑢𝑠𝑒𝑑 )
+both prediction accuracy and computational efficiency.
+                                                                                    41: Compute the loss: L = 𝑇 𝑇
+                                                                                                                  1 Í      ˆ         2
+   ST-MambaSync [22] is a transformer-based traffic prediction                                                       𝑡 =1 ∥𝑌𝑡 − 𝑌𝑡 ∥
+model that integrates the ST-Mamba block, combining attention                       42: Update model parameters via backpropagation
+with ResNet to handle long sequences efficiently.                                   43: return 𝑌ˆ
+
+
+
+
+                                                                             7177
+

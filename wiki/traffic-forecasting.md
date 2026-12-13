@@ -6,8 +6,8 @@ tags:
   - spatial-temporal
   - intelligent-transportation
 created: 2026-04-27
-last_updated: 2026-10-26
-source_count: 72
+last_updated: 2026-12-13
+source_count: 77
 confidence: high
 status: active
 ---
@@ -35,7 +35,13 @@ The dominant paradigm since [[dcrnn|DCRNN]] (2018): Graph Neural Networks (GNNs)
 [[dcrnn|DCRNN]] 与 [[gwnet|GWNet]] 都把传感器读数整体当成扩散过程的结果。[[d2stgnn|D²STGNN]]（PVLDB 2022）把每条序列拆成从邻居扩散进来的 diffusion signal 与本地产生、与其它传感器无关的 inherent signal，用估计门给出扩散占比、用 backcast 残差分解把已解释的部分扣掉，两支路分别由时空局部化卷积与 GRU+自注意力建模[^src-2206-09112-d2stgnn]。它的解耦对照（Table 4）在 METR-LA h12 MAE 上是 D²STGNN† 3.38 / D²STGNN‡（去掉门与残差）3.51 / GWNet 3.53，说明收益主要来自分解本身而非动态图[^src-2206-09112-d2stgnn]。机制细节见 [[diffusion-inherent-signal-decoupling]] 与 [[spatial-temporal-localized-convolution]]。
 
 ### Transformer-Based
-STTN (2020), GMAN (2020), [[pdformer|PDFormer]] (2023)[^src-pdformer-jiang-2023], and [[staeformer|STAEformer]] (2024) use attention mechanisms to model global spatial-temporal dependencies[^src-hyperd-hybrid-periodicity-decoupling].
+STTN (2020), GMAN (2020), [[pdformer|PDFormer]] (2023)[^src-pdformer-jiang-2023], and [[staeformer|STAEformer]] (2024) use attention mechanisms to model global spatial-temporal dependencies[^src-hyperd-hybrid-periodicity-decoupling]. [[source-hutformer|HUTFormer]]（2025）将交通预测视距扩展至 1 天（288 步），用不重叠分段投影与三路可学习时空嵌入替代图卷积，并由分层窗口自注意力 U-Net 编码器配合跨尺度交叉注意力解码器逐级细化长期预测[^src-hutformer]。
+
+### Identity-Injection / Graph-Free MLP
+[[stid|STID]]（CIKM 2022）将空间与日内/周内时间身份做成可训练查表嵌入拼入线性投影后的历史窗口，经残差多层感知机与线性回归头直接预测，在 5 个数据集上取得与同代强图基线持平或略优的精度且单轮训练耗时低约一个量级，将时空建模重述为样本可区分性问题[^src-stid]。
+
+### Dataset Distillation
+[[source-stemdist|STemDist]]（arXiv 2026）在时间与空间两维同时做数据集蒸馏：以位置数量无关的自注意力位置编码器替换按索引学得的位置嵌入，再结合 K-means 位置聚类与每轮随机子集梯度匹配，在 GBA/GLA/CA 等基准同压缩率下比九个基线训练更快、显存更省且误差更低[^src-stemdist]。
 
 ### LLM-Based Traffic Forecasting
 2024 年出现一批直接把 LLM 用于交通预测的工作，按 token 化方式和微调策略分成几条不同路线。
@@ -116,7 +122,7 @@ Deterministic models only output point estimates, lacking uncertainty quantifica
 时空数据填补与预测紧密相关——填补缺失值是许多预测管道的前置步骤。GSLI（AAAI 2025）提出多尺度图结构学习框架，通过节点尺度学习解决特征异质性问题，通过特征尺度学习捕获跨特征空间依赖，在 6 个真实数据集上取得最优填补性能[^src-yang-gsli-2025]。ImputeFormer（KDD 2024）则通过低秩归纳偏置实现线性复杂度的 Transformer 填补[^src-2312-01728]。CoFILL（arXiv 2025）使用条件扩散模型进行时空填补[^src-cofill-spatiotemporal-imputation]。
 
 ### Mamba / SSM-Based
-Mamba 的选择性状态空间模型也被应用于交通预测。Han et al. (NeurIPS 2024) 的统一框架揭示了 Mamba 的遗忘门 $\widetilde{A}_i$ 在交通场景中对应于空间衰减模式——附近传感器的相关性更强，这与遗忘门的局部偏置特性一致。该框架表明，交通特定的位置编码（如道路距离、转向关系）可替代遗忘门的循环计算，在保持并行性的同时捕获局部空间结构[^src-demystify-mamba-linear-attention-2024]。
+Mamba 的选择性状态空间模型也被应用于交通预测。Han et al. (NeurIPS 2024) 的统一框架揭示了 Mamba 的遗忘门 $\widetilde{A}_i$ 在交通场景中对应于空间衰减模式——附近传感器的相关性更强，这与遗忘门的局部偏置特性一致。该框架表明，交通特定的位置编码（如道路距离、转向关系）可替代遗忘门的循环计算，在保持并行性的同时捕获局部空间结构[^src-demystify-mamba-linear-attention-2024]。[[source-migc-cmamba|MIGC-CMamba]]（WWW 2026）则在时间侧将多尺度流量聚合序列绘成灰度热图送入视觉 Mamba 主干（与原始序列 Mamba 支路融合），空间侧以粒球聚类构造多粒度簇级与原图双路 Chebyshev 卷积，并以 BatchNorm 缩放因子门控做通道级时空互补[^src-migc-cmamba]。
 
 ### Spectral / Topological Methods
 
@@ -299,6 +305,9 @@ As road networks grow to tens of thousands of nodes, the $O(N^2)$ adaptive-adjac
 
 [[virtual-nodes-traffic|Virtual Nodes]] (Zhuang et al., arXiv 2025) attack the long-term prediction limit of ST-GNNs from the graph rewiring side: auxiliary nodes connected to all real nodes let information aggregate across the entire graph within a single GNN layer, targeting the over-squashing bottleneck instead of stacking layers or switching to global attention. A semi-adaptive adjacency matrix combines the distance-based graph with MTGNN-style anti-symmetric adaptive weights for the virtual-node connections. On LargeST SD (716 nodes, 5-min sampling), the authors report that 10 semi-adaptive virtual nodes on STGCN give the lowest RMSE/MAPE among all 12 tested adjacency configurations, with a 6.27% RMSE / 5.04% MAPE reduction over the distance baseline at the 75-100 min average horizon (Table 2)[^src-virtual-nodes].
 
+### Compact Multi-Domain Pre-Training
+[[source-compactst|CompactST]]（PVLDB 2025）以约三十万参数做多域交通预训练：以域级与逐节点 Top-1 路由两级实例归一化剥离分布差异，结合多尺度 MLP 混合与无参数图移位，在 DiDi 与 SD 等基准的 5% 少样本与零样本设定中以极小模型容量逼近大型时空基础模型[^src-compactst]。
+
 ## Benchmarks
 
 The standard benchmarks are the PeMS (Caltrans Performance Measurement System) datasets from California highways: PEMS03, PEMS04, PEMS07, PEMS08. Standard setup: 12 input steps (1 hour) → 12 output steps (1 hour)[^src-hyperd-hybrid-periodicity-decoupling].
@@ -377,3 +386,8 @@ The XTraffic benchmark provides incident-aligned traffic datasets for California
 [^src-adafre]: [[source-adafre]]
 [^src-dynastar]: [[source-dynastar]]
 [^src-ripcn]: [[source-ripcn]]
+[^src-stid]: [[source-stid]]
+[^src-hutformer]: [[source-hutformer]]
+[^src-migc-cmamba]: [[source-migc-cmamba]]
+[^src-compactst]: [[source-compactst]]
+[^src-stemdist]: [[source-stemdist]]

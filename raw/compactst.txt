@@ -1,0 +1,869 @@
+         Scalable Pre-Training of Compact Urban Spatio-Temporal
+           Predictive Models on Large-Scale Multi-Domain Data
+                                  Jindong Han                                                                           Hao Wang
+                            Shandong University                                               The Hong Kong University of Science and Technology
+                          hanjindong01@gmail.com                                                               (Guangzhou)
+                                                                                                     hwang574@connect.hkust-gz.edu.cn
+
+                                    Hui Xiong                                                                            Hao Liu∗
+      The Hong Kong University of Science and Technology                                      The Hong Kong University of Science and Technology
+                       (Guangzhou)                                                                             (Guangzhou)
+      The Hong Kong University of Science and Technology                                      The Hong Kong University of Science and Technology
+                     xionghui@ust.hk                                                                            liuh@ust.hk
+
+ABSTRACT                                                                                      PVLDB Artifact Availability:
+Spatio-Temporal Prediction (STP) is crucial for various smart city                            The source code, data, and/or other artifacts have been made available at
+applications, such as traffic management and resource allocation.                             https://github.com/usail-hkust/CompactST.
+However, training samples can be scarce in data-constrained sce-
+narios, which often degrades the predictive capability of existing
+deep STP models. Although recent STP foundation models excel in                               1    INTRODUCTION
+few-shot and zero-shot learning through extensive pre-training on                             With the rapid development of sensing and ubiquitous comput-
+large-scale, multi-domain spatio-temporal data, they often rely on                            ing technologies, massive spatio-temporal data have been gener-
+large parameter scale to achieve enhanced performance, resulting in                           ated in urban spaces, capturing various aspects of human activi-
+high computational demands that hinder practical deployment. In                               ties and environmental dynamics [65]. For instance, air pollutant
+response, we develop CompactST, an efficient, compact, and versa-                             concentrations are tracked over time by measurement stations
+tile pre-trained model for STP in data-scarce settings. Recognizing                           deployed in cities [13], while urban traffic monitoring systems con-
+the complexities posed by large-scale, heterogeneous pre-training                             tinuously record real-time vehicle speeds and flows within the road
+datasets, CompactST integrates three specialized components: (1)                              network [40]. Spatio-Temporal Prediction (STP) is the task of pre-
+a mixture-of-normalizers module to address domain and spatial                                 dicting future states of these urban phenomena based on historical
+heterogeneity, (2) a multi-scale spatio-temporal mixer that cap-                              data, which can assist in optimizing smart city services, improving
+tures diverse patterns from datasets with varying spatio-temporal                             resource management, and supporting sustainable urban develop-
+resolutions, and (3) an adaptive dataset-oriented tuning module                               ment. Given its substantial practical value, STP has attracted great
+that transfers the handling of dataset-specific parameters from                               research interest [9, 40, 49, 50, 56].
+pre-training to fine-tuning stage. These tailored designs enable                                 Unlike standard time series data, spatio-temporal data are char-
+CompactST to maximize generalizability across diverse datasets                                acterized by their strong correlations and dependencies along the
+while maintaining a compact model size (i.e., only 300K parame-                               spatial dimension [2, 14]. Consequently, the prevailing approach is
+ters). To validate its effectiveness, we pre-train CompactST on a                             to first organize the data into spatially structured formats (e.g., grid
+substantial corpus of public spatio-temporal datasets spanning over                           or graph formats), and then model them using hybrid deep learning
+10 domains and encompassing 300 million data points. Extensive                                models that combine Convolutional Neural Networks (CNNs) [55]
+experimental results on ten real-world datasets demonstrate Com-                              or Graph Neural Networks (GNNs) [14, 40] with various sequence
+pactST’s significantly improved prediction accuracy and efficiency                            models, such as Transformer [45]. While effective, most existing
+in data-scarce scenarios.                                                                     models rely on extensive in-domain data collected from a spe-
+                                                                                              cific spatial region to achieve decent performance, which fail to
+PVLDB Reference Format:                                                                       generalize to unfamiliar urban contexts with limited data avail-
+Jindong Han, Hao Wang, Hui Xiong, and Hao Liu. Scalable Pre-Training of                       ability [16, 17], e.g., regions with newly deployed sensors, under-
+Compact Urban Spatio-Temporal Predictive Models on Large-Scale                                developed cities, or emerging urban services. This limitation poses
+Multi-Domain Data. PVLDB, 18(7): 2149 - 2158, 2025.                                           a critical barrier to the real-world application of STP models.
+doi:10.14778/3734839.3734851                                                                     To address this limitation, we are witnessing rapid progress of
+∗ Corresponding author.                                                                       developing general-purpose STP models that can be transferred
+This work is licensed under the Creative Commons BY-NC-ND 4.0 International                   across diverse data-scarce scenarios. Recent studies either adapt
+License. Visit https://creativecommons.org/licenses/by-nc-nd/4.0/ to view a copy of
+this license. For any use beyond those covered by this license, obtain permission by
+                                                                                              pre-trained language models [23, 25, 28] or directly pre-train large
+emailing info@vldb.org. Copyright is held by the owner/author(s). Publication rights          Transformer-based foundation models [22, 57] to learn common pat-
+licensed to the VLDB Endowment.                                                               terns on numerous spatial-temporal datasets from multiple domains,
+Proceedings of the VLDB Endowment, Vol. 18, No. 7 ISSN 2150-8097.
+doi:10.14778/3734839.3734851                                                                  demonstrating promising few-shot and zero-shot performance on
+                                                                                              unseen datasets. However, to accommodate diverse spatio-temporal
+
+
+
+
+                                                                                       2149
+patterns, the parameter scale of these models has expanded from                  a mixture-of-normalizers module and a multi-scale spatio-temporal
+tens of millions [22, 57] to even billions [23, 25, 28], leading to              mixer, overcoming the bottleneck of pre-training extremely small
+significant deployment costs, particularly in resource-constrained               MLP models on massive spatio-temporal data. (3) We introduce
+industrial environments, e.g., edge devices. Thus, it is indicative              an adaptive dataset-oriented tuning module to alleviate negative
+to minimize the number of parameters and develop compact yet                     knowledge transfer and further enhance the usability of pre-trained
+capable pre-trained STP models.                                                  model on real-world target datasets. (4) We conduct extensive ex-
+    Recently, several multi-layer perceptron (MLP) models [7, 29,                periments on a large-scale spatio-temporal data corpora consisting
+38, 61] have been proposed for STP tasks. These models replace                   of 300 million data points. The results demonstrate the effectiveness
+parameter-intensive self-attention mechanisms used in Transform-                 and efficiency of CompactST against state-of-the-art baselines.
+ers with lightweight MLP layers, which substantially reduces the
+parameter scale while still achieving comparable or even superior                2          PRELIMINARIES
+performance to state-of-the-art STP models. This motivates our                   In this section, we first present some basic concepts and then
+exploration of scalable pre-training for compact MLP models on                   formally define our problem. We summarize the notations used
+large-scale spatio-temporal data. However, training a small MLP                  throughout the paper in Table 1.
+model on extensive and diverse spatio-temporal datasets presents
+three data-level challenges: (1) Heterogeneous data distribu-
+                                                                                                       Table 1: Notations and explanations.
+tions: Spatio-temporal datasets vary considerably in their under-
+lying distributions, both within the same domain, due to regional
+differences in city infrastructure, geography, and socio-economic                Notation                  Explanation
+factors [22, 35], and across domains, resulting in significant spatial           X1:𝑇       ∈ R𝑁 ×𝑇        Observation matrix from 𝑁 nodes over 𝑇 time steps
+heterogeneity and domain heterogeneity. Small models with limited                x𝑖                        Observation sequence at node 𝑖
+capacity struggle to memorize the complex and varied data distri-                A                         Spatial adjacency matrix
+butions from different regions and domains. (2) Diverse spatio-                  𝜏                         Prediction horizon length
+temporal patterns at varying scales: Different datasets often                    𝜇, 𝜎 2                    Mean and variance of the input instance
+exhibit divergent patterns at vastly distinct spatio-temporal scales.
+                                                                                 𝜇𝑠 , 𝜎𝑠2                  Mean and variance of node-wise sequence
+For instance, minute-level traffic flow data captures short-term fluc-
+                                                                                 𝛾, 𝛽                      Learnable scaling and bias parameters
+tuations and localized propagation among nearby intersections,
+                                                                                 𝑁𝑠                        Number of spatial normalizers
+while daily recorded air quality dataset reflects broader spatial dis-
+persion patterns and long-term temporal trends of pollutants. The                𝐺 (·), 𝐸𝑛 (·)             Routing function and 𝑛-th spatial normalizer
+model must be capable of modeling the intricate dependencies in                  x𝑖′ ∈ R𝑃 ×𝑀               𝑀 patches of node 𝑖 with patch length 𝑃
+diverse spatio-temporal resolutions. (3) Downstream knowledge                    W, E                      Learnable parameter matrices
+                                                                                            𝑝   𝑓
+misalignment: Given inherent variations across urban contexts,                   x𝑑𝑖 , x𝑖 , x𝑖 , x𝑠𝑖       Node representations after spatio-temporal mixing
+                                                                                  𝑠,(𝑙 )
+downstream target dataset may only partially share the spatio-                   x𝑖,𝑚                      Representation of patch 𝑚 at layer 𝑙
+temporal knowledge acquired during pre-training. As a result, how                AGG(·)                    Patch aggregation function
+to effectively preserve relevant pre-trained knowledge while main-               x𝑖
+                                                                                     (𝑙 )
+                                                                                                           Output of node 𝑖 at layer 𝑙
+taining flexible adaptability to the unique characteristics of specific          X (𝐿)                     Final output after 𝐿 layers
+target dataset is also a critical challenge.
+                                                                                 x̂𝑇 +1:𝑇 +𝜏               Predicted values over future 𝜏 steps
+    To tackle the above challenges, we develop CompactST, a small
+yet capable pre-trained model tailored for generalizable STP in
+data-scarce scenarios. Specifically, we first propose a mixture-of-                 Spatio-temporal data. Spatio-temporal data is represented as
+normalizers module, which is symmetrically structured to first                   a two-dimensional observation matrix X1:𝑇 = (x1, x2, · · · , x𝑁 ) ∈
+remove and then restore specific domain and spatial effects of input             R𝑁 ×𝑇 , where x𝑖 denotes the sequence of 𝑇 observations (e.g., traffic
+data instances. This allows the model to learn domain-invariant                  flow, air quality) at node 𝑖 (i.e., a sensor or region in urban space)
+and spatially generalizable features during pre-training, thereby                and 𝑁 is the number of nodes. The spatial relations between nodes
+addressing the first challenge. After that, we design a multi-scale              can be represented as a graph G = (V, E, A), where V is a set of
+spatio-temporal mixer, which includes a series of alternately stacked            nodes, E is a set of edges, and 𝐴 denotes the adjacency matrix built
+lightweight MLP layers and parameter-free graph-shift operators to               from geographical distance [20].
+capture spatio-temporal patterns at various scale ranges. Moreover,                 Typically, there are two formats of spatio-temporal data: network-
+we propose an adaptive dataset-oriented tuning module, including                 based and raster-based. Network-based spatio-temporal data [14]
+(1) a knowledge selection mechanism that selectively adapts the                  are collected from a set of geo-distributed sensors deployed across
+pre-trained knowledge to target dataset, and (2) a private spatial               a specific urban area. In contrast, raster-based spatio-temporal
+mixing block that further grasps unique spatial knowledge in the                 data [60] divides the urban area into regular grids, with each grid
+target dataset to augment the pre-trained model.                                 containing a specific time-varying attribute.
+    Our contributions are summarized as follows: (1) We propose                     Spatio-temporal prediction. For a specific dataset, given a se-
+CompactST, a lightweight pre-trained model with specialized design               quence of past 𝑇 observations X1:𝑇 and the associated spatial graph
+(i.e., only 300K parameters), which for the first time demonstrates              structure G = (V, E, A), the goal of spatio-temporal prediction is
+the potential of tiny models for general-purpose STP. (2) We develop             to predict future states of all the nodes in the next 𝜏 time steps. This
+
+
+
+
+                                                                          2150
+can be expressed as follows:                                                    3.1.2 Spatial normalizers. Although the domain normalizer can
+                                                                                mitigate the domain shifts among instances, heterogeneity still ex-
+                      X𝑇 +1:𝑇 +𝜏 = 𝑓𝜃 (X1:𝑇 , G)                  (1)           ists within the same instance due to significant variations in data
+                                                                                distribution across space. This spatial heterogeneity can introduce
+where X𝑇 +1:𝑇 +𝜏 is the predicted future values from time step 𝑇 + 1            location-specific biases into the model, making it difficult to estab-
+to 𝑇 + 𝜏, 𝑓𝜃 (·) represents a mapping function parameterized by 𝜃 ,             lish stable and universally applicable spatio-temporal correlations.
+i.e., prediction model.                                                         Thus, we develop a series of spatial normalizers to further enhance
+    Multi-domain pre-training. Given a set of spatio-temporal                   the model’s generalizability across different spatial regions.
+datasets X = {X1, X2, . . . , X𝐶 }, where each dataset X𝑖 belongs to               Unlike domain normalizer, each spatial normalizer applies nor-
+a specific source domain D𝑖 (e.g., taxi demand), our objective is               malization operator on a per-node basis instead of the entire input
+to pre-train a STP model 𝑓𝜃 (·) on X, capable of encoding spatio-               instance, defined as
+temporal knowledge that is generalizable to downstream dataset
+                                                                                                       𝑇                         𝑇
+X𝑡𝑎𝑟𝑔𝑒𝑡 . Specifically, we focus on few-shot and zero-shot prediction                               1 ∑︂                      1 ∑︂
+                                                                                             𝜇𝑠 =         x𝑖,𝑗 ,      𝜎𝑠2 =         (x𝑖,𝑗 − 𝜇𝑠 ) 2,   (4)
+scenarios, where the pre-trained model 𝑓𝜃 (·) can adapt to X𝑡𝑎𝑟𝑔𝑒𝑡                                  𝑇 𝑗=1                     𝑇 𝑗=1
+with only a limited number of training samples from X𝑡𝑎𝑟𝑔𝑒𝑡 or even
+without additional training. Notably, the domain of target down-                where x𝑖 is the 𝑖-th row vector of the domain normalized input X̂.
+stream dataset can be either seen or unseen during pre-training,                After that, we derive the spatially normalized input for each node 𝑖
+i.e., we may have D𝑡𝑎𝑟𝑔𝑒𝑡 = D𝑖 for 1 ≤ 𝑖 ≤ 𝐶.                                   via the following equation:
+                                                                                                                   x𝑖 − 𝜇𝑠
+                                                                                                         x̃𝑖 = 𝛾 ·         + 𝛽,                   (5)
+3     METHODOLOGY                                                                                                  𝜎𝑠 + 𝜖
+Figure 1 illustrates an overview of CompactST. We will introduce                where 𝛾 and 𝛽 are learnable parameters. Specifically, 𝛾 and 𝛽 allows
+each component of CompactST below.                                              for node-wise scaling and shifting of the normalized features, which
+                                                                                can retain critical temporal dynamics.
+                                                                                   However, simply normalizing the features may reduce the spatial
+3.1    Mixture-of-Normalizers
+                                                                                distinguishability of each node, which has been proven very useful
+Existing studies [24, 39, 57] usually rely on statistics (e.g., mean            for model prediction in previous works [5, 38]. Hence, rather than
+and standard deviation) of training data to normalize inputs. How-              using a unified normalizer for all nodes, we introduce the Mixture
+ever, these statistics only capture distribution specific to a given            of Normalization Layer (MNL), which consists of multiple spatial
+dataset, lacking universal transferability across domains or spatial            normalizers. Concretely, an MNL layer employs learnable router to
+regions, especially in scenarios with limited or no historical data.            select a specific spatial normalizer from a shared normalizer pool
+To overcome this limitation, we draw inspiration from instance nor-             for each node. Formally, an MNL layer is defined as
+malization [19, 44] and design the mixture-of-normalizers, which
+                                                                                                               𝑁𝑠
+progressively eliminates domain- and location-specific effects from                                            ∑︂
+                                                                                                       x̃𝑖 =         𝐺𝑛 (x𝑖 ) · 𝐸𝑛 (x𝑖 ),             (6)
+input instances, allowing the model to focus on learning domain-
+                                                                                                               𝑛=1
+invariant and spatially generalizable features.
+                                                                                where 𝑁𝑠 denotes the number of normalizers, 𝐺 (·) is a sparse router
+3.1.1 Domain normalizer. Given an input instance X1:𝑇 ∈ R𝑁 ×𝑇 ,                 and 𝐺𝑛 (·) is the 𝑛-th element of the output vector from 𝐺 (·), indi-
+where 𝑁 is the number of nodes and 𝑇 denotes the length of look-                cating the importance of the 𝑛-th normalizer 𝐸𝑛 (·). We instantiate
+back window, we omit the subscripts in X1:𝑇 for simplicity, and                 𝐺 (·) with a simple MLP layer, denoted as 𝐺 (x𝑖 ) = Top-1(MLP(x𝑖 )),
+then calculate the mean and variance of each input instance X:                  where Top-1(·) operator sparsely activate one normalizer with the
+                                                                                largest entry in the output of MLP. By doing so, we can adaptively
+                 𝑁
+             1 ∑︂ ∑︂
+                     𝑇                      𝑁
+                                        1 ∑︂ ∑︂
+                                                   𝑇                            select the most suitable normalizer for each node, preserving im-
+       𝜇=              X𝑖,𝑗 ,   𝜎2 =              (X𝑖,𝑗 − 𝜇) 2,   (2)           portant node-specific dynamics even after normalization. Finally,
+            𝑁𝑇 𝑖=1 𝑗=1                 𝑁𝑇 𝑖=1 𝑗=1
+                                                                                we denote the output of MNL as X̃, where the 𝑖-th row vector of
+                                                                                X̃ is x̃𝑖 . The data instance will be denormalized to restore spatial
+where X𝑖,𝑗 is the observation at node 𝑖 and time step 𝑗, 𝜇 and 𝜎 2
+                                                                                and domain information at the output of prediction model, which
+denote the mean and variance of input instance, respectively. Intu-
+                                                                                is detailed in Section 3.2.2.
+itively, the computed statistics of each instance inherently carry the
+properties (e.g., numerical scales) of its associated domains. There-
+                                                                                3.2    Multi-Scale Spatio-Temporal Mixer
+fore, we can remove domain-specific information by normalizing
+the original input instance X as follows:                                       In this section, we elaborate on how to capture spatio-temporal
+                                                                                dynamics at varying scales via a multi-scale spatio-temporal mixer,
+                                   X−𝜇                                          which can significantly enhance model’s adaptability to diverse
+                            X̂ =        ,                         (3)
+                                   𝜎 +𝜖                                         pre-training datasets.
+where 𝜖 is a small constant added to ensure numerical stability. This           3.2.1 Multi-scale spatio-temporal mixing. Given the normal-
+normalization step produces a domain-agnostic instance, helping                 ized input x˜𝑖 ∈ R𝑇 for node 𝑖, we first divide x˜𝑖 into non-overlapping
+prevent the model from overfitting to the specific characteristics of           patches [34] along temporal dimension, denoted as x𝑖′ ∈ R𝑃 ×𝑀 ,
+particular domains.                                                             where 𝑃 is patch length and 𝑀 is the number of patches. By using
+
+
+
+
+                                                                         2151
+                                                                                                                                                                                                      14:00         16:00
+                                                                                                                                                                                     18:00            Jan 13 - 2018                 12:00          10:00
+                                                                       Prediction [𝑁, 𝜏]                                           Multi-Domain                                                                                                             0
+                                                                                                                                                                                                   Domain Normalization                              Spatial Normalization
+                                                                                                                                Spatio-Temporal data                                                                                                        200
+
+
+                              Prediction [𝑁, 𝜏]                        Denormalization                                                                                800                                        800                                        400
+
+                                                                                                                                                                      600             Traffic                  Region
+                                                                                                                                                                                                                 600 1
+                                                                                                                                                                                                                                      𝜇                     600
+                                                                                                                                                                                       Flow                      400                                   K=1
+                                                                                                                                                                                                                             ...
+                                                                                                                                                                      400                                 14:00         16:00                               800
+                                                                      Adaptive Dataset-                                                                           20:00               18:00                    Region 2
+                                                                                                                                                                                                              Jan 15 - 2018           𝜎        12:00                    Router
+                              Denormalization                                                                                                                                                                                                                               0
+                                                                      Oriented Tuning                                                                                 200
+                                                                                                                                                                                                                 ...
+                                                                                                                                                                                                                 200
+                                                                                                                                                                                                                                                                            200
+                                                                                                                                                     800                                                               0
+                                                                                                                                                                                                                                                                                ... 𝑁
+
+     Multi-Scale Spatio-
+                                                                                                                                                                       0
+                                                       ×𝐿                                             ×𝐿                                                                    10:00             12:00          14:00       10:00
+                                                                                                                                                                                                                           16:00             12:00
+                                                                                                                                                                                                                                            18:00           1      14:002   400  !16:00        18:00
+                                                                                                                                                     600
+                                                                                                                                                                                        Taxi                   Region
+                                                                                                                                                                                                             Jan 13 - 3
+                                                                                                                                                                                                                      2018
+                                                                                                                                                                                                                                      𝜇
+                                                                                                                                                                                                                                                                   Jan 13 - 2018
+                                                                                                                                                                                                                                                                            600 Normalizers
+                             Cross-Scale Fusion                       Cross-Scale Fusion                                                             400
+                                                                                                                                                                                      Demand
+                                                                                                                                                     200                                                       Region 4      ...      𝜎                                     800
+
+
+
+
+      Temporal Mixer
+                                                                                                                                                          0                                                     800
+                           Spatio-Temporal Mixing           Load   Spatio-Temporal Mixing                             14:00         16:00
+                                                                                                                                                                              12:00           (a) 14:00Jan
+                                                                                                                                                                                                  Mixture-of    -Normalizers
+                                                                                                                                                                                                                 16:00
+                                                                                                                                                                                                           15 - 2018
+                                                                                                                                                                                                                           18:00                           20:00
+
+                                                                                                      18:00           Jan 13 - 2018                  12:00               10:00                                  600
+                                                                                                                                                                                 0
+                                                                                                                                                                                                                400
+                                                                                                                                 ...                                             200                                                               Private Spatial Mixing
+                                                                                                                      Patch 1                Patch800
+                                                                                                                                                   𝑀                                                            200
+                                                      ×𝑁!                              800       ×𝑁!                                                                             400
+                           Spatial Normalizer                      Spatial Normalizer
+     Mixture-of-
+                             SpatialNormalizer
+                            Spatial Normalizer                      Spatial
+                                                                     SpatialNormalizer
+                                                                            Normalizer
+                                                                                   600                                          Region 1
+                                                                                                                                                    800
+                                                                                                                                                    600
+                                                                                                                                                                                 600
+                                                                                                                                                                                                                  0
+                                                                                                                                                                                                                           10:00            12:00                14:00         16:00          18:00
+                                                                                                                                                    600
+                                                                                                                                                    400                                                                                                          Jan 13 - 2018
+                                                                                                                                                    800
+                                                                                       400                                                                                       800
+                                                                                                                             Region 2 ... 600
+     Normalizers
+                                                            Load                                                                                                                                                                            𝐄+ !                𝐄+ &'                   (#)
+                                                                                                                          14:00         16:00
+
+                            Domain Normalizer                        Domain Normalizer
+                                                                                      20:00            18:00                  Jan 15 - 2018400
+                                                                                                                                           200                        12:00                                                                                                         𝐗
+                                                                                                                      Patch 1 ...                                                     Patch Aggregation
+                                                                                 200                                                                                                           0
+                                                                                                                                      Patch400
+                                                                                                                                            𝑀
+                                                                                                                                           200
+                                                                                                                                                              10:00           12:00            200
+                                                                                                                                                                                               14:00         16:00            18:00
+                                                                                         0                                             800
+                                                                             800
+                                                                                              10:00           12:00          14:00         16:00 0               18:00                         Jan 13 - 2018
+                                                                                                                                     600       200                                             400
+                                                                                                                             Jan 13 -800
+                                                                                                                                      2018                    10:00           12:00            14:00         16:00            18:00
+                                                                                                                                                                                                                                    Spatial
+                                                                             600
+                                                                                                                                Region 3                                                       Jan 13 - 2018
+                                  Patching                                 Patching
+                                                                             400
+                                                                                                                                400                  0                                         600
+                                                                                                                                600
+                                                                                                                                 800                          10:00           12:00            14:00         16:00            18:00
+                                                                                                                                                                                                                                    Prompt
+                                                                             200
+                                                                                                                                200
+                                                                                                                           Region 4
+                                                                                                                                400          ...                                               800
+                                                                                                                                                                                               Jan 13 - 2018
+
+                                                                                                                                                                                                                                                      𝐄%                            𝐗 (#)
+                                                                                                                                 600
+                                                                                                                                    0
+                                                                               0                                                200                             12:00              14:00                16:00               18:00            20:00
+                            Input Instance [𝑁, 𝑇]                    Input Instance [𝑁, 𝑇]
+                                                                                               12:00              14:00         16:00
+                                                                                                                                 400
+                                                                                                                       Normalized Data
+                                                                                                                                                              18:00              20:00
+                                                                                                                                                                      Multi-Scale Mixing
+                                                                                                                                                                                  Jan 15 - 2018
+                                                                                                                                                                                                                                             Knowledge Selection
+                                                                                                                      Jan 15 - 2018
+                                                                                                                                    0
+                                                                                                                                 200                            12:00                14:00         16:00                    18:00            20:00
+                                                                                                                                                                                         Jan 15 - 2018
+                           Stage 1 – Pre-Training                  Stage 2 – Fine-Tuning                                            (b) 0Multi-Scale12:00
+                                                                                                                                                     Spatio-Temporal
+                                                                                                                                                               14:00
+                                                                                                                                                                     Mixer16:00                                             18:00
+                                                                                                                                                                                                                                  (c) Adaptive
+                                                                                                                                                                                                                                         20:00
+                                                                                                                                                                                                                                               Dataset-Oriented Tuning
+                                                                                                                                                                                             Jan 15 - 2018
+
+
+
+
+                                                                           Figure 1: The framework of CompactST.
+
+
+the patching strategy, we can significantly reduce the number of                                                                       time (i.e., patch), defined as
+parameters and memory usage for subsequent processing. Next, we                                                                                                                                                                     𝑁
+transform the patched input x𝑖′ into an 𝐻 -dimension latent space                                                                                                                                                 𝑓
+                                                                                                                                                                                                                                    ∑︂                 𝑓
+                                                                                                                                                                                                   x𝑠𝑖 = x𝑖 + 𝜎 (                           A𝑖,𝑗 x 𝑗 ),                                         (10)
+and inject positional embeddings to preserve the temporal order of                                                                                                                                                                  𝑗=1
+each patch, defined as                                                                                                                 Since A is a highly sparse matrix with fixed values, the spatial
+                                                                                                                                       mixing operator is parameter-free and extremely fast in practice.
+                                             x𝑑𝑖 = W𝑑 x𝑖′ + E𝑝𝑜𝑠 ,                                              (7)
+                                                                                                                                          To learn spatio-temporal patterns at varied scales, we further
+                                                                                                                                       introduce a layer-wise patch aggregator, which gradually reduces
+where W𝑑 ∈ R𝐻 ×𝑀 represents a learnable projection matrix, and
+                                                                                                                                       the number of patches by merging adjacent patches as the layer
+E𝑝𝑜𝑠 is the sinusoidal positional embedding [45].
+                                                                                                                                       increases. Formally, suppose we stack 𝐿 spatio-temporal mixing
+   Previous studies suggests that replacing computationally inten-
+                                                                                                                                       layers, the output of the 𝑙-th layer can be rewritten as a series
+sive self-attention mechanism with lightweight MLP mixing layer                                                                                       𝑠,(𝑙 ) 𝑠,(𝑙 )    𝑠,(𝑙 )
+can still yield strong performance in various tasks [7, 43]. Therefore,                                                                of patches {x𝑖,1 , x𝑖,2 , ..., x (𝑙 ) }, where 𝑀 (𝑙 ) is the number of
+                                                                                                                                                                       𝑖,𝑀
+to reduce model complexity, we design the spatio-temporal mixing                                                                       patches in layer 𝑙. The patch aggregator for the subsequent layer
+layer, which contains three types of operators: inter-patch mixing,                                                                    𝑙 + 1 is defined as follows:
+intra-patch mixing, and spatial mixing. Specifically, inter-patch                                                                                                                        𝑠,(𝑙+1)
+                                                                                                                                                                                      x𝑖,𝑚                 = AGG([x𝑖,2𝑚−1, x𝑖,2𝑚 ]),
+                                                                                                                                                                                                                                      𝑠,(𝑙 )               𝑠,(𝑙 )
+                                                                                                                                                                                                                                                                                                (11)
+mixing processes each dimension separately by mixing temporal
+information across different patches:                                                                                                  where AGG(·) is an aggregation function that combines two con-
+                                                                                                                                                         𝑠,(𝑙 )      𝑠,(𝑙 )
+                                                                                                                                       secutive patches x𝑖,2𝑚−1 and x𝑖,2𝑚 from layer 𝑙 to form a new patch
+                                       𝑝
+                                     x𝑖 = x𝑑𝑖 + 𝜎 (x𝑑𝑖 W𝑝1 )W𝑝2,                                                (8)                    x𝑖,𝑚
+                                                                                                                                           𝑠,(𝑙+1)
+                                                                                                                                                                in layer 𝑙 + 1. Thus, the number of patches are reduced
+where W𝑝1 ∈ R𝑀 ×𝑀 and W𝑝2 ∈ R𝑀 ×𝑀 are learnable inter-patch                                                                            from 𝑀 (𝑙 ) to 𝑀 (𝑙+1) = 𝑀 (𝑙 ) /2. Here we implement AGG(·) with
+mixing matrices, 𝜎 (·) is a non-linear activation function, and a                                                                      a trainable linear projection. By interleaving the spatial mixing
+residual connection is added to facilitate information flow across                                                                     operator with patch aggregator, we can progressively decreases the
+layers. In contrast, intra-patch mixing operates on the output of                                                                      temporal granularity while simultaneously capturing dependencies
+the inter-patch mixing and mixes information along the feature                                                                         across a wider spatial range.
+dimension within each patch:                                                                                                           3.2.2 Cross-scale fusion. In practice, we stack 𝐿 spatio-temporal
+                                       𝑓          𝑝                   𝑝
+                                                                                                                                       mixing layers, with each layer operating at a specific scale range.
+                                     x𝑖 = x𝑖 + W 𝑓 2 𝜎 (W 𝑓 1 x𝑖 ),                                             (9)                    For the 𝑙-th layer, we apply mean pooling operator to aggregate its
+                                                                                                                                                𝑠,(𝑙 )         (𝑙 )
+                                                                                                                                       output x𝑖       ∈ R𝐻 ×𝑀 along the patch dimension, resulting in
+where W 𝑓 1 ∈ R𝐻 ×𝐻 and W 𝑓 2 ∈ R𝐻 ×𝐻 are learnable intra-patch                                                                              (𝑙 )
+mixing matrices. In addition, we construct a spatial adjacency ma-                                                                     x𝑖           ∈ R𝐻 . Then, we adopt a layer-wise prediction module to fuse
+                                                                                                                                                                              (𝑙 )
+trix A for each dataset, which encodes the prior spatial relationships                                                                 the derived x𝑖                                  at different layers, defined as
+among nodes [14]. Building upon the adjacency matrix A, we de-                                                                                                                                                                      𝐿
+                                                                                                                                                                                                                                             (𝑙 )
+                                                                                                                                                                                                                                   ∑︂
+sign a new spatial mixing operator, which leverages a graph-shift                                                                                                                                     x̂𝑇 +1:𝑇 +𝜏 =                         x𝑖 W𝑙 ,                                             (12)
+operator that mixes information from different nodes at a particular                                                                                                                                                               𝑙=1
+
+
+
+
+                                                                                                                         2152
+                            (𝑙 )
+where W𝑙 ∈ R𝐻 ×𝜏 maps x𝑖 to the future prediction. Intuitively,                  E𝑡 ∈ R𝑁 ×𝐻 , and the lightweight spatial mixing operator can be
+some datasets may benefit more from the fine-scale predictions of                defined as follows:
+earlier layers, while others may rely on the broader patterns cap-                                                        ⊤
+tured by deeper layers. This strategy enables the model to effectively                                    X (𝐿) ← Eˆ𝑠 (Eˆ𝑡 X (𝐿) ),                     (18)
+integrate spatio-temporal patterns at multiple scales, thereby en-               where Eˆ𝑠 = 𝜎 (E𝑠 )/∥𝜎 (E𝑠 )∥ 2 and Eˆ𝑡 = 𝜎 (E𝑡 )/∥𝜎 (E𝑡 )∥ 2 , with ∥ · ∥ 2
+hancing its capacity to generalize across different spatial-temporal             and 𝜎 (·) denoting a row-wise Euclidean norm function and a non-
+contexts. Finally, we denormalize the output of the layer-wise pre-              linear activation function (e.g., ReLU), respectively. The brackets
+diction module using the statistics from Equation 3 and 5 to restore             indicate the order of matrix multiplication. Using this operator, we
+the original spatial and domain information:                                     avoid explicitly materializing the quadratic spatial mixing matrix
+                                     x̂𝑇 +1:𝑇 +𝜏 − 𝛽                             W𝑠 , thus reducing the computational and storage complexity to a
+                x̂𝑇 +1:𝑇 +𝜏 ← 𝜎𝑠 ·                   + 𝜇𝑠 ,       (13)
+                                             𝛾                                   linear scale. During fine-tuning process, the derived X (𝐿) can be
+                  x̂𝑇 +1:𝑇 +𝜏 ← 𝜎 · x̂𝑇 +1:𝑇 +𝜏 + 𝜇.         (14)                utilized to generate final prediction by following equation 12.
+Our model is pre-trained by optimizing the following objective:
+                                                                                 3.4    Complexity Analysis
+                            𝑖=𝑁 𝑗=𝑇 +𝜏
+                       1 ∑︂ ∑︂                                                   In this section, we analyze the complexity of each proposed compo-
+                   L=          |x𝑖,𝑗 − x̂𝑖,𝑗 |.                   (15)
+                      𝑁𝜏 𝑖=1
+                                   𝑗=𝑇 +1                                        nent. For the mixture-of-normalizers module, the time and space
+                                                                                 complexities of domain normalizer are both O (𝑁𝑇 ), while the com-
+3.3    Adaptive Dataset-Oriented Tuning                                          plexities for spatial normalizers are O (𝑁𝑇 + 𝑁 𝐷) and O (𝑁 + 𝑁𝑇 +
+Finally, we present the adaptive dataset-oriented tuning module,                 𝑁𝑠 𝐷), where 𝐷 is the dimension of MLP used to determine the
+which includes (1) a knowledge selection mechanism that adaptively               importance of each normalizer. In layer 𝑙 of the spatio-temporal
+selects beneficial knowledge from the pre-trained representations,               mixer, the inter-patch mixing operates on 𝑀 (𝑙 ) patches, resulting in
+                                                                                                                 2
+and (2) a private spatial mixing block that further captures unique              a time complexity of O (𝑀 (𝑙 ) ). Given 𝑀 (𝑙 ) = 𝑀/2𝑙 −1 , where 𝑀 is
+spatial dependencies in target dataset.                                          the number of patches in the first layer, the time complexity across
+                                                                                 𝐿 layers becomes O (𝑀 2 𝑙=1     1/4𝑙 −1 ). Since 𝑙=1 1/4𝑙 −1 converges,
+                                                                                                            ∑︁𝐿                  ∑︁𝐿
+3.3.1 Knowledge selection. In multi-domain pre-training, the                                                              2
+model acquires extensive spatio-temporal knowledge from hetero-                  we simplify the complexity to O (𝑀 ). Similarly, the overall com-
+geneous datasets. However, the discrepancy between pre-training                  plexity of intra-patch mixing across 𝐿 layers is O (𝐻 2 𝑀). The spatial
+datasets and target dataset may lead to the negative transfer of                 mixing requires a time complexity of O (|E |), where E denotes the
+irrelevant or even harmful knowledge. To address this issue, we                  number of sparsely connected edges in the spatial graph, which is
+introduce a learnable spatial prompt to adaptively select useful                 more efficient than dense matrix multiplication. The patch aggrega-
+pre-trained knowledge for the target dataset:                                    tor reduces the number of patches by half with each layer, leading
+                                                                                 to a logarithmic complexity of O (𝐻 log 𝑀). Hence, the overall time
+                        X (𝐿) ← X (𝐿) ⊙ E𝑝 ,                      (16)           complexity of spatio-temporal mixer is O (𝑀 2 +𝐻 2 𝑀 + E +𝐻 log 𝑀),
+                                    (𝐿)                                          while the space complexity is O (𝑀 2 + 𝐻 2 + E). In adaptive dataset-
+where the 𝑖-row vector of X (𝐿) is x𝑖 , E𝑝 ∈ R𝑁 ×𝐻 is a learnable
+                                                                                 oriented tuning, the time and space complexities of knowledge
+prompt, and ⊙ denotes the element-wise product. The prompt E𝑝
+                                                                                 selection are both O (𝑁 𝐻 ). For private spatial mixing, the naive
+is dataset-specific and is learned during the fine-tuning process on
+                                                                                 implementation has quadratic complexity in terms of 𝑁 , while
+the target dataset, ensuring that only useful knowledge is retained
+                                                                                 the lightweight version reduces the complexity from O (𝑁 2 𝐻 ) to
+while negative information is automatically discarded.
+                                                                                 O (𝑁 𝐻 2 ). Overall, since the number of patches 𝑀 is relatively small
+3.3.2 Private spatial mixing. The target dataset might exhibit                   and can be regarded as a constant, the model complexity scales
+implicit spatial dependencies that are not encoded by the prior                  linearly with 𝑁 , making it efficient for large-scale datasets.
+adjacency matrix. For example, in traffic prediction, regions that
+are spatially distant may share similar traffic patterns due to envi-            4 EXPERIMENTS
+ronmental or functional similarities [14, 40]. These dependencies
+are difficult to learn during pre-training, as they are highly context-          4.1 Experimental Setup
+dependent and often unique to the target dataset.                                4.1.1 Dataset description. We conduct experiments on a large
+   To capture such context-aware spatial dependencies, we intro-                 spatio-temporal data corpora encompassing 34 individual datasets,
+duce a private spatial mixing block, defined as follows:                         which can be classified into 10 domains based on measured variables.
+                                                                                 In particular, these datasets are collected from various regions in
+                         X (𝐿) ← W𝑠 X (𝐿) ,                       (17)           China and the United States, including cities such as Beijing, Shang-
+where W𝑠    ∈ R𝑁 ×𝑁 is a learnable matrix that mixes information                 hai, Shenzhen, Hangzhou, Chengdu, New York City, Chicago, and
+across different nodes. One scalability concern is that the spatial              Washington, among others. For each dataset, we construct the cor-
+mixing operator has quadratic complexity O (𝑁 2 ), making it com-                responding graph adjacency matrix based on the distance between
+putationally infeasible for large spatio-temporal systems with nu-               different spatial nodes [20]. Our pre-training utilizes a subset of
+merous nodes. In response, we develop an optional lightweight                    24 datasets, covering a total of 9,718 regions and 299,637,248 data
+operator based on linear attention [18]. Concretely, we first de-                points. We leave the remaining datasets for model evaluation. The
+fine two trainable context embedding matrices E𝑠 ∈ R𝑁 ×𝐻 and                     statistics of each dataset are summarized in Table 2 and 3.
+
+
+
+
+                                                                          2153
+Table 2: Statistical information of the pre-training datasets, which are aggregated based on the measured variables. For sampling
+rate: T=minute, H=hour. We provide detailed description of each dataset in supplementary material.
+
+                   Domain       Metro Flow      Bike-Sharing       Taxi Demand         Vehicle Speed               Vehicle Flow     Air Quality            Total
+                 # of Regions        644             398               1,301                 5,775                  1,718                  280             9,718
+                 # of Records     7,141,216       3,853,440         74,561,556           126,515,596              85,112,640            2,452,800       299,637,248
+                Sampling Rate   10T, 15T, 30T      30T, H           15T, 30T, H      5T, 10T, 15T, 30T, H    5T, 10T, 15T, 30T, H           H       5T, 10T, 15T, 30T, H
+                    Source         [27, 59]          [46]           [46, 59, 63]            [3, 20]                [11, 41]                [13]               -
+
+
+Table 3: Statistical information of the downstream evaluation datasets. Notice that, the evaluation datasets differ from the
+pre-training datasets in terms of spatial regions, sampling rate, or domains. For example, the pre-training datasets of taxi
+demand are collected from Beijing and Shenzhen, China as well as Chicago, USA, whereas NYC-Taxi dataset used in evaluation
+is collected from New York City, USA.
+
+      Dataset         NYC-Bike       NYC-Taxi        DiDi-CD           DiDi-SZ            SD          Beijing-AQI        NYC-PVm          NYC-PVh       DC-Wind            DC-WP
+      Domain         Bike-Sharing   Taxi Demand    Traffic Index     Traffic Index   Vehicle Flow      Air Quality       Solar Energy    Solar Energy   Wind Speed     Wind Power
+    # of Regions          200            200            524               627             716              35                 129             129          759              759
+    # of Records       1,152,000      1,152,000     9,054,720         10,834,560      25,088,640        306,600            2,260,080       1,130,040    13,334,112      13,334,112
+   Sampling Rate          30T            30T            10T               10T            15T                H                 15T              H           30T             30T
+      Source             [46]           [46]            [33]             [33]             [30]              [13]             [1]              [1]           [6]             [6]
+
+
+
+4.1.2 Baselines. For few-shot prediction, we compare the pro-                                    (i.e., DiDi-CD, DiDi-SZ, NYC-PVm, NYC-PVh) domains during pre-
+posed model with state-of-the-art baseline methods, including (1)                                training. Table 4 report the few-shot results using 5% of training
+heuristic approach: Historical Average (HA), (2) time series forecast-                           data. Overall, CompactST outperforms the best-performing base-
+ing models: Informer [67], PatchTST [34], MTSMixer [21], iTrans-                                 line on seen domains by 2.8% ~32.9% and unseen domains by 1.3%
+former [31], and TimeMixer [47], (3) Spatio-Temporal GNN mod-                                    ~3.6%, demonstrating the effectiveness of pre-trained weights in
+els: STGCN [53] and GWNET [54], and (4) advanced non-GNN                                         data-scarce scenarios. Moreover, we can make the following ob-
+predictive models: ST-Norm [5], STID [38], STAEformer [26], and                                  servations: (1) Informer performs even worse than HA on some
+EasyST [42]. For zero-shot prediction, we compare our model with                                 datasets, likely due to its sensitivity to data scarcity, which leads
+recently released large foundation models: TimesFM [4], Timer [32],                              to severe overfitting issues. (2) With a long look-back window of
+and OpenCity [22]. We implement all deep learning baselines using                                96, PatchTST achieves strong results on most datasets due to its
+a popular STP library BasicTS [37] or their official codes.                                      robust long-sequence modeling capability. However, its inability to
+                                                                                                 capture spatial dependencies limits its performance on datasets rich
+4.1.3 Implementation details. Our model and all deep learning                                    in neighborhood information, such as DiDi-CD and DiDi-SZ, where
+baselines are implemented with Pytorch. Model pre-training is                                    GNN-based models like STGCN and GWNET perform better. (3)
+conducted on a Linux server with 2 NVIDIA A40 GPUs. Specifically,                                The performance of STID and STAEformer lags behind time series
+we set the look-back time window 𝑇 and prediction horizons 𝜏 to                                  or GNN-based models, potentially due to difficulties in learning re-
+96 and 48, respectively. We set the number of spatial normalizers                                liable embeddings with limited training data. Notably, STAEformer
+to 8. For multi-scale spatio-temporal mixer, we set the number of                                surpasses STID on most datasets by leveraging the Transformer
+patches and the patch length in the first layer to 16 and 6. The                                 architecture to capture richer spatial information, demonstrating
+hidden dimension 𝐻 and the number of layers in spatio-temporal                                   better capability in modeling spatio-temporal dependencies.
+mixer is fixed to 64 and 5. The dropout rate is set to 0.1. The model
+is pre-trained with 30 epochs using the Adam optimizer, with a
+weight decay of 0.0003, a learning rate of 0.001, and a gradient                                 4.2.2 Zero-shot prediction. To evaluate the zero-shot performance
+clip of 5. The batch size of pre-training is set to 32, and we apply                             of CompactST, we compare it to three representative foundation
+the learning rate decay at epochs 15 and 25 with a decay rate of                                 models, TimesFM [4], Timer [32], and OpenCity [22], using five
+0.1. For downstream fine-tuning, we set the dimension of context                                 datasets that these models had not encountered during pre-training.
+embedding matrices 𝐷 to 32. We split all evaluation datasets into                                The underlying distributions of these datasets deviate substantially
+training, validation, and test set by using the ratio of 7:1:2, and we                           from those in pre-training data, which is suitable for evaluating the
+only use 5% and 10% of the training data for few-shot prediction.                                model’s robustness under spatio-temporal distribution shift with-
+                                                                                                 out fine-tuning. As shown in Figure 2, CompactST demonstrates
+                                                                                                 competitive and often superior performance compared to TimesFM,
+4.2    Overall Results                                                                           Timer, and the three versions of OpenCity (mini, base, and plus),
+4.2.1 Few-shot prediction. In real-world applications, practition-                               despite having a smaller set of parameters. This further validates
+ers often have a limited amount of target data available for train-                              the effectiveness of the proposed mixture-of-normalizers and multi-
+ing a model. Thus, we evaluate few-shot performance on both                                      scale modeling techniques, which enable the model to learn gener-
+seen (i.e., NYC-Bike, NYC-Taxi, SD, and Beijing-AQI) and unseen                                  alizable patterns from extensive and diverse spatio-temporal data.
+
+
+
+
+                                                                                       2154
+Table 4: Few-shot prediction results with 5% of training data. The historical look-back window 𝑇 and forecast length 𝜏 are set to
+96 and 48, respectively. We report the average MAE and RMSE over all forecast lengths.
+
+                      NYC-Bike              NYC-Taxi
+       Dataset                                                   SD       Bejing-AQI DiDi-CD     DiDi-SZ  NYC-PVm NYC-PVh
+                 Inflow     Outflow    Inflow     Outflow
+     Metric   MAE RMSE MAE RMSE MAE RMSE MAE RMSE MAE RMSE MAE RMSE MAE RMSE MAE RMSE MAE RMSE MAE RMSE
+       HA     3.51 10.54 3.54 10.64 20.33 60.42 21.20 58.69 118.07 148.35 41.81 57.15 6.38 8.20 4.85 6.89 4.77 7.86 4.71 7.69
+    Informer  3.71 11.56 3.73 11.48 21.89 61.88 22.33 59.85 41.27 72.17 43.76 62.19 3.28 4.91 2.92 4.55 2.88 6.85 2.68 6.09
+ iTransformer 2.41 7.96 2.49 8.03 15.09 47.31 15.65 45.66 32.51 56.01 38.99 55.42 3.24 4.84 2.82 4.66 2.68 5.84 2.41 5.67
+   PatchTST 2.47 8.06 2.36 7.82 12.33 39.28 12.59 38.92 32.79 60.51 35.26 55.19 3.44 4.96 2.84 4.41 2.56 5.78 2.44 5.73
+     STGCN    2.66 8.78 2.61 8.66 16.89 54.63 17.14 51.72 32.99 52.74 39.93 56.38 2.97 4.58 2.61 4.11 2.43 5.55 2.36 5.40
+    GWNET     2.38 6.75 2.28 8.58 14.55 46.27 15.31 47.12 34.67 53.42 38.91 54.19 3.14 4.66 2.73 4.46 3.41 8.98 3.39 8.67
+    ST-Norm   2.74 10.31 2.75 10.63 16.47 53.21 17.08 51.99 35.04 61.72 36.81 56.52 3.12 4.76 2.69 4.29 2.60 6.48 2.51 5.97
+      STID    2.49 8.34 2.42 8.16 13.22 41.76 12.81 38.64 35.45 67.83 34.53 52.82 3.23 4.92 2.81 4.35 3.07 6.37 2.84 6.50
+  STAEformer 2.41 8.18 2.35 8.42 14.57 43.38 15.03 44.41 30.69 47.45 37.67 53.18 3.11 4.62 2.81 4.43 2.54 6.38 2.55 5.74
+   MTSMixer 2.43 8.22 2.51 8.45 15.18 46.22 15.46 45.44 32.56 58.03 39.54 58.45 3.24 4.67 2.79 4.34 2.60 5.85 2.83 5.92
+   TimeMixer 2.24 7.82 2.20 7.89 16.51 50.59 15.65 44.97 28.95 56.12 38.43 54.32 3.15 4.60 2.80 4.36 2.45 5.63 2.35 5.39
+     EasyST   2.37 8.30 2.33 8.21 14.16 45.28 13.03 39.84 32.10 61.81 33.71 56.46 3.25 4.90 2.73 4.20 2.55 6.19 2.44 5.51
+  CompactST 1.79 6.44 1.74 6.33 9.58 32.31 9.73 31.12 25.30 43.47 33.31 51.49 2.92 4.30 2.52 4.01 2.43 5.34 2.32 5.24
+
+
+        TimesFM        Timer         OpenCity-base         OpenCity-plus       OpenCity-mini         CompactST                                                                  Model Size                                                                       Inference Throughput
+                                                                                                                                                          203.57 M
+                                                                                                                                                                     84.14 M                                                                         175
+    NYC-Bike               NYC-PVm                   NYC-PVh               DC-Wind                  DC-WP                                             8                        25.97 M
+
+
+
+
+                                                                                                                             Parameters (log scale)
+                  11                          8                                                                6.0                                                                         4.72 M                                                    150
+                                        15
+
+
+
+                                                                                                                                                                                                                                   Throughput (/s)
+                                                                                                                                                                                                      1.67 M
+3                      9                                         11 3.0                                                                               6                                                             0.32 M                           125
+                                                                                             4.0               5.5
+                  9                           6                                        3.8
+                       7                12                       9                                                                                                                                                                                   100
+                                                                                             3.5               5.0                                    4
+2                                                                    2.5                                                                                                                                                                             75
+                  7    5                9     4                  7                     3.6
+                                                                                             3.0               4.5                                    2
+                                                                                                                                                                                                                                                     50
+
+                                                                                                                                                                                                                                                     25
+1                 5    3                6     2                  5   2.0               3.4 2.5                 4.0
+ MAE       RMSE         MAE     RMSE           MAE        RMSE          MAE     RMSE          MAE       RMSE                                          0                                                                                               0
+
+                                                                                                                                                          TimesFM              Timer                OpenCity-plus                     OpenCity-base                     OpenCity-mini             CompactST
+
+
+
+                           Figure 2: Zero-shot Prediction.
+                                                                                                                                                                   Figure 3: Model size and inference throughput.
+
+4.3        Scalability Analysis                                                                                                                       1.95                                                   10.1                                                       42
+
+                                                                                                                                                                                                                                                                        40
+4.3.1 Model size and inference cost. Figure 3 shows the size and in-                                                                                  1.90                                                    9.9
+
+                                                                                                                                                                                                                                                                        38
+ference throughput of TimesFM, Timer, OpenCity, and CompactST,                                                                       MAE              1.85                                             MAE    9.7                                                 MAE
+                                                                                                                                                                                                                                                                        36
+
+where throughput refers to the average number of batches the                                                                                          1.80                                                    9.5
+                                                                                                                                                                                                                                                                        34
+
+
+model can process per second. Compared to OpenCity-plus, our                                                                                          1.75
+                                                                                                                                                             0.2     0.4     0.6     0.8       1.0
+                                                                                                                                                                                                              9.3
+                                                                                                                                                                                                                    0.2      0.4     0.6     0.8           1.0
+                                                                                                                                                                                                                                                                        32
+                                                                                                                                                                                                                                                                             0.2   0.4     0.6     0.8   1.0
+                                                                                                                                                                       Data Percentage                                         Data Percentage                                       Data Percentage
+model achieves 4.4× higher inference acceleration, while reducing
+model size from 26M to 0.32M. In comparison to TimesFM, our                                                                                               (a) NYC-Bike inflow.                               (b) NYC-Taxi inflow.                                                  (c) SD.
+
+model is 625× smaller and achieves 27.3× faster inference speed.
+These results confirm the potential of our model as a powerful, light-                                                                                                         Figure 4: Scalability with data scale.
+weight solution for real-world applications where unseen domains
+and data scarcity raise generalization concerns.
+                                                                                                                            proposed model. Specifically, we evaluate five model variants: (1)
+4.3.2 Scalability with data scale. In this section, we examine the                                                          woPW, which replaces the pre-trained model weights with ran-
+scalability of CompactST with respect to data size. Specifically, we                                                        domly initialized weights; (2) woDN, which removes domain no-
+pre-train CompactST using varying amounts of data and evaluate its                                                          malizer; (3) woSN, which excludes spatial normalizers; (4) woMS,
+zero-shot generalization capability on the NYC-Bike, NYC-Taxi, and                                                          which omits the patch aggregator and cross-scale fusion; (5) woKS,
+SD datasets. As shown in Figure 4, the zero-shot prediction error                                                           which eliminates knowledge selection: (6) woPSM, which removes
+of CompactST consistently decreases as the pre-training data size                                                           private spatial mixing; (7) Full, which indicates the complete model.
+increases. This steady improvement across datasets highlights the                                                           The results are presented in Figure 5. Firstly, we observe significant
+robustness of CompactST and its potential as an efficient solution                                                          performance degradation when replacing pre-trained weights with
+capable of leveraging larger data scales to enhance zero-shot gen-                                                          randomly initialized weights, with the effect being more dramatic
+eralization performance. These observations indicate that even for                                                          on SD. This is because the model was pre-trained on traffic flow
+a small model, its ability to learn from large-scale spatio-temporal                                                        datasets from other regions, enabling it to generalize well to SD. In
+data can be significantly enhanced through tailored design.                                                                 contrast, DiDi-CD measures traffic index, a domain that the model
+                                                                                                                            did not encounter during pre-training, resulting in relatively smaller
+4.4        Ablation Study                                                                                                   performance drop. Secondly, the domain normalizer, spatial normal-
+In this section, we perform ablation studies on SD and DiDi-CD                                                              izers, and multi-scale modeling module affect model performance
+datasets to analyze the contribution of each component in the                                                               to varying degrees. The removal of spatial normalizers has the most
+
+
+
+
+                                                                                                                     2155
+                                      70            3.4                                         TimeMixer [47], and MSD-Mixer [66]. Despite this progress, state-
+       44          woPW       woKS                              woPW    woKS    4.8
+                   woDN       woPSM
+                                      64            3.3         woDN    woPSM                   of-the-art models still experience substantial performance degrada-
+                   woSN       Full                              woSN    Full    4.7
+       38          woMS
+                                      58            3.2
+                                                                woMS                            tion when training data are scarce [32]. Therefore, it is crucial to
+                                                                                4.6
+ MAE
+       32                              RMSE   MAE   3.1                           RMSE
+                                                                                4.5
+                                                                                                improve the generalizability of time series learning models.
+                                      52
+                                                    3.0                         4.4
+                                                                                                    Pre-training has been proven highly effective in the fields of nat-
+       26                             46
+                                                    2.9                         4.3
+                                                                                                ural language processing [64]. However, extending this success to
+                                      40                                                        time series data remains challenging due to the limited availability
+             MAE             RMSE                         MAE          RMSE
+                                                                                                and diversity of public time series datasets. Time series data dif-
+                   (a) SD.                                 (b) DiDi-CD.
+                                                                                                fer semantically across domains (e.g., healthcare, climate, and web
+                                                                                                traffic) and vary considerably in their fundamental characteristics
+       Figure 5: Ablation study on SD and DiDi-CD datasets.                                     (e.g., frequencies, sequence length, and the number of variables) [8].
+                                                                                                These unique properties complicate the development of pre-trained
+                                                                                                models that can generalize across different time series datasets.
+substantial impact, indicating that accounting for spatial hetero-                              To address these issues, several approaches have been proposed
+geneity is crucial in STP tasks. Thirdly, the knowledge selection                               recently, which fall into two classes: pre-trained language models
+mechanism plays an essential role in maintaining performance on                                 and large time series models. The former directly reuse or fine-tune
+DiDi-CD. The possible reason is that the traffic index domain is not                            pre-trained language models for downstream time series analysis
+involved during pre-training, resulting in limited shared knowledge                             tasks [15, 68]. For example, Time-LLM [15] aligns the embedding
+between the pre-training data and the DiDi-CD dataset. Without                                  space of large language models with time series data using a repro-
+knowledge selection, there is a higher risk of negative knowledge                               gramming strategy. More recently, significant progress has been
+transfer when applied to this unseen domain.                                                    made in building time series foundation models by pre-training on
+                                                                                                vast amounts of real-world and synthetic data, including Timer [32],
+5 RELATED WORKS                                                                                 Moirai [48], TimesFM [4], Moment [10], and TTM [8]. Among
+                                                                                                them, TTM is a lightweight pre-trained model with MLP architec-
+5.1 Spatio-Temporal Prediction
+                                                                                                ture, demonstrating strong few-shot and zero-shot capabilities on
+Spatio-Temporal Prediction (STP) has become a crucial component                                 unseen datasets. However, unlike the one-dimensional sequential
+of various smart city services and has attracted significant research                           structure of time series data, spatio-temporal data is inherently
+attention [40, 49–51]. Over the past decade, deep learning models                               more complex, with entangled dependencies across both space
+have achieved remarkable success in STP tasks by simultaneously                                 and time. In this paper, we focus on capturing the spatio-temporal
+capturing intricate spatial and temporal dependencies. In early stud-                           dependencies during the pre-training process.
+ies [55, 60], Convolutional Neural Networks (CNNs) and Recurrent
+Neural Networks (RNNs) are frequently combined into hybrid neu-
+ral architectures to process grid-based spatio-temporal data. Never-                            6   CONCLUSION
+theless, these methods fall short when learning from non-Euclidean                              In this paper, we introduce CompactST, an efficient, compact, and
+data prevalent in urban systems, such as traffic flow in road net-                              versatile pre-trained model designed to enhance few-shot and zero-
+works [30]. To overcome this limitation, Spatio-Temporal Graph                                  shot STP in resource-constrained environments. By leveraging a
+Neural Networks (STGNNs) [12, 14, 24, 39] have emerged as an ef-                                combination of normalizers, a multi-scale spatio-temporal mixer,
+fective approach, modeling complex spatio-temporal dependencies                                 and an adaptive dataset-oriented tuning module, CompactST ef-
+as a diffusion process over the system’s underlying graph structure.                            fectively captures generalizable spatio-temporal patterns across
+For instance, GWNET [54] learns a graph adjacency matrix directly                               various spatial regions and domains while maintaining a restricted
+from data and combine Graph Neural Networks (GNNs) [52] with                                    number of model parameters. Empirical evaluations on ten real-
+dilated CNNs for spatio-temporal correlation modeling. Another                                  world datasets demonstrate that CompactST achieves notable gains
+line of research, including STID [38] and STAEformer [26], utilizes                             in both performance and efficiency, particularly in data-scarce sce-
+identity embeddings to memorize stable spatio-temporal patterns,                                narios. However, while CompactST can handle datasets with vary-
+achieving state-of-the-art predictive performance. While effective,                             ing numbers of spatial nodes, it is trained on specific look-back and
+these approaches still require extensive dataset-specific training and                          prediction lengths, which limits its flexibility. In future work, we
+a sufficient amount of in-domain data to build accurate predictive                              aim to extend CompactST with variable-length sequence modeling
+models, raising generalization concerns in ubiquitous real-world                                capabilities and deploy it into real-world STP systems.
+data-scarce scenarios. A few recent studies [22, 57] have started
+exploring the pre-training of a unified predictive model across dif-
+ferent datasets. However, the effectiveness of pretraining is still                             ACKNOWLEDGMENTS
+limited by the inherent diversity of spatio-temporal data, which                                This work was supported by the National Key R&D Program of
+remains an open question in this burgeoning field.                                              China (Grant No.2023YFF0725004), National Natural Science Foun-
+                                                                                                dation of China (Grant No.92370204), the Guangzhou Basic and
+5.2         Pre-trained Models for Time Series                                                  Applied Basic Research Program under Grant No. 2024A04J3279,
+In recent years, we have witnessed progressive breakthrough in                                  Education Bureau of Guangzhou Municipality, and CCF-DiDi GAIA
+time series learning models [36, 58, 62], such as PatchTST [34],                                Collaborative Research Funds.
+
+
+
+
+                                                                                         2156
+REFERENCES                                                                                                 Data Mining. 5351–5362.
+ [1] Andrea Cini, Ivan Marisca, Filippo Maria Bianchi, and Cesare Alippi. 2023. Scal-                 [24] Zhonghang Li, Lianghao Xia, Yong Xu, and Chao Huang. 2024. GPT-ST: genera-
+     able spatiotemporal graph neural networks. In Proceedings of the AAAI conference                      tive pre-training of spatio-temporal graph neural networks. Advances in Neural
+     on artificial intelligence, Vol. 37. 7218–7226.                                                       Information Processing Systems 36 (2024).
+ [2] Andrea Cini, Ivan Marisca, Daniele Zambon, and Cesare Alippi. 2023. Graph                        [25] Chenxi Liu, Sun Yang, Qianxiong Xu, Zhishuai Li, Cheng Long, Ziyue Li, and
+     deep learning for time series forecasting. arXiv preprint arXiv:2310.15978 (2023).                    Rui Zhao. 2024. Spatial-temporal large language model for traffic prediction.
+ [3] Zhiyong Cui, Kristian Henrickson, Ruimin Ke, and Yinhai Wang. 2019. Traffic                           arXiv preprint arXiv:2401.10134 (2024).
+     graph convolutional recurrent neural network: A deep learning framework for                      [26] Hangchen Liu, Zheng Dong, Renhe Jiang, Jiewen Deng, Jinliang Deng, Quan-
+     network-scale traffic learning and forecasting. IEEE Transactions on Intelligent                      jun Chen, and Xuan Song. 2023. Spatio-temporal adaptive embedding makes
+     Transportation Systems 21, 11 (2019), 4883–4894.                                                      vanilla transformer sota for traffic forecasting. In Proceedings of the 32nd ACM
+ [4] Abhimanyu Das, Weihao Kong, Rajat Sen, and Yichen Zhou. [n.d.]. A decoder-                            international conference on information and knowledge management. 4125–4129.
+     only foundation model for time-series forecasting. In Forty-first International                  [27] Lingbo Liu, Jingwen Chen, Hefeng Wu, Jiajie Zhen, Guanbin Li, and Liang Lin.
+     Conference on Machine Learning.                                                                       2020. Physical-virtual collaboration modeling for intra-and inter-station metro
+ [5] Jinliang Deng, Xiusi Chen, Renhe Jiang, Xuan Song, and Ivor W Tsang. 2021.                            ridership prediction. IEEE Transactions on Intelligent Transportation Systems 23,
+     St-norm: Spatial and temporal normalization for multi-variate time series fore-                       4 (2020), 3377–3391.
+     casting. In Proceedings of the 27th ACM SIGKDD conference on knowledge discovery                 [28] Lei Liu, Shuo Yu, Runze Wang, Zhenxun Ma, and Yanming Shen. 2024. How
+     & data mining. 269–278.                                                                               can large language models understand spatial-temporal data? arXiv preprint
+ [6] Caroline Draxl, Andrew Clifton, Bri-Mathias Hodge, and Jim McCaa. 2015. The                           arXiv:2401.14192 (2024).
+     wind integration national dataset (wind) toolkit. Applied Energy 151 (2015),                     [29] Xu Liu, Yuxuan Liang, Chao Huang, Hengchang Hu, Yushi Cao, Bryan Hooi,
+     355–366.                                                                                              and Roger Zimmermann. 2024. Reinventing Node-centric Traffic Forecasting
+ [7] Vijay Ekambaram, Arindam Jati, Nam Nguyen, Phanwadee Sinthong, and Jayant                             for Improved Accuracy and Efficiency. In Joint European Conference on Machine
+     Kalagnanam. 2023. Tsmixer: Lightweight mlp-mixer model for multivariate                               Learning and Knowledge Discovery in Databases. Springer, 21–38.
+     time series forecasting. In Proceedings of the 29th ACM SIGKDD Conference on                     [30] Xu Liu, Yutong Xia, Yuxuan Liang, Junfeng Hu, Yiwei Wang, Lei Bai, Chao
+     Knowledge Discovery and Data Mining. 459–469.                                                         Huang, Zhenguang Liu, Bryan Hooi, and Roger Zimmermann. 2024. Largest:
+ [8] Vijay Ekambaram, Arindam Jati, Nam H Nguyen, Pankaj Dayama, Chandra                                   A benchmark dataset for large-scale traffic forecasting. Advances in Neural
+     Reddy, Wesley M Gifford, and Jayant Kalagnanam. 2024. TTMs: Fast Multi-                               Information Processing Systems 36 (2024).
+     level Tiny Time Mixers for Improved Zero-shot and Few-shot Forecasting of                        [31] Yong Liu, Tengge Hu, Haoran Zhang, Haixu Wu, Shiyu Wang, Lintao Ma, and
+     Multivariate Time Series. arXiv preprint arXiv:2401.03955 (2024).                                     Mingsheng Long. [n.d.]. iTransformer: Inverted Transformers Are Effective for
+ [9] Ziquan Fang, Lu Pan, Lu Chen, Yuntao Du, and Yunjun Gao. 2021. MDTP: A                                Time Series Forecasting. In The Twelfth International Conference on Learning
+     multi-source deep traffic prediction framework over spatio-temporal trajectory                        Representations.
+     data. Proceedings of the VLDB Endowment 14, 8 (2021), 1289–1297.                                 [32] Yong Liu, Haoran Zhang, Chenyu Li, Xiangdong Huang, Jianmin Wang, and
+[10] Mononito Goswami, Konrad Szafer, Arjun Choudhry, Yifu Cai, Shuo Li, and                               Mingsheng Long. [n.d.]. Timer: Generative Pre-trained Transformers Are Large
+     Artur Dubrawski. 2024. MOMENT: A Family of Open Time-series Foundation                                Time Series Models. In Forty-first International Conference on Machine Learning.
+     Models. In Forty-first International Conference on Machine Learning.                             [33] Bin Lu, Xiaoying Gan, Weinan Zhang, Huaxiu Yao, Luoyi Fu, and Xinbing Wang.
+[11] Shengnan Guo, Youfang Lin, Ning Feng, Chao Song, and Huaiyu Wan. 2019.                                2022. Spatio-temporal graph few-shot learning with cross-city knowledge trans-
+     Attention based spatial-temporal graph convolutional networks for traffic flow                        fer. In Proceedings of the 28th ACM SIGKDD Conference on Knowledge Discovery
+     forecasting. In Proceedings of the AAAI conference on artificial intelligence, Vol. 33.               and Data Mining. 1162–1172.
+     922–929.                                                                                         [34] Yuqi Nie, Nam H Nguyen, Phanwadee Sinthong, and Jayant Kalagnanam. [n.d.].
+[12] Jindong Han, Weijia Zhang, Hao Liu, Tao Tao, Naiqiang Tan, and Hui Xiong.                             A Time Series is Worth 64 Words: Long-term Forecasting with Transformers. In
+     2024. Bigst: Linear complexity spatio-temporal graph neural network for traffic                       The Eleventh International Conference on Learning Representations.
+     forecasting on large-scale road networks. Proceedings of the VLDB Endowment                      [35] Zheyi Pan, Yuxuan Liang, Weifeng Wang, Yong Yu, Yu Zheng, and Junbo Zhang.
+     17, 5 (2024), 1081–1090.                                                                              2019. Urban traffic prediction from spatio-temporal data using deep meta learning.
+[13] Jindong Han, Weijia Zhang, Hao Liu, and Hui Xiong. 2023. Machine learning for                         In Proceedings of the 25th ACM SIGKDD international conference on knowledge
+     urban air quality analytics: A survey. arXiv preprint arXiv:2310.09620 (2023).                        discovery & data mining. 1720–1730.
+[14] Guangyin Jin, Yuxuan Liang, Yuchen Fang, Zezhi Shao, Jincai Huang, Junbo                         [36] Xiangfei Qiu, Jilin Hu, Lekui Zhou, Xingjian Wu, Junyang Du, Buang Zhang,
+     Zhang, and Yu Zheng. 2023. Spatio-temporal graph neural networks for predictive                       Chenjuan Guo, Aoying Zhou, Christian S Jensen, Zhenli Sheng, et al. 2024.
+     learning in urban computing: A survey. IEEE Transactions on Knowledge and                             Tfb: Towards comprehensive and fair benchmarking of time series forecasting
+     Data Engineering (2023).                                                                              methods. arXiv preprint arXiv:2403.20150 (2024).
+[15] Ming Jin, Shiyu Wang, Lintao Ma, Zhixuan Chu, James Y Zhang, Xiaoming Shi,                       [37] Zezhi Shao, Fei Wang, Yongjun Xu, Wei Wei, Chengqing Yu, Zhao Zhang, Di
+     Pin-Yu Chen, Yuxuan Liang, Yuan-Fang Li, Shirui Pan, et al. 2024. Time-LLM:                           Yao, Guangyin Jin, Xin Cao, Gao Cong, et al. 2023. Exploring progress in multi-
+     Time Series Forecasting by Reprogramming Large Language Models. In The                                variate time series forecasting: Comprehensive benchmarking and heterogeneity
+     Twelfth International Conference on Learning Representations.                                         analysis. arXiv preprint arXiv:2310.06119 (2023).
+[16] Yilun Jin, Kai Chen, and Qiang Yang. 2022. Selective cross-city transfer learning                [38] Zezhi Shao, Zhao Zhang, Fei Wang, Wei Wei, and Yongjun Xu. 2022. Spatial-
+     for traffic prediction via source city region re-weighting. In Proceedings of the 28th                temporal identity: A simple yet effective baseline for multivariate time series
+     ACM SIGKDD Conference on Knowledge Discovery and Data Mining. 731–741.                                forecasting. In Proceedings of the 31st ACM International Conference on Information
+[17] Yilun Jin, Kai Chen, and Qiang Yang. 2023. Transferable graph structure learning                      & Knowledge Management. 4454–4458.
+     for graph-based traffic forecasting across cities. In Proceedings of the 29th ACM                [39] Zezhi Shao, Zhao Zhang, Fei Wang, and Yongjun Xu. 2022. Pre-training enhanced
+     SIGKDD conference on knowledge discovery and data mining. 1032–1043.                                  spatial-temporal graph neural network for multivariate time series forecasting.
+[18] Angelos Katharopoulos, Apoorv Vyas, Nikolaos Pappas, and François Fleuret.                            In Proceedings of the 28th ACM SIGKDD conference on knowledge discovery and
+     2020. Transformers are rnns: Fast autoregressive transformers with linear atten-                      data mining. 1567–1577.
+     tion. In International conference on machine learning. PMLR, 5156–5165.                          [40] Zezhi Shao, Zhao Zhang, Wei Wei, Fei Wang, Yongjun Xu, Xin Cao, and Chris-
+[19] Taesung Kim, Jinhee Kim, Yunwon Tae, Cheonbok Park, Jang-Ho Choi, and                                 tian S Jensen. 2022. Decoupled dynamic spatial-temporal graph neural network
+     Jaegul Choo. 2021. Reversible instance normalization for accurate time-series                         for traffic forecasting. Proceedings of the VLDB Endowment 15, 11 (2022), 2733–
+     forecasting against distribution shift. In International Conference on Learning                       2746.
+     Representations.                                                                                 [41] Chao Song, Youfang Lin, Shengnan Guo, and Huaiyu Wan. 2020. Spatial-
+[20] Yaguang Li, Rose Yu, Cyrus Shahabi, and Yan Liu. 2018. Diffusion Convolutional                        temporal synchronous graph convolutional networks: A new framework for
+     Recurrent Neural Network: Data-Driven Traffic Forecasting. In International                           spatial-temporal network data forecasting. In Proceedings of the AAAI conference
+     Conference on Learning Representations.                                                               on artificial intelligence, Vol. 34. 914–921.
+[21] Zhe Li, Zhongwen Rao, Lujia Pan, and Zenglin Xu. 2023. Mts-mixers: Multivariate                  [42] Jiabin Tang, Wei Wei, Lianghao Xia, and Chao Huang. 2024. EasyST: A Simple
+     time series forecasting via factorized temporal and channel mixing. arXiv preprint                    Framework for Spatio-Temporal Prediction. In Proceedings of the 33rd ACM
+     arXiv:2302.04501 (2023).                                                                              International Conference on Information and Knowledge Management. 2220–2229.
+[22] Zhonghang Li, Long Xia, Lei Shi, Yong Xu, Dawei Yin, and Chao Huang. 2024.                       [43] Ilya O Tolstikhin, Neil Houlsby, Alexander Kolesnikov, Lucas Beyer, Xiaohua
+     OpenCity: Open Spatio-Temporal Foundation Models for Traffic Prediction. arXiv                        Zhai, Thomas Unterthiner, Jessica Yung, Andreas Steiner, Daniel Keysers, Jakob
+     preprint arXiv:2408.10269 (2024).                                                                     Uszkoreit, et al. 2021. Mlp-mixer: An all-mlp architecture for vision. Advances
+[23] Zhonghang Li, Lianghao Xia, Jiabin Tang, Yong Xu, Lei Shi, Long Xia, Dawei                            in neural information processing systems 34 (2021), 24261–24272.
+     Yin, and Chao Huang. 2024. Urbangpt: Spatio-temporal large language models.                      [44] Dmitry Ulyanov, Andrea Vedaldi, and Victor S Lempitsky. 2016. Instance normal-
+     In Proceedings of the 30th ACM SIGKDD Conference on Knowledge Discovery and                           ization: The missing ingredient for fast stylization. CoRR abs/1607.08022 (2016).
+                                                                                                           arXiv preprint arXiv:1607.08022 (2016).
+
+
+
+
+                                                                                               2157
+[45] A Vaswani. 2017. Attention is all you need. Advances in Neural Information                      [57] Yuan Yuan, Jingtao Ding, Jie Feng, Depeng Jin, and Yong Li. 2024. UniST: a
+     Processing Systems (2017).                                                                           prompt-empowered universal model for urban spatio-temporal prediction. In
+[46] Jingyuan Wang, Jiawei Jiang, Wenjun Jiang, Chao Li, and Wayne Xin Zhao.                              Proceedings of the 30th ACM SIGKDD Conference on Knowledge Discovery and
+     2021. Libcity: An open library for traffic prediction. In Proceedings of the 29th                    Data Mining. 4095–4106.
+     international conference on advances in geographic information systems. 145–148.                [58] Ailing Zeng, Muxi Chen, Lei Zhang, and Qiang Xu. 2023. Are transformers
+[47] Shiyu Wang, Haixu Wu, Xiaoming Shi, Tengge Hu, Huakun Luo, Lintao Ma,                                effective for time series forecasting?. In Proceedings of the AAAI conference on
+     James Y Zhang, and JUN ZHOU. [n.d.]. TimeMixer: Decomposable Multiscale                              artificial intelligence, Vol. 37. 11121–11128.
+     Mixing for Time Series Forecasting. In The Twelfth International Conference on                  [59] Jinlei Zhang, Feng Chen, Zhiyong Cui, Yinan Guo, and Yadi Zhu. 2020. Deep
+     Learning Representations.                                                                            learning architecture for short-term passenger flow forecasting in urban rail
+[48] Gerald Woo, Chenghao Liu, Akshat Kumar, Caiming Xiong, Silvio Savarese,                              transit. IEEE Transactions on Intelligent Transportation Systems 22, 11 (2020),
+     and Doyen Sahoo. 2024. Unified Training of Universal Time Series Forecasting                         7004–7014.
+     Transformers. In Forty-first International Conference on Machine Learning.                      [60] Junbo Zhang, Yu Zheng, and Dekang Qi. 2017. Deep spatio-temporal residual net-
+[49] Xinle Wu, Xingjian Wu, Bin Yang, Lekui Zhou, Chenjuan Guo, Xiangfei Qiu,                             works for citywide crowd flows prediction. In Proceedings of the AAAI conference
+     Jilin Hu, Zhenli Sheng, and Christian S Jensen. 2024. AutoCTS++: zero-shot                           on artificial intelligence, Vol. 31.
+     joint neural architecture and hyperparameter search for correlated time series                  [61] Zijian Zhang, Ze Huang, Zhiwei Hu, Xiangyu Zhao, Wanyu Wang, Zitao Liu,
+     forecasting. The VLDB Journal (2024), 1–28.                                                          Junbo Zhang, S Joe Qin, and Hongwei Zhao. 2023. MLPST: MLP is All You Need
+[50] Xinle Wu, Dalin Zhang, Chenjuan Guo, Chaoyang He, Bin Yang, and Christian S                          for Spatio-Temporal Prediction. In Proceedings of the 32nd ACM International
+     Jensen. 2021. AutoCTS: Automated correlated time series forecasting. Proceedings                     Conference on Information and Knowledge Management. 3381–3390.
+     of the VLDB Endowment 15, 4 (2021), 971–983.                                                    [62] Kai Zhao, Chenjuan Guo, Yunyao Cheng, Peng Han, Miao Zhang, and Bin Yang.
+[51] Xinle Wu, Dalin Zhang, Miao Zhang, Chenjuan Guo, Bin Yang, and Christian S                           2023. Multiple time series forecasting with dynamic graph modeling. Proceedings
+     Jensen. 2023. AutoCTS+: Joint neural architecture and hyperparameter search                          of the VLDB Endowment 17, 4 (2023), 753–765.
+     for correlated time series forecasting. Proceedings of the ACM on Management of                 [63] Ling Zhao, Yujiao Song, Chao Zhang, Yu Liu, Pu Wang, Tao Lin, Min Deng, and
+     Data 1, 1 (2023), 1–26.                                                                              Haifeng Li. 2019. T-GCN: A temporal graph convolutional network for traffic
+[52] Zonghan Wu, Shirui Pan, Fengwen Chen, Guodong Long, Chengqi Zhang, and                               prediction. IEEE transactions on intelligent transportation systems 21, 9 (2019),
+     S Yu Philip. 2020. A comprehensive survey on graph neural networks. IEEE                             3848–3858.
+     transactions on neural networks and learning systems 32, 1 (2020), 4–24.                        [64] Wayne Xin Zhao, Kun Zhou, Junyi Li, Tianyi Tang, Xiaolei Wang, Yupeng Hou,
+[53] Zonghan Wu, Shirui Pan, Guodong Long, Jing Jiang, Xiaojun Chang, and Chengqi                         Yingqian Min, Beichen Zhang, Junjie Zhang, Zican Dong, et al. 2023. A survey
+     Zhang. 2020. Connecting the dots: Multivariate time series forecasting with                          of large language models. arXiv preprint arXiv:2303.18223 (2023).
+     graph neural networks. In Proceedings of the 26th ACM SIGKDD international                      [65] Yu Zheng, Licia Capra, Ouri Wolfson, and Hai Yang. 2014. Urban computing:
+     conference on knowledge discovery & data mining. 753–763.                                            concepts, methodologies, and applications. ACM Transactions on Intelligent
+[54] Zonghan Wu, Shirui Pan, Guodong Long, Jing Jiang, and Chengqi Zhang. 2019.                           Systems and Technology (TIST) 5, 3 (2014), 1–55.
+     Graph wavenet for deep spatial-temporal graph modeling. In Proceedings of the                   [66] Shuhan Zhong, Sizhe Song, Weipeng Zhuo, Guanyao Li, Yang Liu, and S-H Gary
+     28th International Joint Conference on Artificial Intelligence. 1907–1913.                           Chan. 2024. A Multi-Scale Decomposition MLP-Mixer for Time Series Analysis.
+[55] Huaxiu Yao, Xianfeng Tang, Hua Wei, Guanjie Zheng, and Zhenhui Li. 2019.                             Proceedings of the VLDB Endowment 17, 7 (2024), 1723–1736.
+     Revisiting spatial-temporal similarity: A deep learning framework for traffic                   [67] Haoyi Zhou, Shanghang Zhang, Jieqi Peng, Shuai Zhang, Jianxin Li, Hui Xiong,
+     prediction. In Proceedings of the AAAI conference on artificial intelligence, Vol. 33.               and Wancai Zhang. 2021. Informer: Beyond efficient transformer for long se-
+     5668–5675.                                                                                           quence time-series forecasting. In Proceedings of the AAAI conference on artificial
+[56] Haitao Yuan, Gao Cong, and Guoliang Li. 2024. Nuhuo: An Effective Estimation                         intelligence, Vol. 35. 11106–11115.
+     Model for Traffic Speed Histogram Imputation on A Road Network. Proceedings                     [68] Tian Zhou, Peisong Niu, Liang Sun, Rong Jin, et al. 2023. One fits all: Power
+     of the VLDB Endowment 17, 7 (2024), 1605–1617.                                                       general time series analysis by pretrained lm. Advances in neural information
+                                                                                                          processing systems 36 (2023), 43322–43355.
+
+
+
+
+                                                                                              2158
+

@@ -6,8 +6,8 @@ tags:
   - computational-complexity
   - scalability
 created: 2026-04-29
-last_updated: 2026-11-24
-source_count: 9
+last_updated: 2026-12-13
+source_count: 13
 references:
   - [[source-fast-long-horizon-forecasting]]
 confidence: high
@@ -72,7 +72,10 @@ FaST 提出两个核心技术：
 - **线性注意力** ([[bigst|BigST]]): 用正随机特征 (PRF) 核近似 + [[linearized-spatial-convolution|线性化空间卷积]]降到 O(N)，绕过成对节点计算[^src-bigst]
 - **图传播 + 统一时空线性注意力 ([[stgformer|STGformer]], arXiv 2024)**: SGC 式图传播保留 0..k 阶输出，空间/时间共享同一组 QKV 并线性化为分解内积（O(N+T)），单层替代堆叠注意力；论文报告 8600 节点 CA 图批量推理较 STAEformer 100× 加速、99.8% GPU 内存降，该设置下 FLOPs 比值约 0.00131（T=12、d=32、K=3、L=3，Sec IV-D）[^src-stgformer]
 - **随机投影** (RPMixer): MLPs 融合空间特征
-- **空间标识** (STID): 消除空间交互
+- **空间标识** ([[stid|STID]])：消除空间交互，用 $O(ND)$ 的可学习空间身份表与三层残差 MLP 代替图传播。PEMS07（$N=883$）上单轮训练约 14 秒，同表图方法在 74–828 秒；代价是身份表随 $N$ 线性增长且按变量下标索引[^src-stid]
+- **时空嵌入 + 窗口 U-Net** ([[source-hutformer|HUTFormer]])：用传感器编号、日内时隙与星期三路可学习嵌入替代图卷积，配合局部窗口注意力与分段合并的多尺度 U 型解码器处理 1 天（288 步）长视距预测；代价是节点增删需重训，不具备图归纳性[^src-hutformer]
+- **轻量预训练节点混合** ([[source-compactst|CompactST]])：在微调期采用低秩线性注意力重写节点混合，将节点维度开销从 $O(N^2)$ 压到 $O(N)$，以约三十万参数支撑近三万节点规模的跨城预测[^src-compactst]
+- **数据侧双维压缩** ([[source-stemdist|STemDist]])：与模型侧复杂度优化正交，在数据集蒸馏阶段通过与位置数无关的自注意力位置编码器、K-means 位置聚类及随机位置子集梯度匹配，同时压缩时间步数与位置数，在数千位置下将代理训练速度提升约 6 倍、显存节省约 8 倍[^src-stemdist]
 - **通道独立参考** ([[source-timebase|TimeBase]]): 段级正交低秩映射（$0.39\text{K}$ 参数），8,600 维 CA 纯时间算力对照（无空间建模）[^src-timebase]
 
 局限：过度简化交互、引入噪声、丢失空间语义
@@ -123,6 +126,10 @@ XTraffic 数据集（2024）：基于加州 2023 年交通数据，包含时间�
 - [[virtual-nodes-traffic]] — 虚拟节点图改写：以消息传递路径缩短缓解 over-squashing 的长期预测 (arXiv 2025)
 - [[graph-node-clustering]] — 图节点聚类方案全景：拓扑/特征/可学习三类聚类与静态 vs 动态取舍 (analysis)
 - [[source-timebase]] — 通道独立段级低秩正交基预测，8,600 维 CA 大规模多变量纯时间极低算力对照参考 (ICML 2025)
+- [[stid]] — 空间与时间身份嵌入 + 残差 MLP 的无图时空预测基线 (CIKM 2022)
+- [[source-hutformer]] — 窗口注意力 + 跨尺度 U 型解码器的 1 天长视距无图交通预测 (2025)
+- [[source-compactst]] — 约三十万参数的多域时空预训练与 $O(N)$ 微调节点混合 (PVLDB 2025)
+- [[source-stemdist]] — 数据集蒸馏同时压缩时间步与位置数，与模型侧复杂度优化正交 (arXiv 2026)
 
 [^src-incident-guided-st-forecasting]: [[source-incident-guided-st-forecasting]]
 [^src-most]: [[source-most]]
@@ -133,3 +140,7 @@ XTraffic 数据集（2024）：基于加州 2023 年交通数据，包含时间�
 [^src-stgformer]: [[source-stgformer]]
 [^src-virtual-nodes]: [[source-virtual-nodes]]
 [^src-timebase]: [[source-timebase]]
+[^src-stid]: [[source-stid]]
+[^src-hutformer]: [[source-hutformer]]
+[^src-compactst]: [[source-compactst]]
+[^src-stemdist]: [[source-stemdist]]

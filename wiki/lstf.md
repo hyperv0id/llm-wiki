@@ -7,8 +7,8 @@ tags:
   - long-sequence
   - transformer
 created: 2026-05-04
-last_updated: 2026-10-24
-source_count: 6
+last_updated: 2026-12-13
+source_count: 7
 confidence: high
 status: active
 ---
@@ -72,6 +72,7 @@ Zeng et al. (2022) fundamentally challenged the Transformer-based LSTF paradigm 
 - **Short-term forecasting**: Usually ≤48 steps; can use simpler models (ARIMA, LSTMs, vanilla MLPs).
 - **LSTF**: ≥96 input, ≥96 output; requires efficient architectures due to complexity scaling.
 - **Multi-horizon forecasting**: Predicts multiple future horizons simultaneously — LSTF is a specific instantiation with long horizons.
+- **Long-term traffic forecasting**: [[source-hutformer|HUTFormer]] (2025) extends traffic prediction to 1-day (288-step) horizons via hierarchical U-Net window attention and cross-scale decoding, and also competes with PatchTST on ETTh1/ETTm1/Weather with modest margins[^src-hutformer].
 
 [^src-zhou-informer-2021]: [[source-zhou-informer-2021]]
 [^src-zeng-2022-are-transformers-effective]: [[source-zeng-2022-are-transformers-effective]]
@@ -79,3 +80,4 @@ Zeng et al. (2022) fundamentally challenged the Transformer-based LSTF paradigm 
 [^src-patchtst]: [[source-patchtst]]
 [^src-2606-27282-ltsf-linear-models]: [[source-2606-27282-ltsf-linear-models]]
 [^src-tide]: [[source-tide]]
+[^src-hutformer]: [[source-hutformer]]

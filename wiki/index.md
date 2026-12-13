@@ -2,7 +2,7 @@
 title: Index
 type: concept
 created: 2026-04-26
-last_updated: 2026-11-30
+last_updated: 2026-12-13
 tags:
   - meta
 source_count: 0
@@ -88,6 +88,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[source-cofill-spatiotemporal-imputation]] — CoFILL: Spatiotemporal Data Imputation by Conditional Diffusion (arXiv 2025)
 - [[source-cogencast]] — CoGenCast: A Coupled Autoregressive–Flow Generative Framework for Time Series Forecasting, LLM + FM encoder-decoder hybrid (ICML 2026)
 - [[source-cometnet]] — CometNet: 离线 MovingAvg+FFT+DTW 聚类抽取 $K$ 个上下文母题 + 在线 Dense MoE 内容门控与生命周期相对相位路由，$L=96$ 固定回看 8 基准 7 项平均 MSE/MAE 最优、862 维 Traffic 逊于 TimeMixer++ 排第二（AAAI 2026, arXiv:2511.08049）
+- [[source-compactst]] — CompactST：约三十万参数的多域城市时空预训练——域级/逐节点 Top-1 路由两级实例归一化 + 多尺度 MLP 与无参数图移位，微调期再注提示与 $O(N)$ 低秩节点混合（PVLDB 2025）
 - [[source-conformer]] — ConFormer: Conditional Transformer for accident-informed traffic forecasting (KDD 2026)
 - [[source-consistency-models]] — Consistency Models: one-step generation (ICML 2023)
 - [[source-constrained-text-fusion]] — Constrained Text Fusion / CFA: naive add/concat often hurts vs unimodal; low-rank plug-in (KDD ’26 MILETS, arXiv:2603.22372)
@@ -208,6 +209,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[source-hifinet]] — HiFiNet: Hierarchical Frequency-Decomposition GNN for Road Network Representation Learning (AAAI 2026)
 - [[source-horai]] — HORAI: 10 亿+点 MM-TS 多模态预训练，FFT 频带切分（低频对齐文本、中高频对齐折线图）+ 门控融合 + 时频 MoE 自回归解码；9 域零样本 5 域第一，互换消融劣于删模态（切片未带会议水印，仅引文含 2026 年条目）
 - [[source-how-llm-understand-st]] — STG-LLM: How Can Large Language Models Understand Spatial-Temporal Data (arXiv 2024), STG-Tokenizer 节点即 token + STG-Adapter 冻结 GPT2 1.70% 参数, PEMS07 MAE 19.82
+- [[source-hutformer]] — HUTFormer：分层 U 型 Transformer——分段投影与三路可学习时空嵌入替代图卷积，窗口自注意力 U-Net 编码器配跨尺度交叉注意力解码器服务 1 天长视距交通预测
 - [[source-hyperd-hybrid-periodicity-decoupling]] — "HyperD: Hybrid Periodic Decoupling Framework for Traffic Forecasting" (Shao et al., AAAI 2026)：日/周可学习周期表 + 频域残差支 + 频段对齐损失；含二手摘要差异更正
 - [[source-improved-meanflows]] — Improved Mean Flows (iMF): On the Challenges of Fastforward Generative Models, MeanFlow 同团队后续：目标等价改写为 v-loss 再参数化并修正 JVP 输入、CFG 尺度改为条件变量、in-context conditioning，ImageNet-256 从头训练 1-NFE FID 1.72（Geng, Lu, Wu, Shechtman, Kolter, He; CMU/MIT/Adobe/THU, arXiv 2025 v2）
 - [[source-incident-guided-st-forecasting]] — IGSTGNN: Incident-Guided Spatiotemporal Graph Neural Network for Traffic Forecasting (KDD 2026)
@@ -248,6 +250,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[source-mhc-manifold-constrained-hyper-connections]] — mHC: Manifold-Constrained Hyper-Connections (DeepSeek-AI, arXiv 2026)
 - [[source-midas]] — MIDAS: Mutual Information Disentanglement with Uncertainty-Aware Fusion, MI minimax 解耦 + 变分不确定性加权处理不完全多模态情感分析 (TPAMI 2026)
 - [[source-middir]] — MiDDiR: Mixed Channel Dependency Diffusion Model with Retrieval Guidance (ICLR 2026 under review)
+- [[source-migc-cmamba]] — MIGC-CMamba：多尺度灰度热图送入视觉 Mamba 主干，辅以粒球聚类多粒度双路 Chebyshev 图卷积与 BatchNorm 阈值通道级时空互补的交通流预测（WWW 2026）
 - [[source-minimax-2026-sparse-attention]] — MiniMax Sparse Attention（MSA）：GQA 原生块稀疏两支路，Index Branch 逐组 top-k 选块（max 池化打分 + KL 对齐训练）+ Main Branch 选中块上精确 softmax，109B/3T 与 GQA 基线可比、1M 处 FLOPs 降 28.4×、H800 prefill 14.2×/decode 7.6×（Xunhao Lai et al., MiniMax, arXiv:2606.13392v2；PDF raw/minimax-sparse-attention-2606-13392.pdf）
 - [[source-minimax-2025-01]] — MiniMax-01: Scaling Foundation Models with Lightning Attention：456B/45.9B MoE，7 lightning + 1 softmax 的 transnormer 混合 80 层，训练 1M 外推 4M 上下文，RULER 1M 0.910（MiniMax, arXiv:2501.08313；PDF raw/minimax-01-2501-08313.pdf）
 - [[source-minitraffic]] — MiniTraffic: mini-sized contrastive learning pre-trained model for fine-grained traffic tasks, ICML 2026
@@ -379,12 +382,14 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[source-stats]] — StaTS: Spectral Trajectory Schedule Learning for Adaptive Time Series Forecasting with Frequency Guided Denoiser (arXiv 2026)
 - [[source-stbp]] — STBP: General Spatio-Temporal Backbone with Scalable Contextual Pattern Bank for Urban Continual Forecasting (ICLR 2026)
 - [[source-std-plm]] — STD-PLM: PLM-based unified ST forecasting+imputation with spatial-temporal tokenizer + sandglass attention (AAAI 2025)
+- [[source-stemdist]] — STemDist：时空预测双维数据集蒸馏——位置数无关自注意力位置编码器 + K-means 位置聚类 + 随机子集梯度匹配（arXiv 2026）
 - [[source-step]] — STEP: Pre-training Enhanced STGNN (KDD 2022), TSFormer 掩码自编码（r=75% patch 级）+ GTS 式图结构学习增强 Graph WaveNet, METR-LA H3 MAE 2.61 vs GWNet 2.69
 - [[source-stfm-pipeline-review]] — Unraveling ST Foundation Models via the Pipeline Lens: comprehensive review of data harmonization, model design (primitive/transferred), training objectives, and adaptation techniques, covers UniST/UrbanDiT/ClimaX/Moirai/Chronos, arXiv 2025
 - [[source-stg-mamba]] — STG-Mamba: 首个将选择性 SSM (Mamba) 应用于 STG 预测的工作，GS3B + KFGN 实现线性复杂度 (arXiv 2024)
 - [[source-stgcl]] — When Do Contrastive Learning Signals Help STG Forecasting? (Liu et al., SIGSPATIAL 2022 / arXiv:2108.11873v2, PDF 内核实)：Q1–Q4 四问、PEMS-04/08/BAY 三基准、四骨干模型插拔验证与预训练-微调掉点的负结果
 - [[source-stgcn]] — STGCN: spatial-temporal graph convolutional networks for traffic forecasting (IJCAI 2018)
 - [[source-stgformer]] — STGformer: Efficient Spatiotemporal Graph Transformer for Traffic Forecasting（Wang et al., arXiv:2410.00385v2，PDF 内核实；IEEE 期刊模板排版、未见接收 venue），SGC 式图传播保留 0..k 阶 + 空间/时间共享 QKV 转置复用 + 分解内积线性化（O(N+T)）+ 递归门控交互的单层架构，8600 节点 CA 图批量推理较 STAEformer 100× 加速 / 99.8% GPU 内存降，LargeST SD/BA/LA 与 PEMS03/04/07/08 及跨年 20192020 均报告优于 STAEformer
+- [[source-stid]] — STID：空间与日内/周内时间身份嵌入 + 残差多层感知机，无图传播即缓解样本不可区分性的经典交通预测基线（CIKM 2022）
 - [[source-stllm]] — STLLM: Spatio-Temporal LLM for reasoning about environments and actions, point cloud + video + text fusion (arXiv 2025)
 - [[source-stochasticinterpolants]] — Building Normalizing Flows with Stochastic Interpolants / InterFlow: quadratic simulation-free CNF velocity from arbitrary interpolants, finite-time OT max-min, ICLR 2023
 - [[source-stone]] — STONE：时空 OOD 双漂移（时间 $P(X)$ 变化 + 空间 $G$ 演化）框架（Wang et al., 中科大, KDD 2024, DOI 10.1145/3637528.3671680；PDF raw/stone-wang-2024.pdf），Fréchet 锚点距离嵌入 + 空间/时间语义图 + $K_M{=}2$ 图干预环境 + 跨环境方差最小化（IRM + explore-to-extrapolate）；LargeST SD/GBA 全节点 36 格多数最优但 5 格 MAE 输 GWNet，纯时间漂移对照基本持平，增益集中在新增节点

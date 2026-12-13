@@ -6,8 +6,8 @@ tags:
   - architecture-evolution
   - landscape-analysis
 created: 2026-08-26
-last_updated: 2026-08-26
-source_count: 68
+last_updated: 2026-12-13
+source_count: 71
 confidence: high
 status: active
 ---
@@ -36,7 +36,7 @@ status: active
 
 [[mtgnn|MTGNN]]（KDD 2020）把图学习推向"完全不用预定义图"：图学习层 + mix-hop 传播 + 扩张初始层联合训练，论文报告在 METR-LA/PEMS-BAY 上与使用物理拓扑的 STGNN 持平，但学到的邻居"分布更远但位于相同道路"，比预定义近邻更能提前预示极端交通[^src-mtgnn]。论文自述其局限：小图（Exchange 8 节点）上失效、图学习层 O(N²) 推理复杂度[^src-mtgnn]。
 
-**小结**：空间建模从"预定义物理图"（DCRNN/STGCN）走向"数据驱动图"（GWNet 自适应邻接、MTGNN 图学习层）。但所有早期模型仍是单数据集专用：无跨数据集预训练、无概率输出、无事件感知[^src-stgcn][^src-dcrnn]。这一段证据只说明"自适应图在报告的数据集上不劣于物理图"，不构成"图先验已死"的结论——后文 [[opencity|OpenCity]]、[[gamma-net|GAMMA-Net]] 仍在使用预定义图结构[^src-opencity][^src-gamma-net]。
+**小结**：空间建模从"预定义物理图"（DCRNN/STGCN）走向"数据驱动图"（GWNet 自适应邻接、MTGNN 图学习层）。[[source-migc-cmamba|MIGC-CMamba]]（WWW 2026）则取折中路线：在保留原邻接做 Chebyshev 卷积的同时，用粒球聚类基于邻接相似度构造多粒度簇级图并行卷积，以消融印证单一静态图不足以覆盖多尺度空间关联[^src-migc-cmamba]。但所有早期模型仍是单数据集专用：无跨数据集预训练、无概率输出、无事件感知[^src-stgcn][^src-dcrnn]。这一段证据只说明"自适应图在报告的数据集上不劣于物理图"，不构成"图先验已死"的结论——后文 [[opencity|OpenCity]]、[[gamma-net|GAMMA-Net]] 仍在使用预定义图结构[^src-opencity][^src-gamma-net]。
 
 ---
 
@@ -46,7 +46,7 @@ status: active
 
 ### 线性基线的冲击
 
-[[source-zeng-2022-are-transformers-effective|Zeng et al. 2022]] 提出尖锐质疑：自注意力是排列不变的，天然丢失时序顺序信息；单层线性模型（DLinear 等）在九个基准上以 20%–50% 的优势击败所有 Transformer 变体[^src-zeng-2022-are-transformers-effective]。论文报告的证据包括：Transformer 随回看窗口从 96 增至 720 性能停滞甚至变差，而线性模型持续改善；打乱输入顺序几乎不影响 Transformer（降 0.09%–1.98%）但线性模型下降 27%–46%；将 Informer 逐步简化到线性层反而提升性能（Exchange MSE 0.847→0.084）[^src-zeng-2022-are-transformers-effective]。论文给出的出路是"引入时序归纳偏置而非依赖通用自注意力"，FEDformer 的频域处理是论文列举的竞争性案例[^src-zeng-2022-are-transformers-effective]。
+[[source-zeng-2022-are-transformers-effective|Zeng et al. 2022]] 提出尖锐质疑：自注意力是排列不变的，天然丢失时序顺序信息；单层线性模型（DLinear 等）在九个基准上以 20%–50% 的优势击败所有 Transformer 变体[^src-zeng-2022-are-transformers-effective]。论文报告的证据包括：Transformer 随回看窗口从 96 增至 720 性能停滞甚至变差，而线性模型持续改善；打乱输入顺序几乎不影响 Transformer（降 0.09%–1.98%）但线性模型下降 27%–46%；将 Informer 逐步简化到线性层反而提升性能（Exchange MSE 0.847→0.084）[^src-zeng-2022-are-transformers-effective]。论文给出的出路是"引入时序归纳偏置而非依赖通用自注意力"，FEDformer 的频域处理是论文列举的竞争性案例[^src-zeng-2022-are-transformers-effective]。同期交通领域的 [[stid|STID]]（CIKM 2022）走另一条线性化思路：去掉全部图传播，把空间、日内时刻与星期几编码成可训练身份表拼入历史窗口线性投影，三层残差 MLP 即追平或略优同代强 STGNN 且单轮训练快约一个量级；消融中移除空间身份退化最重，印证了样本可区分性本身即可替代部分图传播收益[^src-stid]。
 
 ### 让注意力重新值钱：patch、倒置、周期
 
@@ -54,7 +54,7 @@ status: active
 
 频域/周期归纳偏置是另一条修正路线。[[autoformer|Autoformer]]（NeurIPS 2021）用自相关机制（FFT 求周期 + 按延迟滚动对齐）替代点级注意力，复杂度 O(L log L)，并把序列分解（趋势/季节）内嵌为模块[^src-autoformer]。[[timesnet|TimesNet]]（ICLR 2023）用 FFT 发现 top-k 周期，把 1D 序列重塑为 2D 张量（周期内/周期间变化）用 2D 卷积处理，论文报告在长时预测、插补、分类、异常检测五个任务上持续 SOTA[^src-timesnet]。
 
-交通领域同步引入注意力与 MoE：[[testam|TESTAM]]（ICLR 2024）是论文自称的首个 MoE 时空注意力模型——identity/可学习静态图/空间注意力三类异构专家经记忆增强门控路由，仅 224K 参数即达 METR-LA/PEMS-BAY/EXPY-TKY SOTA，其 time-enhanced attention 从历史直接注意目标时间步，消除自回归误差累积[^src-testam]。[[staeformer|STAEformer]] 是交通 Transformer 的常用基线，被 ConFormer 等作为对比对象[^src-staeformer][^src-conformer]。
+交通领域同步引入注意力与 MoE：[[testam|TESTAM]]（ICLR 2024）是论文自称的首个 MoE 时空注意力模型——identity/可学习静态图/空间注意力三类异构专家经记忆增强门控路由，仅 224K 参数即达 METR-LA/PEMS-BAY/EXPY-TKY SOTA，其 time-enhanced attention 从历史直接注意目标时间步，消除自回归误差累积[^src-testam]。[[staeformer|STAEformer]] 是交通 Transformer 的常用基线，被 ConFormer 等作为对比对象[^src-staeformer][^src-conformer]。面向 1 天（288 步）长视距，[[source-hutformer|HUTFormer]]（2025）用传感器与日/周嵌入替代图卷积，并通过局部窗口注意力加分段合并的 U 型编码器与跨尺度交叉注意力解码器将感受野与 token 数量解耦[^src-hutformer]。
 
 **小结**：这一轮证据的教训是"先验 > 容量"——纯注意力不敌线性基线，但注入 patch/倒置/周期先验后重新占优。二次复杂度没有在这里被解决，只是被绕开，成为下一节的导火索。
 
@@ -258,3 +258,6 @@ LLM 路线也暴露出与主线趋势的张力：UrbanGPT 的 174s/传感器推�
 [^src-hyperd-hybrid-periodicity-decoupling]: [[source-hyperd-hybrid-periodicity-decoupling]]
 [^src-raf]: [[source-raf]]
 [^src-2312-00516-std-mae]: [[source-2312-00516-std-mae]]
+[^src-migc-cmamba]: [[source-migc-cmamba]]
+[^src-stid]: [[source-stid]]
+[^src-hutformer]: [[source-hutformer]]

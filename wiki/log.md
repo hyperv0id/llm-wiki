@@ -4845,3 +4845,38 @@ Tier 2 轻量化入库（arXiv:2605.11130v4, 2026-06，PDF 页脚标 Preprint，
 创建的页面：[[source-2605-11130-hepa]]
 更新的页面：[[latent-space-future-state-prediction]]（并入 HEPA 为第四分支并按两条设计轴重构，source_count 3→4）, [[jepa]]（补时序事件预测延伸与受限边界，source_count 6→7）, [[lejepa]]（补跨领域延伸与检查点消融实证，source_count 1→2）, [[index]]
 ingest 报告：[[ingest-reports/2026-11-30-2605-11130-hepa|WHY 报告]]
+
+
+## [2026-12-13] ingest | MIGC-CMamba: Cross-Domain Mamba with Multi-Scale Imaging and Granular-Ball Computing for Traffic Flow Prediction
+Tier 2 轻量化入库（WWW 2026）。将交通流量序列绘制为多尺度灰度热图送入视觉 Mamba 主干并与原始序列 Mamba 支路融合，空间侧以粒球聚类基于邻接相似度构建多粒度簇级图与原图并行做 Chebyshev 卷积，再以 BatchNorm 缩放因子门控完成通道级时空互补；四真实路网单步预测多数优于五类基线（PeMS-Bay RMSE 相对降约 34%），缺口为仅测单步、消融仅单数据集且未比推理时延。
+创建的页面：[[source-migc-cmamba]]
+更新的页面：[[traffic-forecasting]]（补入 Mamba / SSM-Based 跨槽位正交条目，source_count 72→77）, [[traffic-forecasting-architecture-trends]]（补入图先验与数据驱动折中路线，source_count 68→71）, [[dst-mamba]]（补相关页面对照）, [[index]]
+ingest 报告：[[ingest-reports/2026-12-13-migc-cmamba|WHY 报告]]
+
+
+## [2026-12-13] ingest | HUTFormer: Hierarchical U-Net Transformer for Long-Term Traffic Forecasting
+Tier 2 轻量化入库。面向 1 天（288 步）长视距交通预测，以分段投影加传感器/日内/星期三路可学习嵌入替代图卷积，编码器以窗口自注意力与分段合并构造多尺度表征，解码器以跨尺度交叉注意力两阶段冻结细化；四交通数据集 1–24 h 六视距优于 STGNN 与 LSTF 基线，消融显示主要增益来自空间与周期嵌入及层级结构，缺口为消融仅覆盖单个数据集且 Crossformer 未完成交通主表对比。
+创建的页面：[[source-hutformer]]
+更新的页面：[[traffic-forecasting]]（补入 Transformer-Based 长视距交通条目）, [[large-scale-spatial-temporal-graph]]（补无结构方法条目，source_count 9→13）, [[traffic-forecasting-architecture-trends]]（补矛盾二长视距对照）, [[lstf]]（补长视距交通关联，source_count 6→7）, [[index]]
+ingest 报告：[[ingest-reports/2026-12-13-hutformer|WHY 报告]]
+
+
+## [2026-12-13] ingest | STID: Spatial-Temporal Identity: A Simple yet Effective Baseline for Multivariate Time Series Forecasting
+Tier 1 经典基线一手入库（CIKM 2022）。针对多元时序在空间与时间维的样本不可区分性，STID 为每个传感器、日内时刻槽与周内星期分配可训练身份查表嵌入，拼入历史窗口线性投影后过三层残差 MLP 与线性回归头，无需图传播即在 5 个数据集上与同代强 STGNN 持平或略优且单轮训练快约一个量级；消融确认空间身份是主要涨点来源，缺口为传感器集合固定且不适用新增节点迁移。
+创建的页面：[[source-stid]]
+更新的页面：[[stid]]（补入一手出处机制与分阶段 aligned 数据流，source_count 7→8）, [[traffic-forecasting]]（新增 Identity-Injection / Graph-Free MLP 小节）, [[large-scale-spatial-temporal-graph]]（补空间标识一手出处与开销）, [[traffic-forecasting-architecture-trends]]（补线性化旁证）, [[over-smoothing-in-gnns]]（补输入端绕开图传播对照，source_count 4→5）, [[index]]
+ingest 报告：[[ingest-reports/2026-12-13-stid|WHY 报告]]
+
+
+## [2026-12-13] ingest | CompactST: Scalable Pre-Training of Compact Urban Spatio-Temporal Predictive Models on Large-Scale Datasets
+Tier 2 轻量化入库（PVLDB 2025）。以约三十万参数实现多域城市时空预训练：通过域级与逐节点 Top-1 路由两级实例归一化剥离分布异质性，采用多尺度 MLP 混合与无参数图移位，并将目标域私有通道门控与 $O(N)$ 低秩节点混合推迟到微调期；5% 少样本与零样本下逼近或微超大型基础模型，消融表明涨点主要来自逐节点归一化而非多尺度融合，缺口为未见域收益显著小于见域。
+创建的页面：[[source-compactst]]
+更新的页面：[[spatio-temporal-foundation-model]]（补轻量容量轴对比，source_count 18→19）, [[spatio-temporal-foundation-model-landscape]]（补问题 2 归一化路线延伸，source_count 12→13）, [[traffic-forecasting]]（新增 Compact Multi-Domain Pre-Training 小节）, [[large-scale-spatial-temporal-graph]]（补微调期 $O(N)$ 节点混合）, [[index]]
+ingest 报告：[[ingest-reports/2026-12-13-compactst|WHY 报告]]
+
+
+## [2026-12-13] ingest | STemDist: Effective Dataset Distillation for Spatio-Temporal Forecasting with Bi-dimensional Compression
+Tier 2 轻量化入库（arXiv 2026）。同时压缩数据集的时间步与监测位置数：用参数共享且位置数无关的单头自注意力位置编码器替代按索引学习的嵌入，结合 K-means 位置聚类压缩蒸馏规模，再以每轮随机位置子集梯度匹配补回空间相关性；同等压缩率下训练速度最多提升约 6 倍、显存最多省约 8 倍且误差最多降约 12%，缺口为蒸馏耗时仍慢于轨迹匹配法且地理约束聚类未见明显收益。
+创建的页面：[[source-stemdist]]
+更新的页面：[[large-scale-spatial-temporal-graph]]（补数据侧双维压缩正交路线）, [[traffic-forecasting]]（新增 Dataset Distillation 小节）, [[index]]
+ingest 报告：[[ingest-reports/2026-12-13-stemdist|WHY 报告]]

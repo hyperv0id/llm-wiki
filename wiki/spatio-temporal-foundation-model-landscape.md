@@ -11,8 +11,8 @@ tags:
   - paradigm-comparison
   - problem-evolution
 created: 2026-06-01
-last_updated: 2026-08-08
-source_count: 12
+last_updated: 2026-12-13
+source_count: 14
 confidence: high
 status: active
 ---
@@ -113,6 +113,8 @@ status: active
 做法是 Instance Normalization——每个传感器用自己的均值和标准差归一化，预测完再反归一化。这样模型看到的永远是标准化后的值，不管北京还是上海，"0.3"代表的都是"比平时高 30%"[^src-opencity]。同时用 Laplacian 特征向量编码图拓扑（只需要邻接矩阵，不需要历史数据），TimeShift Transformer 显式建模日/周周期。
 
 它做到了真正的 zero-shot（不需要目标城市的任何训练数据）。但代价是：**你仍然需要新城市的邻接矩阵**。一个没有路网数据的新城市，OpenCity 也无能为力[^src-opencity]。
+
+[[source-compactst|CompactST]]（PVLDB 2025）把这条归一化路线再推进一步，同时把参数预算压到约三十万：在域级实例归一化之上叠加逐节点 Top-1 路由的混合归一化器剥离局部统计异质性，并把目标域私有通道门控与低秩节点混合推迟到微调期，5% 少样本下见域误差较最优基线降 2.8%–32.9%、未见域降 1.3%–3.6%[^src-compactst]。
 
 ### 应对 B：用 prompt 注入空间先验——UniST / UrbanDiT / UniFlow
 
@@ -265,3 +267,4 @@ MoST 的解法是 SNR 门控：估计每个模态的"信噪比"——高质量�
 [^src-urbanpg]: [[source-urbanpg]]
 [^src-aurora]: [[source-aurora]]
 [^src-gpt-st]: [[source-gpt-st]]
+[^src-compactst]: [[source-compactst]]
