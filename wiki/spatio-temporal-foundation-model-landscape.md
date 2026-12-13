@@ -12,7 +12,7 @@ tags:
   - problem-evolution
 created: 2026-06-01
 last_updated: 2026-12-13
-source_count: 14
+source_count: 15
 confidence: high
 status: active
 ---
@@ -164,6 +164,8 @@ FactoST 的答案是"晚点再说"。预训练纯搞时间，到适配阶段才�
 
 [[bigcity|BIGCity]] 把任务类型推得更远——它统一了两种以前完全分开的数据：个体轨迹（你打车从 A 到 B 经过的路线）和群体交通状态（某条路现在的平均车速）。核心发明是 ST-unit：一个三元组（道路段静态特征 + 动态交通状态 + 时间戳），不管是轨迹还是交通状态，都是 ST-unit 的序列[^src-bigcity]。模型看到的不再是"轨迹"或"交通"，而是"一串道路段的序列"——它根本不知道自己在处理哪种数据。结果：8 个任务全部 SOTA，跨模态训练比同模态训练收益更大[^src-bigcity]。
 
+面向纯个体轨迹的跨城泛化，[[source-unitraj|UniTraj]]（NeurIPS 2025）采取剥离地域语义的反向路线：不依赖路网或 POI，仅输入经纬度与时间戳，靠 245 万条全球 GPS 轨迹（WorldTrace）上的长度自适应等间隔重采样与多形态掩码重建实现跨城零样本迁移[^src-unitraj]。
+
 ### 多模态：谁来决定看什么？
 
 [[most|MoST]] 是第一个原生多模态的时空基础模型——卫星图像、POI 文本、位置坐标、时间序列四种输入[^src-most]。问题来了：不是每个城市都有卫星图，POI 数据质量也参差不齐。如果无脑全用，垃圾模态会拖垮好模态。
@@ -268,3 +270,4 @@ MoST 的解法是 SNR 门控：估计每个模态的"信噪比"——高质量�
 [^src-aurora]: [[source-aurora]]
 [^src-gpt-st]: [[source-gpt-st]]
 [^src-compactst]: [[source-compactst]]
+[^src-unitraj]: [[source-unitraj]]

@@ -1,0 +1,783 @@
+                                            TrajCogn: Leveraging LLMs for Cognizing Movement Patterns
+                                                       and Travel Purposes from Trajectories
+                                                             Zeyu Zhou∗                                                    Yan Lin∗                                     Haomin Wen
+                                                      zeyuzhou@bjtu.edu.cn                                           lyan@cs.aau.dk                               haominwe@andrew.cmu.edu
+                                                    Beijing Jiaotong University                                     Aalborg University                             Carnegie Mellon University
+                                                          Beijing, China                                            Aalborg, Denmark                                    Pittsburgh, USA
+
+                                                            Qisen Xu                                                       Jilin Hu                                    Youfang Lin
+                                                          Shengnan Guo                                         jlhu@dase.ecnu.edu.cn                                   Huaiyu Wan†
+
+
+
+
+arXiv:2405.12459v2 [cs.LG] 9 Aug 2024
+                                                {23218133,guoshn}@bjtu.edu.cn                               East China Normal University                          {yflin,hywan}@bjtu.edu.cn
+                                                   Beijing Jiaotong University                                    Shanghai, China                                 Beijing Jiaotong University
+                                                         Beijing, China                                                                                                  Beijing, China
+
+                                        Abstract                                                                                              Pine Grove                               Trajectory Point
+                                        Spatio-temporal trajectories are crucial in various data mining tasks.                                  Estates                                POI Name
+                                        It is important to develop a versatile trajectory learning method                                                                              Movement Pattern
+                                                                                                                                       8:54:10 AM
+                                        that performs different tasks with high accuracy. This involves
+                                                                                                                                            Straight
+                                        effectively extracting two core aspects of information–movement
+                                                                                                                                                                                             Liberty Tower
+                                        patterns and travel purposes–from trajectories. However, this is                                                8:54:20 AM
+                                        challenging due to limitations in model capacity and the quality                                                                                        Offices
+                                        and scale of trajectory datasets. Meanwhile, large language mod-                                                                        8:54:40 AM
+                                        els (LLMs) have shown great success in versatility by training on                          Oakwood             Straight
+                                        large-scale, high-quality datasets. Given the similarities between                          Heights            Accelerating
+                                        trajectories and sentences, there’s potential to leverage LLMs to                                                          8:54:30 AM
+                                        develop an effective trajectory learning method. However, stan-                                                                                         Turning
+                                        dard LLMs are not designed to handle the unique spatio-temporal
+                                        features of trajectories and cannot extract movement patterns and
+                                        travel purposes.                                                                                  Figure 1: A trajectory of commuting to work.
+                                            To address these challenges, we propose a model called Tra-
+                                        jCogn that effectively utilizes LLMs to model trajectories. Tra-
+                                        jCogn leverages the strengths of LLMs to create a versatile tra-                          trajectory similarity measurement [9, 20, 38, 41], and trajectory-
+                                        jectory learning approach while addressing the limitations of stan-                       user linking [27, 44].
+                                        dard LLMs. First, TrajCogn incorporates a novel trajectory seman-                             To enhance the use of ST trajectories in tasks and applications,
+                                        tic embedder that enables LLMs to process spatio-temporal fea-                            it is essential to develop a trajectory learning method that 1) effec-
+                                        tures and extract movement patterns and travel purposes. Sec-                             tively captures the information embedded in the trajectory, specifi-
+                                        ond, TrajCogn introduces a new trajectory prompt that integrates                          cally, movement patterns that describe how the individual or object
+                                        these patterns and purposes into LLMs, allowing the model to                              moves from one location to another and travel purposes that indi-
+                                        adapt to various tasks. Extensive experiments on two real-world                           cate the underlying reason or motivation for the movement; and 2)
+                                        datasets and two representative tasks demonstrate that TrajCogn                           accurately performs a variety of downstream tasks, reducing the
+                                        successfully achieves its design goals. Codes are available at https:                     need for designing a separate method for each task and application.
+                                        //anonymous.4open.science/r/TrajCogn-5021.                                                Existing efforts mostly adhere to the self-supervised representation
+                                                                                                                                  learning approach [6, 7], which builds a trajectory learning model
+                                        1     Introduction                                                                        that maps a trajectory into its embedding vector and trains the
+                                                                                                                                  model from scratch [12, 16, 40]. However, considering the complex-
+                                        A spatio-temporal (ST) trajectory is a sequence of timestamped
+                                                                                                                                  ity of the information embedded in trajectories and the difficulty in
+                                        locations, represented as T = ⟨(𝑙 1, 𝑡 1 ), (𝑙 2, 𝑡 2 ), . . . , (𝑙𝑛 , 𝑡𝑛 )⟩. It tracks
+                                                                                                                                  creating a versatile learning model capable of performing different
+                                        the movements of an individual or object in a geographical space.
+                                                                                                                                  tasks, the effectiveness of these existing models is limited by their
+                                        With the widespread use of mobile phones, car navigation systems,
+                                                                                                                                  capacities and the size and quality of available trajectory datasets.
+                                        location-based services, and online map services, ST trajectories are
+                                                                                                                                      On the other hand, versatile models have been highly successful
+                                        being recorded and collected from various sources [43]. They enable
+                                                                                                                                  in the domain of natural language processing (NLP), showcasing
+                                        a wide range of spatio-temporal data mining tasks and applications,
+                                                                                                                                  promising results on various downstream tasks [7, 8, 31, 32]. These
+                                        including trajectory prediction [11, 19], anomaly detection [25, 36],
+                                                                                                                                  models, often referred to as large language models (LLMs), bene-
+                                        ∗ Both authors contributed equally to this research.                                      fit mainly from their large capacity, abundant large-scale corpus
+                                        † Corresponding author.                                                                   datasets, and well-thought-out prompt engineering [1]. Given the
+                                                                                                                                       Zhou and Lin, et al.
+
+
+similarities between trajectories and sentences in NLP, there is                   enables the model to effectively adapt to various downstream
+significant potential in building a more effective trajectory learn-               tasks.
+ing model by leveraging LLMs. Trajectory points exhibit spatio-                  • We propose a novel trajectory semantic embedder that enables
+temporal correlations similar to the contextual correlations between               LLMs to process the spatio-temporal features of trajectories. This
+words in sentences. Additionally, movement patterns in trajecto-                   embedder ensures that LLMs can effectively extract movement
+ries, such as turning and acceleration, can be considered akin to the              patterns and travel semantics in an explainable manner.
+semantics of words. Furthermore, the travel purpose of trajectories,             • We conduct extensive experiments on two real-world trajectory
+such as leisure activities or commuting, can be seen as similar to                 datasets to evaluate the proposed model with a variety of experi-
+the semantics of sentences. Despite this potential, there are two                  mental settings. The results showcase that TrajCogn is a versatile
+challenges in adapting LLMs to model trajectories.                                 trajectory learning model that demonstrates strong performance
+    First, LLMs are incapable of processing the spatio-temporal                    across different tasks.
+features in trajectories. LLMs are designed to handle sequences
+of discrete word tokens as input. However, trajectories consist of               2   Related Works
+both continuous and discrete spatio-temporal features, such as GPS               Trajectory Learning Models aim to extract information from
+coordinates, timestamps, and road segments. It is challenging to                 trajectories and perform various related tasks. Compared to task-
+process these features in a way that LLMs can understand and                     specific prediction models [5, 9, 11, 21, 35, 41], which are end-to-end
+extract information from.                                                        trained for one specific task, trajectory learning models are versatile
+    Second, LLMs are unable to extract the movement patterns                     and useful in modern intelligent transportation applications that
+and travel purposes directly from trajectories. The movement                     usually involve multiple tasks.
+patterns in trajectories are represented by the changes between                     Most existing efforts adhere to the self-supervised learning ap-
+features of trajectory points. Take Figure 1 as an example, where the            proach. Earlier research commonly used RNNs to reconstruct dis-
+moving object goes straight from points (𝑙 1, 𝑡 1 ) to (𝑙 3, 𝑡 3 ), acceler-     crete locations [12, 20, 25] or continuous movement features [42]
+ates between points (𝑙 2, 𝑡 2 ) and (𝑙 3, 𝑡 3 ), and turns left between points   of trajectories based on auto-encoding [14] and variational auto-
+(𝑙 3, 𝑡 3 ) and (𝑙 4, 𝑡 4 ). These patterns can be derived from changes in       encoders [18]. Additionally, methods like CTLE [24] and Toast [4],
+coordinates, timestamps, and velocities. Moreover, the travel pur-               based on transformers [34] and Masked Language Model (MLM)
+pose of a trajectory is closely linked to its origin and destination             tasks [7], treat trajectory points as tokens in a sentence. Further-
+(OD). As shown in Figure 1, the trajectory originates near sev-                  more, contrastive learning methods such as PIM [39], TrajCL [2],
+eral residential buildings and concludes near an office building,                and MMTEC [23] implicitly model the travel purpose of a trajec-
+indicating that the travel purpose of this trajectory is commuting.              tory. More recently, methods combining multiple approaches have
+However, LLMs primarily focus on modeling the semantic meaning                   been developed. START [16] leverages both MLM tasks and Sim-
+of words in a sentence. They lack the necessary design to effec-                 CLR [3], while LightPath [40] incorporates a reconstruction task
+tively extract movement patterns from spatio-temporal features, or               and a contrastive-style rational reasoning task.
+to model travel purposes from the functionalities of locations near                 Since these methods are self-supervised and trained from scratch,
+a trajectory’s OD.                                                               their performance heavily relies on the size and quality of the train-
+    To address these challenges and effectively leverage LLMs to                 ing datasets, which often have limitations. Despite the achieve-
+construct a versatile trajectory learning model, we propose a novel              ments of existing methods, further efforts are needed to enhance
+approach named Trajectory Cognition (TrajCogn). TrajCogn em-                     the performance of trajectory learning models.
+ploys a trajectory prompt to integrate movement patterns and travel                 Cross-domain Application of LLMs. The versatility and su-
+purposes from trajectories. Additionally, by implementing the task-              perior performance of large language models (LLMs) in the NLP
+p-tuning mechanism in the prompt, TrajCogn can adapt to various                  domain have led to efforts to adopt LLMs in other fields to enhance
+downstream tasks and generate accurate predictions. TrajCogn also                performance. In time series analysis, GPT4TS [45] uses LLMs by
+encompasses a trajectory semantic embedder to enable LLMs to                     freezing the self-attention feed-forward layers. Time-LLM [17] in-
+process the spatio-temporal features in trajectories and effectively             troduces a reprogramming framework. For visual encoding tasks,
+extract movement patterns and travel purposes. To enhance the                    LM4VisualEncoding [29] incorporates a frozen transformer block
+training of TrajCogn, we implement a cross-reconstruction pretext                from an LLM as a general-purpose visual encoder layer. RLM-
+task based on self-supervised reconstruction. This improves the                  Rec [33] integrates the semantic space of LLMs with collaborative
+model’s ability to learn from trajectory data. Our contributions are             relational signals using an alignment framework.
+summarized as follows:                                                              Although these studies provide valuable insights, their methods
+                                                                                 cannot be directly applied to trajectory learning. Trajectory data has
+• We propose TrajCogn, a model that effectively migrates LLMs to                 unique spatio-temporal features that require tailored approaches
+  cognize movement patterns and travel purposes from trajecto-                   and considerations.
+  ries. By taking advantage of the adaptability of LLMs, TrajCogn
+  accurately performs different downstream tasks, mitigating the                 3 Preliminaries
+  limitation of small-scale trajectory datasets.
+• We introduce a novel trajectory prompt that integrates the two                 3.1 Definition
+  essential aspects of information in trajectories, namely move-                    Definition 1 (Road Network). A road network is represented
+  ment patterns and travel semantics, into LLMs. This prompt also                as a directed graph G = (V, E). V is a set of |V | vertices, and each
+TrajCogn: Leveraging LLMs for Cognizing Movement Patterns and Travel Purposes from Trajectories
+
+
+vertex 𝑣𝑖 ∈ V represents an intersection between road segments or                               LLMs to process spatio-temporal features and effectively extract
+the end of a segment. E is a set of |E | segments, where each segment                           movement patterns and travel purposes with explainability.
+𝑠𝑖 ∈ E represents a road segment linking two vertices.                                      (4) Model Training and Task Adaptation: We process the em-
+                                                                                                bedding sequence with a LLM Encoder for Trajectory (LET). The
+   Definition 2 (Trajectory). A trajectory T is a sequence of                                   last point of the output sequence of LET is used for performing
+timestamped locations, represented as T = ⟨(𝑙 1, 𝑡 1 ), (𝑙 2, 𝑡 2 ), · · · , (𝑙𝑛 , 𝑡𝑛 )⟩.       downstream tasks. The learnable parameters in the model are
+Here, each location 𝑙𝑖 is represented by its latitude and longitude co-                         refined by integrating a cross-reconstruction pretext task and
+                               lng
+ordinates, i.e., 𝑙𝑖 = (𝑙𝑖lat, 𝑙𝑖 ). The timestamp 𝑡𝑖 indicates when 𝑙𝑖 is                       further optimized with a dedicated objective function for each
+visited. To simplify, we denote the 𝑖-th trajectory point (𝑙𝑖 , 𝑡𝑖 ) as 𝜏𝑖 .                    specific downstream task.
+   Definition 3 (Point of Interest, POI). A POI is a particular                                The following sections provide a detailed explanation of the
+location that individuals may find valuable or intriguing. It is denoted                    steps in TrajCogn.
+as 𝑝 = (𝑙, 𝑛, 𝑎), where 𝑙 represents its coordinates, 𝑛 indicates its name,
+and 𝑎 refers to its address.                                                                4.2      Trajectory Prompt
+                                                                                            As illustrated in Figure 1, movement patterns in a trajectory can
+3.2     Problem Statement                                                                   be represented by positions on the road network and variations in
+Trajectory Learning. The objective is to develop a trajectory learning                      spatio-temporal features. Travel purposes can be inferred from the
+model 𝑓Θ with a set of learnable parameters Θ. This model takes a                           functionalities of locations near the OD points, and the address and
+trajectory T as input and extracts information from it. Subsequently,                       name features of a POI indicate its functionalities.
+this model can adapt to various downstream tasks by accurately                                 To incorporate the movement patterns and travel purposes of a
+predicting the required outputs 𝑦 for the task at hand, denoted as                          trajectory, we first extract spatio-temporal and POI features from
+𝑦ˆ = 𝑓Θ (T ). For example, in travel time estimation, 𝑦 and 𝑦ˆ represent                    the trajectory, as shown in Figure 2(a). To integrate these features
+the ground truth and the estimated travel time, respectively.                               into LLMs, we introduce a Trajectory Prompt, as illustrated in Fig-
+                                                                                            ure 2(b). This prompt fuses natural language and the extracted
+3.3     Pre-trained Language Model                                                          features into a sequence. Furthermore, to adapt the model to differ-
+In this work, a Large Language Model (LLM) refers to a                                      ent downstream tasks, we introduce a task-p-tuning mechanism,
+Transformer-based language model pre-trained on corpus datasets.                            which provides a specific suffix for each task.
+It consists of four essential functions. Formally,                                          4.2.1 Trajectory and POI Feature Extraction. Given a trajectory
+             LLM = LMHead ◦ TransBlk ◦ WTE ◦ Tok(·),                             (1)        T = ⟨(𝑙 1, 𝑡 1 ), (𝑙 2, 𝑡 2 ), . . . , (𝑙𝑛 , 𝑡𝑛 )⟩ and the road network G, we uti-
+                                                                                            lize the Leuven Map Matching (LMM) algorithm [26] to map each
+where ◦ represents the composition of functions. Specifically, a                            trajectory point 𝜏𝑖 onto the road network. This mapping is denoted
+LLM consists of a tokenizer (Tok) to break down text into discrete                          as LMM(𝜏𝑖 , G) = (𝑙𝑖 , 𝑠𝑖 , 𝑡𝑖 ), where 𝑠𝑖 represents the road segment
+tokens, a word token embedding layer (WTE) that converts the                                on which 𝑙𝑖 is located. We also calculate the velocity 𝑣𝑖 , accelera-
+tokens into numerical vectors to capture their linguistic features,                         tion 𝑎𝑖 , and direction 𝜃𝑖 of each trajectory point 𝜏𝑖 according to
+a transformer block (TransBlk) that further processes the vectors                           the difference between the features of 𝜏𝑖 and 𝜏𝑖+1 . Next, we gather
+to capture their contextual relationships, and a prediction head                            the trajectory point 𝜏˜𝑖 = (𝑙𝑖 , 𝑠𝑖 , 𝑡𝑖 , 𝑣𝑖 , 𝑎𝑖 , 𝜃𝑖 ) with extracted spatio-
+(LMHead) that is respondible for making specific predictions, such                          temporal features. We set the velocity and acceleration of the last
+as generating the next word in a sequence. In a LLM, the dimension                          point 𝜏˜𝑛 to 0. Finally, we obtain the trajectory T             e = ⟨𝜏˜1, 𝜏˜2, . . . , 𝜏˜𝑛 ⟩
+of the word token embedding is denoted as 𝑑.                                                with extracted features.
+                                                                                               To extract POI features, we begin by identifying the origin 𝑙 1 and
+4 Methodology                                                                               destination 𝑙𝑛 of trajectory T . Using the Ball Tree algorithm [28],
+4.1 Overview                                                                                we retrieve the closest 𝑁 POI POIs to 𝑙 1 . The set of retrieved POIs
+                                                                                                                                                 (1)      (𝑁 )
+Figure 2 shows the overall framework of TrajCogn. It is imple-                              is denoted as P𝑂 , where P𝑂 = {𝑝𝑜 , . . . , 𝑝𝑜 POI }, and the POIs
+mented in the following four steps:                                                         in P𝑂 are arranged in ascending order based on their distance
+                                                                                            from the origin. Similarly, we retrieve the set of POIs around 𝑙𝑛 as
+(1) Trajectory and POI Feature Extraction: Given a trajectory                                          (1)            (𝑁 )
+    T , we perform map-matching and calculate high-order fea-                               P𝐷 = {𝑝𝑑 , . . . , 𝑝𝑑 POI }. For each POI 𝑝 ∈ P𝑂 ∪ P𝐷 , we extract
+    tures such as velocity, acceleration, and direction to expand its                       its address 𝑝.𝑎 and name 𝑝.𝑛 features, both represented as lists of
+    features, denoted as Te . We also extract the address and name                          words.
+    features of POIs near the trajectory’s origin and destination.                          4.2.2 Trajectory Prompt Construction. The trajectory prompt is
+(2) Trajectory Prompt Construction: We integrate the extracted                              composed of four parts, defined as follows:
+    features into one sequence, called the trajectory prompt. This
+                                                                                            (1) ⟨Head Part⟩: "The trajectory happened on {day-in-week} at {hour}
+    prompt also includes a task-p-tuning mechanism-based suffix
+                                                                                                o’clock, "
+    to enable adaptation to various tasks.                                                                                  (1) (2)           (𝑁 )                  (1)
+(3) Trajectory Prompt Embedding: We map the trajectory prompt                               (2) ⟨POI Part⟩: "starts near: {𝑝𝑜 , 𝑝𝑜 , . . . , 𝑝𝑜 POI }, ends near: {𝑝𝑑 ,
+                                                                                                   (2)          (𝑁     )
+    into a sequence of 𝑑-dimensional embeddings with a trajec-                                  𝑝𝑑 , . . . , 𝑝𝑑 POI },"
+    tory semantic embedder. This embedder is designed to enable                             (3) ⟨Trajectory Part⟩: "passes through {𝜏˜1, 𝜏˜2, . . . , 𝜏˜𝑛 }."
+                                                                                                                                                                                       Zhou and Lin, et al.
+
+
+        (a) Extracting Trajectory and POI Features             Trajectory Point                           POI embeddings                                         (d) LLM Encoder for Trajectory
+                                                                Frozen        Training                    Trajectory point embeddings
+                                                                Textual components embeddings             Task-specific token embeddings
+
+                                                                                             (e) Downstream tasks
+                                                                                                        Travel Time
+                                                                                                                                                                            Add & Norm
+                                                                            Destination                                      Similar Trajectory
+                                                                            Prediction                  Estimation           Search
+
+  POIs near origin Trajectory Points POIs near destination          MLP Predictor               MLP Predictor                Vector Distance                            Feed Forward Layer
+
+
+                     (b) Trajectory Prompt                                                                                                                                  Add & Norm
+    Head Part
+      The trajectory happened at {8} o’clock on {Monday},                            LET (Frozen TransBlk       + LoRA         )
+      POI Part                                                                                                                                                                   Attention
+      starts near              , ends near              ,
+   Trajectory Part
+      passes through                  ,
+                                                                                                 Movement Pattern Semantic
+                                                               Word Token Embedding (WTE)              Projection                  WTE            Special
+                                                                                                                                                                                LoRA        LoRA   LoRA
+   Suffix Prompt
+      the total travel time is [TTEToken]                             Tokenizer (Tok)             Spatio-temporal Feature           Tok           Token
+                                                                                                        Embedding
+   Suffix Prompt                             Task-p-tuning
+      the destination is [DPToken]            mechanism
+                                                                Head Part         POI Part          Trajectory Part                 Suffix Prompt
+   Suffix Prompt
+      the trajectory can be summarized as [STSToken]                                   (c) Trajectory Semantic Embedder
+
+
+
+                                                             Figure 2: Overall framework of TrajCogn.
+
+
+(4) ⟨Suffix Prompt⟩                                                                            studies [22, 35] and employ a one-dimensional convolution for em-
+                                                                                               bedding continuous features. Given the continuous features of the
+    The ⟨Head Part⟩ enriches the input context and guides the LLM
+                                                                                               𝑖-th trajectory point, denoted as 𝜏𝑖con = (𝑙𝑖lat, 𝑙𝑖lat, 𝑣𝑖 , 𝑎𝑖 , 𝜃𝑖 , 𝑡𝑖 ), the
+in analyzing trajectories. The ⟨POI Part⟩ provides information about
+                                                                                               convolution on this point is formulated as follows:
+the addresses and names of the POIs around the OD points, allowing
+the LLM to infer travel purposes. The ⟨Trajectory Part⟩ comprises                                                      𝑬 con (𝑖) = Conv1D(𝜏 con 𝑘                               ),                        (2)
+                                                                                                                                                            𝑖 −⌊ 2 ⌋:𝑖+⌊ 𝑘2 ⌋
+the extracted features of the trajectory points, enabling the model
+                                                                                               where 𝑘 is a hyper-parameter, denoting the kernel size, and 𝑬 con (𝑖) ∈
+to extract movement patterns. The placeholders {} are filled with
+                                                                                               R𝑑 represents the continuous embedding vector of 𝜏𝑖 .
+trajectory-specific features and information.
+                                                                                                 Finally, the embedding vector 𝒆𝑖 of the 𝑖-th trajectory point 𝜏𝑖 is
+    The ⟨Suffix Prompt⟩ is constructed using the proposed task-p-
+                                                                                               derived as follows:
+tuning mechanism, enabling the model to perform different down-
+stream tasks. It is a hybrid of hard and soft components [13]. The                                                𝒆𝑖 = 𝑬 con (𝑖) + 𝑬 E (𝑠𝑖 ) + 𝑬 dw (𝑡𝑖 ) + 𝑬 h (𝑡𝑖 )                                     (3)
+hard component consists of words that signify the particular task.
+                                                                                               4.3.2 Movement Pattern Semantic Projection. To enhance the model’s
+The soft component [Token] is a task-specific token with a learn-
+                                                                                               ability to understand the semantics of movement patterns and im-
+able embedding vector. For example, in the case of travel time
+                                                                                               prove its interpretability, we project each embedding vector 𝒆𝑖 onto
+estimation (TTE), the suffix prompt would be "the total travel time
+                                                                                               a semantic-rich textual space, as shown in Figure 3.
+is [TTEToken]." Similarly, for destination prediction (DP), the suffix
+                                                                                                  The textual space is defined by a set of words that we choose to
+prompt would be "the destination is [DPToken]."
+                                                                                               describe the movement patterns. Specifically, we establish a set of
+                                                                                               words M, with its content listed in Table 1. For words in M, we
+4.3       Trajectory Semantic Embedder                                                         obtain their embedding vectors using LLM components WTE ◦ Tok
+In order to equip LLMs with the ability to process the spatio-                                 introduced in Equation 1.
+temporal features in the trajectory prompt, we propose the Trajec-
+                                                                                                         Table 1: Words describing movement patterns.
+tory Semantic Embedder, demonstrated in Figure 2(c).
+
+4.3.1 Spatio-temporal Feature Embedding. We embed the spatio-                                           Categories                                                Words
+temporal features in the constructed trajectory prompt into a 𝑑-                                                                     straight, turn, u-turn, brake, accelerate, de-
+dimensional embedding space. For the discrete road segment 𝑠𝑖 ,                                                                      celerate, stop, overtake, zigzag, swerve, de-
+                                                                                                  Driving Behaviors
+we use an index-fetching embedding module 𝑬 E ∈ R | E | ×𝑑 . The                                                                     tour, slide, cruise, glide, cautious, reckless,
+embedding vector for road segment 𝑠𝑖 is represented as 𝑬 E (𝑠𝑖 ).                                                                    leisurely
+Similarly, for the timestamp 𝑡𝑖 , we use two index-fetching embed-                                                                   steady, smooth, rough, constant, dynamic,
+ding modules: 𝑬 dw ∈ R7×𝑑 and 𝑬 h ∈ R24×𝑑 to embed the cyclic                                    Traveling Dynamics                  fast, slow, rapid, rushed, erratic, agile, sta-
+                                                                                                                                     tionary, sluggish
+time features, namely day-in-week and hour, as 𝑬 dw (𝑡𝑖 ) and 𝑬 h (𝑡𝑖 )
+respectively.
+   To facilitate the modeling of movement patterns from varia-                                    Furthermore, we introduce a set A of virtual words:
+tions of continuous features, we take inspiration from previous                                                       A = ⟨"[virt]1 ", "[virt]2 ", "[virt]𝑁𝐴 "⟩,                                          (4)
+TrajCogn: Leveraging LLMs for Cognizing Movement Patterns and Travel Purposes from Trajectories
+
+
+                                                                                      sequence of trajectory prompt embeddings is gathered as follows:
+
+                                         Anchor Word Embeddings                                                 𝒁 = 𝒁 ℎ ∥𝒁 𝑝 ∥𝒁 𝑡 ∥𝒁 𝑠                    (9)
+                                                         ...         ...
+                                                                                      4.4         LLM Encoder for Trajectory
+                Attention                     WTE
+                                                                                      We use the transformer block TransBlk from an LLM as the back-
+                                                                                      bone for the proposed LLM Encoder for Trajectory (LET). To better
+                                            Tokenizer                                 adapt the pre-trained TransBlk to trajectory learning, we employ
+                                                                     ...
+                                                                                      the Low Rank Adaptation (LoRA) algorithm [15], adding extra pa-
+                                         straight turn         ...
+                                                                                      rameters to TransBlk.
+                                                                                      4.4.1 Construction of LET. As illustrated in Figure 2(d), all parame-
+                                                                                      ters in the TransBlk are kept fixed, while we introduce a new learn-
+                                                                                      able parameter matrix Δ𝑾 ∗ of the same size for each of 𝑾 𝑞 , 𝑾 𝑘 , 𝑾 𝑣
+       Figure 3: Movement pattern semantic projection.
+                                                                                      in every self-attention block of TransBlk. Each Δ𝑾 is a low-rank
+                                                                                      matrix that can be written as the product of two low-rank ma-
+where their word embeddings are initialized randomly and trained                      trices, i.e., Δ𝑾 = 𝑩𝑨, 𝑩 ∈ R𝑑 ×𝑟 , 𝐴 ∈ R𝑟 ×𝑑 , where 𝑟 is a hyper-
+end-to-end, and 𝑁𝐴 is the number of virtual words. The words in                       parameter, denoting the rank of LoRA with 𝑟 ≪ 𝑑. The modified
+M ∪ A are termed anchor words. We concatenate the embeddings                          query matrix in each self-attention block of TransBlk is presented
+of all anchor words, denoted as 𝑬 an ∈ R ( | M |+𝑁𝐴 ) ×𝑑 .                            as 𝑸 = (𝑾 𝑞 +Δ𝑾 𝑞 )𝑯 = 𝑾 𝑞 𝑯 +𝑩𝑞 𝑨𝑞 𝑯 , where 𝑯 represents a hid-
+   To project an embedding vector 𝒆𝑖 onto the space defined by                        den state of a model layer. The same modification is applied to the
+𝑬 an , we employ a dot-product multi-head attention [34] with 𝑁𝐻                      key and query matrices. Next, the proposed LET can be expressed
+attention heads. The attention is calculated using 𝒆𝑖 as query and                    as follows:
+𝑬 an as key and value:                                                                                      LET = LoRA(TransBlk)                          (10)
+                                                                                         LET takes the embedding sequence 𝒁 from Equation 9 as input,
+                      e𝑖 = Attention(𝒆𝑖 , 𝑬 an, 𝑬 an )
+                      𝒛                                                     (5)
+                                                                                      and outputs a sequence of hidden vectors 𝑯 ∈ R𝐿×𝑑 , where 𝐿
+The final embedding vector 𝒛𝑖 for each trajectory point is then                       represents the length of 𝒁 .
+obtained with a residual connection:
+                                                                                                                    𝑯 = LET(𝒁 )                          (11)
+                                     𝒛𝑖 ) + 𝒆𝑖 ,
+                            𝒛𝑖 = MLP(e                                      (6)
+                                                                                      4.4.2 Adaptation to Downstream Tasks. LET adapts to different
+where MLP represents a two-layer fully connected network. Finally,                    downstream tasks using the task-p-tuning mechanism described
+the embedding sequence of T
+                          e is denoted as 𝒁 T = ⟨𝒛 1, 𝒛 2, . . . , 𝒛𝑛 ⟩.              in Section 4.2.2. Specifically, the hidden vector corresponding to
+                                                                                      the task-specific token, i.e., the 𝐿-th hidden vector 𝒉task ∈ R𝑑 in 𝑯 ,
+4.3.3 POI Feature Embedding. The travel purpose can be deter-                         can be utilized to perform downstream tasks.
+mined by analyzing the functionalities of POIs around the OD                             In this study, we present Travel Time Estimation (TTE), Destina-
+points, as shown in Figure 1. To model the functionalities of POIs,                   tion Prediction (DP), and Similar Trajectory Search (STS) tasks for
+we fetch their embeddings based on their address and name fea-                        evaluation, as shown in Figure 2(e).
+tures.                                                                                   The TTE task aims to estimate the travel time of a trajectory
+                                                   (1)   (1)
+   Specifically, in the case of a POI 𝑝 is either 𝑝𝑜 or 𝑝𝑑 , which                    given its spatial features and departure time, without using time-
+are the closest POIs to the origin or destination, we obtain its                      related features including timestamp, velocity, and acceleration. For
+embedding as follows:                                                                 this task, a prediction head is built using a two-layer fully connected
+                    𝑬 Tok (𝑝) = WTE ◦ Tok(𝑝.𝑎∥𝑝.𝑛),                         (7)       network to obtain the prediction as follows:
+where 𝑝.𝑎 and 𝑝.𝑛 are the address and name of 𝑝, consists of list                                             𝑦ˆTTE = MLPTTE (𝒉task )                    (12)
+of words. ∥ denotes list concatenation. For the remaining POIs, we                       The DP task aims to predict the road segment where the desti-
+solely utilize their names to obtain their embeddings as 𝑬 Tok (𝑝) =                  nation of a trajectory is located, given the trajectory excluding its
+WTE ◦ Tok(𝑝.𝑛).                                                                       last 5 points. To prevent data leakage, the trajectory prompt does
+4.3.4 Sequence of Trajectory Prompt Embeddings. After obtaining                       not include any POIs near the destination while performing this
+embeddings of spatio-temporal and POI features, the remaining                         task. For this task, a prediction head is built with a two-layer fully
+textual components in the trajectory prompt are embedded using                        connected network, where the output dimension corresponds to
+WTE ◦ Tok. Then, we concatenate the embeddings into a sequence                        the total number of segments |E |:
+in the same order as their raw features appear in the prompt. For                                   𝑦ˆDP = argmax𝑠 ( 𝒑),
+                                                                                                                     ˆ 𝒑ˆ = Softmax(MLP(𝒉task ))         (13)
+example, the embeddings of the trajectory part are obtained as
+                                                                                         The STS task aims to find the most similar trajectory from a set
+follows:
+                                                                                      of candidates given a query. We use cosine similarity on 𝒉task to
+               𝒁 𝑡 = 𝑬 Tok ("passes through")∥𝒁 T              (8)                    determine the similarity between trajectories. Since most datasets
+  The embeddings of the ⟨Head Part⟩, ⟨POI Part⟩, and ⟨Suffix                          do not provide ground truth for this task, we construct the ground
+Prompt⟩ are denoted as 𝒁 ℎ , 𝒁 𝑝 , and 𝒁 𝑠 , respectively. Finally, the               truth following the method introduced in Appendix A.
+                                                                                                                                          Zhou and Lin, et al.
+
+
+
+                    Reconstruction Loss(     ,      )
+                                                                                   For the DP task, the loss function is defined with the cross-
+                                                                                 entropy loss:
+   LLM Encoder for Trajectory(Frozen TransBlk + LoRA)                                                 LDP = − log ˆ𝒑(𝑠𝑑 ),                  (18)
+                                                   gradient
+                                                                                 where 𝑠𝑑 represents the label of the destination segment, and ˆ𝒑(𝑠𝑑 )
+                                                                                                                                             𝒑.
+                                                                                 denotes the 𝑠𝑑 -th value of the predicted probability score ˆ
+             Trajectory Semantic Embedder                     MLP Predictor
+                                                                                    For the STS task, no fine-tuning is involved. We directly use the
+ Head Part     POI Part    passes through                                        hidden state 𝒉task from the cross-reconstruction pretext task.
+
+                                                                                 5     Experiments
+Figure 4: Reconstruction of trajectory points in cross-
+reconstruction pretext task.                                                     To evaluate the proposed method’s effectiveness on trajectory learn-
+                                                                                 ing, we conduct experiments on two real-world datasets and com-
+                                                                                 pare its performance against several state-of-the-art baselines.
+4.5    Model Training
+We propose a cross-reconstruction pretext task to train the learnable            5.1     Datasets
+parameters in the model, helping it adapt to trajectories. Before                In our experiments, we use two real-world datasets called Chengdu
+performing a specific task, the model can be further fine-tuned with             and Xi’an. These datasets were released by Didi1 and consist of GPS
+supervision for that task.                                                       trajectories recorded by taxis in Chengdu and Xi’an, China. Trajec-
+                                                                                 tories shorter than 6 points are excluded from our study. We fetch
+4.5.1 Cross-reconstrution Pretext Task. The proposed pretext task
+                                                                                 road networks covering the two datasets from OpenStreetMap2
+involves reconstructing each trajectory point given ⟨Head Part⟩
+                                                                                 to map-match trajectories. An overview of the dataset statistics is
+and ⟨POI Part⟩, and reconstructing each POI given ⟨Head Part⟩ and
+                                                                                 shown in Table 2.
+⟨Trajectory Part⟩.
+   Firstly, we autoregressively reconstruct the trajectory point fea-
+                                                                                                         Table 2: Dataset statistics.
+tures, as shown in Figure 4. Given a trajectory T , this reconstruction
+consists of |T | steps. In the 𝑖-th step, LET receives the embeddings
+of trajectory prompt composed of ⟨Head Part⟩, ⟨POI Part⟩, and                             Dataset              Chengdu                  Xi’an
+⟨Trajectory Part⟩ with the first 𝑖 − 1 trajectory points:                               Time span          09/30 - 10/10, 2018   09/29 - 10/15, 2018
+                   𝑯 traj,𝑖 −1 = LET(𝒁 ℎ ∥𝒁 𝑝 ∥𝒁 𝑡,:𝑖 −1 )                (14)          #Segments                 4,315                 3,392
+                                                                                       #Trajectories            140,000               210,000
+Afterwards, we obtain predicted features by applying prediction                          #Records              18,832,411            18,267,440
+heads on the last vector in 𝑯 traj,𝑖 −1 . All prediction heads are im-
+plemented with two-layer fully connected networks. The loss Ltraj
+for trajectory reconstruction is then calculated by summing the
+cross-entropy loss of the predicted segments and the MSE loss of                 5.2     Comparison Methods
+the predicted continuous features.                                               We compare the proposed method with several state-of-the-art
+   Next, we proceed with the reconstruction of the POI features.                 trajectory learning methods.
+Similar to Equation 14, in the 𝑖-th step, LET receives the embeddings
+                                                                                 • Traj2vec [42] calculates features with sliding windows and trains
+of the trajectory prompt composed of ⟨Head Part⟩, ⟨Trajectory
+                                                                                   the model with an auto-regressive pretext task.
+Part⟩, and ⟨POI Part⟩ with the first 𝑖 − 1 POIs:
+                                                                                 • T2vec [20] pre-trains the model by reconstructing original trajec-
+                   𝑯 POI,𝑖 −1 = LET(𝒁 ℎ ∥𝒁 𝑡 ∥𝒁 𝑝,:𝑖 −1 )                 (15)     tories from low-sampling ones using a denoising auto-encoder.
+Then, we obtain the predicted POI features by applying the LMHead                • TremBR [12] constructs an RNN-based seq2seq model that re-
+component of LLMs on the last vector in 𝑯 POI,𝑖 −1 . The loss LPOI                 covers the road segments and time of the input trajectories.
+for POI reconstruction is the cross-entropy loss of the predicted                • CTLE [24] pre-trains a bi-directional Transformer with two
+POI features.                                                                      MLM tasks of location and hour predictions. The trajectory rep-
+   Finally, the loss function of the pretext task is represented as:               resentation is obtained by applying mean pooling on point em-
+                                                                                   beddings.
+                          Lpre = Ltraj + LPOI                             (16)   • Toast [4] utilizes a context-aware node2vec model to generate
+  To improve the training efficiency, we utilize the teacher-forcing               segment representations and trains the model with an MLM-
+mode [37] to parallelize the reconstruction process.                               based task and a sequence discrimination task.
+                                                                                 • TrajCL [2] introduces a dual-feature, self-attention-based en-
+4.5.2 Task-specific Fine-tuning. When performing a specific task,
+                                                                                   coder and trains the model in a contrastive style using the In-
+the proposed model can be fine-tuned with the task’s supervision
+                                                                                   foNCE loss.
+to further improve prediction accuracy.
+                                                                                 • START [16] includes a time-aware trajectory encoder and a GAT
+   For the TTE task, the loss function is defined with mean square
+                                                                                   that considers the transfer between road segments. The model is
+error (MSE) loss:
+                                                                                 1 https://gaia.didichuxing.com/
+                              1
+                    LTTE = ∥𝑦ˆTTE − 𝑦TTE ∥ 22                  (17)              2 https://www.openstreetmap.org/
+                              2
+TrajCogn: Leveraging LLMs for Cognizing Movement Patterns and Travel Purposes from Trajectories
+
+
+                                                            Table 3: Overall performance of methods.
+
+             Task                            Travel Time Estimation                              Destination Prediction                                       Similar Trajectory Search
+  Datasets      Methods         RMSE (sec) ↓       MAE (sec) ↓        MAPE (%) ↓    ACC@1 (%) ↑              ACC@5 (%) ↑         Recall (%) ↑    Mean Rank ↓        ACC@1 (%) ↑      ACC@5 (%) ↑
+                 Traj2vec       130.872 ± 2.013   59.993 ± 2.225   14.870 ± 0.698   43.074 ± 1.255           73.899 ± 1.568    14.760 ± 0.345     3.371 ± 0.156    83.325 ± 0.754   89.375 ± 0.459
+                  T2vec         128.508 ± 2.600   60.520 ± 2.575   15.224 ± 0.446   47.739 ± 0.239           73.509 ± 0.147    16.638 ± 0.108     3.345 ± 0.380    81.450 ± 0.778   93.700 ± 1.838
+                 TremBR         125.535 ± 2.849   57.965 ± 2.588   13.964 ± 0.860   48.987 ± 0.377           72.082 ± 0.289    17.010 ± 0.495     4.659 ± 1.010    83.980 ± 1.145   89.880 ± 0.303
+                   CTLE         132.636 ± 3.973   57.481 ± 1.144   13.153 ± 0.750   51.004 ± 0.683           79.434 ± 0.641    21.467 ± 0.704     9.429 ± 1.587    53.767 ± 7.414   69.200 ± 4.508
+ Chengdu           Toast        128.793 ± 2.566   60.997 ± 3.537   14.883 ± 0.576   50.897 ± 0.495           79.664 ± 0.498    21.068 ± 0.383     5.944 ± 1.130    53.640 ± 2.244   71.600 ± 2.819
+                  TrajCL        120.211 ± 1.040   59.816 ± 1.841   14.741 ± 0.443   50.847 ± 0.249           79.693 ± 0.577    21.572 ± 0.324     1.198 ± 0.219    95.125 ± 5.022   98.875 ± 1.350
+                  START         122.205 ± 3.181   55.922 ± 2.397   12.717 ± 0.788   52.775 ± 0.311           80.423 ± 0.409    23.316 ± 0.310     1.089 ± 0.041    96.933 ± 2.060   99.900 ± 0.100
+                LightPath        119.23 ± 2.367   55.614 ± 1.518   12.760 ± 0.854   49.154 ± 0.234           78.587 ± 0.583    20.660 ± 0.273    27.266 ± 3.544    74.267 ± 4.765   86.100 ± 3.874
+             TrajCogn (ours)   115.079 ± 1.608    51.973 ± 1.922   11.635 ± 0.587   59.594 ± 0.867           86.740 ± 0.294    30.184 ± 0.875    1.068 ± 0.044     99.240 ± 0.152   99.940 ± 0.060
+                 Traj2vec       187.010 ± 1.100   86.450 ± 2.884   13.634 ± 0.651   42.506 ± 0.394           75.761 ± 0.506    13.961 ± 0.376     2.284 ± 0.359    90.600 ± 0.704   98.017 ± 0.523
+                  T2vec         199.132 ± 2.447   86.008 ± 2.827   14.222 ± 0.495   43.596 ± 0.133           74.670 ± 0.343    13.527 ± 0.103     1.600 ± 0.340    89.467 ± 3.556   97.100 ± 1.637
+                 TremBR         185.727 ± 3.563   81.119 ± 2.411   12.770 ± 0.766   44.500 ± 0.349           75.111 ± 0.667    12.903 ± 0.741     3.478 ± 0.959    88.000 ± 1.355   93.000 ± 0.639
+                   CTLE         182.278 ± 2.665   79.712 ± 1.621   12.780 ± 0.571   44.837 ± 0.720           76.777 ± 0.610    14.826 ± 0.408     6.045 ± 1.149    41.200 ± 3.832   59.800 ± 9.835
+   Xi’an           Toast        183.092 ± 3.827   84.925 ± 2.472   13.436 ± 0.627   45.078 ± 0.517           77.651 ± 0.123    15.459 ± 0.547     6.176 ± 1.042    30.600 ± 5.597   64.300 ± 6.505
+                  TrajCL        179.806 ± 3.298   82.494 ± 2.909   13.231 ± 0.270   45.807 ± 0.474           79.063 ± 0.596    16.836 ± 0.884     1.091 ± 0.024    95.625 ± 1.212   99.200 ± 0.116
+                  START         182.346 ± 3.254   80.763 ± 2.756   12.547 ± 0.501   46.127 ± 0.267           79.335 ± 0.489    16.306 ± 1.359     1.139 ± 0.201    95.925 ± 3.877   99.525 ± 0.763
+                LightPath       180.032 ± 2.367   80.420 ± 2.189   12.253 ± 0.686   44.390 ± 0.247           72.753 ± 0.466    14.416 ± 0.539    13.877 ± 1.231    79.625 ± 3.236   91.700 ± 3.135
+             TrajCogn (ours)   166.884 ± 1.843    77.285 ± 2.086   11.357 ± 0.317   49.192 ± 0.238           81.763 ± 1.246    20.753 ± 0.210    1.083 ± 0.012     99.400 ± 0.254   99.800 ± 0.152
+    Bold denotes the best result, and underline denotes the second-best result. ↑ means higher is better, and ↓ means lower is better.
+
+
+
+  trained with both an MLM task and a contrastive task based on                                                       TrajCogn,1                TrajCogn,0.6              TrajCogn,0.2
+  SimCLR loss.                                                                                                         START,1                   START,0.6                 START,0.2
+• LightPath [40] constructs a sparse path encoder and trains it                                                 60
+  with a path reconstruction task and a cross-view & cross-network
+  contrastive task.
+
+
+
+
+                                                                                                  ACC@1(%)
+                                                                                                                50
+
+5.3        Settings
+                                                                                                                40
+For each dataset, we divide the trajectories into training, validation,
+and testing sets in an 8:1:1 ratio, with their departure times in
+chronological order. Models are trained on the training set and                                                 30
+evaluated on the testing set. The cross-reconstruction pretext task
+                                                                                                                      0                 5                10             15                 20
+and embedding methods are pre-trained for 20 epochs, while the
+downstream predictors are stopped early based on the validation
+set. The final metrics are calculated on the testing set. We use root
+                                                                                                                Figure 5: Scalability of fine-tuning on Chengdu.
+mean square error (RMSE), mean absolute error (MAE), and mean
+absolute percentage error (MAPE) for the travel time estimation
+task; and Top-𝑁 accuracy (ACC@𝑁 , 𝑁 = 1, 5) and macro-F1 for                                                         Table 4: Efficiency of methods on Chengdu.
+the destination prediction task.
+   All models are implemented using PyTorch [30]. We choose                                                                Learnable        Pre-Train Speed       Fine-Tune Speed          Embed
+                                                                                                     Methods
+GPT2 [31] as the foundation LLM to develop our model and ob-                                                              Param (MB)          (min/epoch)           (min/epoch)           Time (sec)
+tain addresses and names of POIs using Amap APIs3 . The four                                        CTLE                       3.756             4.533                 3.516                14.581
+key hyper-parameters of TrajCogn and their optimal values are                                       Toast                      4.007             4.400                 3.517                14.539
+𝑁𝐴 = 15, 𝐾 = 5, 𝑟 = 8, and 𝑁 POI = 3. We choose parameters based                                   TrajCL                      5.634             7.699                 4.543                10.253
+on the Acc@1 and Recall of the destination prediction task on the                                  START                      15.928            15.927                7.573                 28.704
+                                                                                                  TrajCogn                    27.922            24.931                19.644               110.516
+validation set of the Chengdu dataset. We report the effectiveness
+of these parameters in the subsequent section. For model train-
+ing, we utilize the Adam optimizer with an initial learning rate of
+1e-4 for the proposed method and 0.001 for other methods. The                                  5.4               Performance Comparison
+experiments are conducted on Ubuntu 22.04 servers equipped with                                5.4.1 Overall Performance. Table 3 presents a comprehensive com-
+Intel(R) Xeon(R) W-2155 CPUs and nVidia(R) TITAN RTX GPUs.                                     parison of the performance of all task-adaptable trajectory learning
+We run each set of experiments 5 times and report the mean and                                 methods across two tasks and two datasets. Our proposed method
+deviation of the metrics.                                                                      consistently outperforms the others and performs well across tasks,
+                                                                                               providing evidence that it is an advanced task-adaptable trajectory
+                                                                                               learning method.
+                                                                                                  Traj2vec, T2vec, and TremBR all adopt RNN-based auto-encoding
+3 https://lbs.amap.com/                                                                        or auto-regressive frameworks. T2vec and TremBR do not consider
+                                                                                                                                                              Zhou and Lin, et al.
+
+
+                                                       Table 5: Performance of variants of TrajCogn.
+
+      Task                       Travel Time Estimation                               Destination Prediction                               Similar Trajectory Search
+    Methods         RMSE (sec) ↓       MAE (sec) ↓        MAPE (%) ↓     ACC@1 (%) ↑       ACC@5 (%) ↑         Recall (%) ↑   Mean Rank ↓       ACC@1 (%) ↑       ACC@5 (%) ↑
+     w/o PT         120.737 ± 0.634   54.951 ± 2.632   12.087 ± 0.980   57.455 ± 0.723    85.331 ± 0.161    28.390 ± 1.512    3.914 ± 0.033    88.000 ± 0.566    94.600 ± 0.707
+    w/o POI         116.132 ± 2.131   52.941 ± 4.453   12.080 ± 0.924   58.711 ± 0.215    86.128 ± 0.118    29.372 ± 0.666    1.092 ± 0.065    98.200 ± 2.115    99.325 ± 0.754
+   w/o Conv         117.038 ± 2.237   53.402 ± 3.175   11.836 ± 1.175   59.078 ± 1.054    86.200 ± 0.673    29.521 ± 1.477    1.137 ± 0.050    96.733 ± 1.823    98.700 ± 0.781
+    w/o PSP         115.454 ± 5.551   53.003 ± 2.363   12.265 ± 0.856   58.797 ± 0.698    86.166 ± 0.460    29.503 ± 0.779    1.256 ± 0.256    96.667 ± 2.214    98.367 ± 1.037
+     w/o M          115.233 ± 0.509   52.790 ± 3.297   11.891 ± 0.794   58.930 ± 0.220    86.668 ± 0.324    29.626 ± 0.287    1.069 ± 0.022    98.525 ± 0.551    99.350 ± 0.100
+ TrajCogn (full)   115.079 ± 1.608    51.973 ± 1.922   11.635 ± 0.587   59.594 ± 0.867    86.740 ± 0.294    30.184 ± 0.875    1.068 ± 0.044    99.240 ± 0.152    99.940 ± 0.060
+   Bold denotes the best result, and underline denotes the second-best result. ↑ means higher is better, and ↓ means lower is better.
+
+
+
+crucial spatio-temporal features and cannot capture travel pur-                              Table 6: Performance of anchor word selection strategies.
+poses, resulting in subpar performance on downstream tasks. CTLE
+and Toast use bi-directional Transformers and incorporate MLM                                  Variants          ACC@1 (%)               ACC@5 (%)              Recall (%)
+tasks [7]. Their performance suffers due to the absence of essential
+                                                                                               w/o M           58.930 ± 0.220           86.668 ± 0.324      29.626 ± 0.287
+continuous features and the inability to extract travel purposes.
+                                                                                              Decrease         59.191 ± 0.291           86.791 ± 0.424      29.776 ± 0.439
+Notably, their performance on the STS task is suboptimal as they
+                                                                                               Replace         58.107 ± 0.329           85.948 ± 0.237      28.798 ± 0.697
+do not learn a trajectory-level representation directly.
+                                                                                              TrajCogn         59.594 ± 0.867           86.740 ± 0.294      30.184 ± 0.875
+   TrajCL, START, and LightPath employ contrastive learning pre-
+text tasks, which contribute to their performance in the STS task.
+However, these methods fail to consider the functionalities of POIs,
+and START and LightPath also face challenges in extracting move-                            5.5     Model Analysis
+ment patterns due to insufficient consideration of continuous fea-
+tures. Consequently, they do not yield satisfactory results in TTE                          5.5.1 Effectiveness of Components. To assess the effectiveness of
+and DP tasks.                                                                               the components implemented in TrajCogn, we compared the per-
+   Our proposed method leverages the strong capabilities of LLMs                            formance of the complete model with the following variants:
+for task-adaptable trajectory learning and can be adapted to various                        (1) w/o PT removes the cross-reconstruction pretext task and trained
+downstream tasks, regardless of the size of trajectory datasets. It                             the model directly on downstream tasks.
+effectively extracts movement patterns and provides explainabil-                            (2) w/o POI removes the ⟨POI Part⟩ from the trajectory prompt.
+ity using the power of the LLM. The proposed model preserves                                (3) w/o Conv removes the convolution operator in the trajectory
+the inherent functionalities of POIs around the OD points and                                   semantic embedder and used a one-layer fully connected layer
+incorporates travel purposes by employing a trajectory prompt                                   for continuous feature embedding.
+that includes POIs. These advantages contribute to the superior                             (4) w/o PSP removes the pattern semantic projector and used 𝒆𝑖
+performance of our model in multiple downstream tasks.                                          from Equation 3 as the trajectory point embedding 𝒛𝑖 .
+                                                                                            (5) w/o M removes the movement pattern vocabulary 𝑀 and only
+5.4.2 Scalability. To compare the scalability of the proposed model                             used the virtual anchor words in the pattern semantic projector.
+against START, one of the state-of-the-art models, we refine our                              We measured the performance of these variants on the Chengdu
+model using varying proportions of the training data: 100%, 60%,                           dataset, and the results are presented in Table 5. Based on the results,
+and 20% for the destination prediction task on the Chengdu dataset.                        we made the following observations:
+We use the START model as a reference point with an identical
+learning rate of 5×10 −4 for comparison. The results are presented in                       (1) w/o PT shows performance degradation, proving the contribu-
+Figure 5. It can be seen that our model demonstrates faster progress                            tion of the cross-reconstruction pretext task to TrajCogn.
+and achieves superior performance with less data compared to                                (2) The worse performance witnessed by w/o POI demonstrates
+START. This shows that our model can be adapted to downstream                                   the effectiveness of integrating POI information.
+tasks with lightweight finetuning.                                                          (3) w/o Conv, w/o PSP, and w/o M all have worse performance
+                                                                                                compared to full, showing that the removed components all
+                                                                                                contribute to TrajCogn’s performance.
+5.4.3 Efficiency. We investigate the efficiency of TrajCogn in com-
+parison to other methods. We conduct the comparison on the
+                                                                                           5.5.2 Impact of Anchor Word Selection. To investigate the impact
+Chengdu dataset and set the batch size of both pre-training and
+                                                                                           of anchor words used in the movement pattern semantic projection,
+fine-tuning as 16. The result is detailed in Table 4. We consider the
+                                                                                           we compare the performance of the current selection strategy with
+learnable parameter scale, pre-training speed, fine-tuning speed,
+                                                                                           the following variants:
+and embedding time on the Chengdu dataset. While incorporating
+PLMs increases the model scale and reduces training speed, we                               • w/o M excludes the movement pattern vocabulary 𝑀, retaining
+have implemented efficient adaptation strategies such as LoRA to                              only virtual anchor words within the pattern semantic projector.
+ensure that the additional learnable parameters and training speed                          • Decrease reduces the predefined movement pattern descriptive
+remain reasonable.                                                                            words to half their original number.
+TrajCogn: Leveraging LLMs for Cognizing Movement Patterns and Travel Purposes from Trajectories
+
+
+• Replace substitutes the anchor words with an equal number of                                                              ACC@1            Recall
+  adjectives unrelated to movement patterns, such as "good", "new",                                                               32                                    32
+  and "little".                                                                                    62                                  62
+
+
+
+                                                                                        ACC@1(%)
+  We measure the performance of these variants on the destination
+
+
+                                                                                                                                                                             Recall(%)
+                                                                                                                                  30                                    30
+prediction task using the Chengdu dataset, and the results are                                     60                                  60
+presented in Table 6. It can be observed that reducing vocabulary                                                                 28                                    28
+and replacing it with irrelevant words both lead to worse results,                                 58                                  58
+proving the rationality of our selection strategy.                                                                                26                                    26
+                                                                                                   56                                  56
+5.5.3 Additional Model Analysis. We present additional model anal-                                      0      15     30     60              4        8    16      64
+ysis in the Appendix to provide further insights into the effec-                       (a) Number of virtual words 𝑁𝐴                            (b) LoRA rank 𝑟
+tiveness of TrajCogn. Specifically, we analyze the effectiveness of                                                               32                                    32
+hyper-parameters in Appendix B, investigate the impact of addi-                                    62                                  62
+
+
+
+                                                                                        ACC@1(%)
+tional features in Appendix C, and present a visualization of the
+
+
+                                                                                                                                                                             Recall(%)
+                                                                                                                                  30                                    30
+attention map between trajectory points and anchor words in Ap-                                    60                                  60
+pendix D.                                                                                                                         28                                    28
+                                                                                                   58                                  58
+6    Conclusion                                                                                                                   26                                    26
+                                                                                                   56                                  56
+We propose TrajCogn, a novel trajectory learning model that lever-                                      1       3      5     7               1        3    5       10
+ages LLMs to model trajectories and accurately perform various
+                                                                                                        (c) Kernel Size 𝐾                   (d) Number of POIs 𝑁 POI
+trajectory-related tasks. TrajCogn introduces a trajectory prompt
+that integrates two key aspects of information: movement patterns
+and travel purposes. This prompt also enables the model to adapt                                        Figure 6: Effectiveness of hyper-parameters.
+to different tasks. Additionally, TrajCogn includes a trajectory se-
+mantic embedder, allowing LLMs to process the spatio-temporal
+                                                                                      A             STS Ground Truth Construction
+features of trajectories. This facilitates the effective and explainable
+extraction of movement patterns and travel purposes. Experimental                     We randomly select 1,000 trajectories from the test dataset. For each
+results on two real-world datasets in various settings demonstrate                    trajectory T , we collect the odd-numbered points to form the query
+the superior performance of TrajCogn.                                                 T 𝑞 and the even-numbered points to create the target T 𝑡 . For each
+                                                                                      query, we discard the top 10 trajectories that are closest to the query,
+Acknowledgments                                                                       and then randomly choose 5,000 additional trajectories from the
+                                                                                      rest of the test dataset to serve as the database. In calculating the
+This work was supported by the National Natural Science Founda-
+                                                                                      distances between the query and other trajectories, we follow [10],
+tion of China (No. 62372031).
+                                                                                      downsampling them to a uniform length and then computing the
+                                                                                      mean square error.
+
+                                                                                      B            Effectiveness of Hyper-parameters
+                                                                                      We analyze the effectiveness of the key hyper-parameters 𝑁𝐴 , 𝑟 ,
+                                                                                      𝑘, and 𝑁 POI on the performance of TrajCogn. We use the Acc@1
+                                                                                      and Recall metrics of the destination prediction task. The results
+                                                                                      obtained on the Chengdu dataset are presented in Figure 6. We
+                                                                                      make the following observations:
+                                                                                      (1) As illustrated in Figure 6a, increasing the number of virtual
+                                                                                          anchor words generally improves performance. However, be-
+                                                                                          yond 𝑁𝐴 = 15, the improvements in both accuracy and recall
+                                                                                          are negligible, while computation and memory requirements
+                                                                                          increase. Therefore, we set 𝑁𝐴 = 15 to balance performance
+                                                                                          and efficiency.
+                                                                                      (2) We set the rank in LoRA to 𝑟 = 8. As illustrated in Figure 6b, a
+                                                                                          smaller 𝑟 decreases model complexity, making it challenging
+                                                                                          to fit the LLM on trajectory data. In contrast, a larger rank
+                                                                                          increases model capacity, leading to overfitting.
+                                                                                      (3) The convolution kernel with size 5 leads to optimal perfor-
+                                                                                          mance, so we set the kernel size to 𝑘 = 5. A smaller receptive
+                                                                                          field is inadequate for accurately identifying the movement
+                                                                                          pattern of the current trajectory point, while a larger receptive
+                                                                                          field results in over-smoothing of features.
+                                                                                                                                                   Zhou and Lin, et al.
+
+
+                                    Table 7: Performance of variants of TrajCogn and START on Chengdu.
+
+     Downstream Task                               Destination Prediction                                             Similar Trajectory Search
+           Methods               ACC@1 (%) ↑            ACC@5 (%) ↑              Recall (%) ↑          Mean Rank ↓           ACC@1 (%) ↑      ACC@5(%) ↑
+           START                52.775 ± 0.311         80.423 ± 0.409          23.316 ± 0.310         1.089 ± 0.041         96.933 ± 2.060   99.900 ± 0.100
+       START w/ AF              53.287 ± 0.172         81.897 ± 0.191          23.897 ± 0.321         1.073 ± 0.006         96.200 ± 0.707   99.850 ± 0.071
+      TrajCogn w/o AF           56.565 ± 0.360         85.023 ± 0.176          27.833 ± 0.302         1.072 ± 0.035         98.600 ± 1.097   99.650 ± 0.336
+          TrajCogn              59.594 ± 0.867         86.740 ± 0.294          30.184 ± 0.875         1.068 ± 0.044         99.240 ± 0.152   99.940 ± 0.060
+        Bold denotes the best result, and underline denotes the second-best result. ↑ means higher is better, and ↓ means lower is better.
+
+
+
+
+                        Figure 7: Visualization of attention maps in the movement pattern semantic projection.
+
+
+(4) The number of POIs 𝑁 POI has an optimal value of 3, as seen                            D      Attention Map Visualization
+    in Figure 6d. A smaller number of POIs can indicate a wrong                            To demonstrate how our model effectively extracts movement pat-
+    origin or destination, while more POIs may introduce more                              terns with considerable interpretability, we present an intuitive
+    noise.                                                                                 visualization of the attention scores in the pattern semantic projec-
+                                                                                           tor, as shown in Figure 7. In each example, the original trajectory
+                                                                                           is on the left side, with certain points marked by sequence indices.
+                                                                                           Two subtrajectories are highlighted by blue and green boxes. The
+                                                                                           attention maps for these subtrajectories are displayed on the right
+C    Impact of Additional Features                                                         side. In this case, we set 𝑁𝐴 = 0 and evaluated the model’s perfor-
+To examine the impact of incorporating extra attributes such as                            mance after training on the cross-reconstruction pretext task for
+velocity, acceleration, and direction, we omitted these features from                      20 epochs.
+the TrajCogn model and integrated them into START, denoted as                                 We discovered that specific movement patterns displayed by
+w/o AF and w/ AF, respectively. We then compared the performance                           trajectory points are associated with particular anchor words. Key
+of both models on the DP and STS tasks using the Chengdu dataset.                          terms such as "turn", "slow", and "steady" within these anchor words
+To prevent data leakage, we did not use additional features in the                         uncover the underlying semantics of the movement patterns. Upon
+original TrajCogn for the TTE task. The results are presented in                           observing Figure 7, when the object makes a turn, the attention
+Table 7. We observe that TrajCogn w/o AF yields subpar results,                            scores for "turn" increase. A high association with words like "slow",
+proving the benefit of additional features. Additionally, START w/                         "sluggish", and "stationary" suggests the object is moving slowly.
+AF shows improved performance, but not exceeding TrajCogn.
+TrajCogn: Leveraging LLMs for Cognizing Movement Patterns and Travel Purposes from Trajectories
+
+
+Meanwhile, a trajectory that progresses steadily is strongly corre-                             Classification with Transformers. In CIKM. 1229–1237.
+lated with terms such as "steady", "cruise", and "straight".                               [23] Yan Lin, Huaiyu Wan, Shengnan Guo, Jilin Hu, Christian S Jensen, and Youfang
+                                                                                                Lin. 2023. Pre-Training General Trajectory Embeddings With Maximum Multi-
+   However, the words linked to these patterns do not always pre-                               View Entropy Coding. IEEE Trans. Knowl. Data Eng. (2023).
+cisely convey the true semantics of the movements. Accurate la-                            [24] Yan Lin, Huaiyu Wan, Shengnan Guo, and Youfang Lin. 2021. Pre-training Con-
+                                                                                                text and Time Aware Location Embeddings from Spatial-Temporal Trajectories
+beled data is required for more precise alignment effects.                                      for User Next Location Prediction. In AAAI. 4241–4248.
+                                                                                           [25] Yiding Liu, Kaiqi Zhao, Gao Cong, and Zhifeng Bao. 2020. Online Anomalous
+                                                                                                Trajectory Detection with Deep Generative Sequence Modeling. In ICDE. 949–
+References                                                                                      960.
+ [1] Tom B. Brown, Benjamin Mann, Nick Ryder, Melanie Subbiah, Jared Kaplan,               [26] Wannes Meert and Mathias Verbeke. 2018. HMM with non-emitting states for
+     Prafulla Dhariwal, Arvind Neelakantan, Pranav Shyam, Girish Sastry, Amanda                 Map Matching. In ECDA.
+     Askell, Sandhini Agarwal, Ariel Herbert-Voss, Gretchen Krueger, Tom Henighan,         [27] Congcong Miao, Jilong Wang, Heng Yu, Weichen Zhang, and Yinyao Qi. 2020.
+     Rewon Child, Aditya Ramesh, Daniel M. Ziegler, Jeffrey Wu, Clemens Winter,                 Trajectory-User Linking with Attentive Recurrent Network. In AAMAS. 878–886.
+     Christopher Hesse, Mark Chen, Eric Sigler, Mateusz Litwin, Scott Gray, Benjamin       [28] Stephen M Omohundro. 1989. Five balltree construction algorithms. Citeseer.
+     Chess, Jack Clark, Christopher Berner, Sam McCandlish, Alec Radford, Ilya             [29] Ziqi Pang, Ziyang Xie, Yunze Man, and Yu-Xiong Wang. 2023. Frozen trans-
+     Sutskever, and Dario Amodei. 2020. Language Models are Few-Shot Learners. In               formers in language models are effective visual encoder layers. arXiv preprint
+     NeurIPS.                                                                                   arXiv:2310.12973 (2023).
+ [2] Yanchuan Chang, Jianzhong Qi, Yuxuan Liang, and Egemen Tanin. 2023. Con-              [30] Adam Paszke, Sam Gross, Francisco Massa, Adam Lerer, James Bradbury, Gregory
+     trastive Trajectory Similarity Learning with Dual-Feature Attention. In ICDE.              Chanan, Trevor Killeen, Zeming Lin, Natalia Gimelshein, Luca Antiga, Alban
+     2933–2945.                                                                                 Desmaison, Andreas Köpf, Edward Z. Yang, Zachary DeVito, Martin Raison,
+ [3] Ting Chen, Simon Kornblith, Mohammad Norouzi, and Geoffrey E. Hinton. 2020.                Alykhan Tejani, Sasank Chilamkurthy, Benoit Steiner, Lu Fang, Junjie Bai, and
+     A Simple Framework for Contrastive Learning of Visual Representations. In                  Soumith Chintala. 2019. PyTorch: An Imperative Style, High-Performance Deep
+     ICML, Vol. 119. 1597–1607.                                                                 Learning Library. In NeurIPS. 8024–8035.
+ [4] Yile Chen, Xiucheng Li, Gao Cong, Zhifeng Bao, Cheng Long, Yiding Liu,                [31] Alec Radford, Jeffrey Wu, Rewon Child, David Luan, Dario Amodei, Ilya
+     Arun Kumar Chandran, and Richard Ellison. 2021. Robust Road Network Repre-                 Sutskever, et al. 2019. Language models are unsupervised multitask learners.
+     sentation Learning: When Traffic Patterns Meet Traveling Semantics. In CIKM.               OpenAI blog 1, 8 (2019), 9.
+     211–220.                                                                              [32] Colin Raffel, Noam Shazeer, Adam Roberts, Katherine Lee, Sharan Narang,
+ [5] Zebin Chen, Xiaolin Xiao, Yue-Jiao Gong, Jun Fang, Nan Ma, Hua Chai, and                   Michael Matena, Yanqi Zhou, Wei Li, and Peter J. Liu. 2020. Exploring the
+     Zhiguang Cao. 2022. Interpreting Trajectories from Multiple Views: A Hier-                 Limits of Transfer Learning with a Unified Text-to-Text Transformer. J. Mach.
+     archical Self-Attention Network for Estimating the Time of Arrival. In KDD.                Learn. Res. 21 (2020), 140:1–140:67.
+     2771–2779.                                                                            [33] Xubin Ren, Wei Wei, Lianghao Xia, Lixin Su, Suqi Cheng, Junfeng Wang, Dawei
+ [6] Andrew M. Dai and Quoc V. Le. 2015. Semi-supervised Sequence Learning. In                  Yin, and Chao Huang. 2024. Representation Learning with Large Language
+     NeurIPS. 3079–3087.                                                                        Models for Recommendation. In WWW. 3464–3475.
+ [7] Jacob Devlin, Ming-Wei Chang, Kenton Lee, and Kristina Toutanova. 2019. BERT:         [34] Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones,
+     Pre-training of Deep Bidirectional Transformers for Language Understanding.                Aidan N. Gomez, Lukasz Kaiser, and Illia Polosukhin. 2017. Attention is All
+     In NAACL. 4171–4186.                                                                       you Need. In NeurIPS. 5998–6008.
+ [8] Zhengxiao Du, Yujie Qian, Xiao Liu, Ming Ding, Jiezhong Qiu, Zhilin Yang, and         [35] Dong Wang, Junbo Zhang, Wei Cao, Jian Li, and Yu Zheng. 2018. When Will
+     Jie Tang. 2022. GLM: General Language Model Pretraining with Autoregressive                You Arrive? Estimating Travel Time Based on Deep Neural Networks. In AAAI.
+     Blank Infilling. In ACL. 320–335.                                                          2500–2507.
+ [9] Ziquan Fang, Yuntao Du, Xinjun Zhu, Danlei Hu, Lu Chen, Yunjun Gao, and               [36] Haiquan Wang, Jiachen Feng, Leilei Sun, Kaiqiang An, Guoping Liu, Xiang
+     Christian S. Jensen. 2022. Spatio-Temporal Trajectory Similarity Learning in               Wen, Runbo Hu, and Hua Chai. 2020. Abnormal Trajectory Detection Based on
+     Road Networks. In KDD. 347–356.                                                            Geospatial Consistent Modeling. IEEE Access 8 (2020), 184633–184643.
+[10] Ziquan Fang, Yuntao Du, Xinjun Zhu, Danlei Hu, Lu Chen, Yunjun Gao, and               [37] Ronald J. Williams and David Zipser. 1989. A Learning Algorithm for Continually
+     Christian S. Jensen. 2022. Spatio-Temporal Trajectory Similarity Learning in               Running Fully Recurrent Neural Networks. Neural Comput. 1, 2 (1989), 270–280.
+     Road Networks. In KDD. 347–356.                                                       [38] Peilun Yang, Hanchen Wang, Ying Zhang, Lu Qin, Wenjie Zhang, and Xuemin
+[11] Jie Feng, Yong Li, Chao Zhang, Funing Sun, Fanchao Meng, Ang Guo, and Depeng               Lin. 2021. T3S: Effective Representation Learning for Trajectory Similarity
+     Jin. 2018. DeepMove: Predicting Human Mobility with Attentional Recurrent                  Computation. In ICDE. 2183–2188.
+     Networks. In WWW. 1459–1468.                                                          [39] Sean Bin Yang, Chenjuan Guo, Jilin Hu, Jian Tang, and Bin Yang. 2021. Unsu-
+[12] Tao-Yang Fu and Wang-Chien Lee. 2020. Trembr: Exploring Road Networks for                  pervised Path Representation Learning with Curriculum Negative Sampling. In
+     Trajectory Representation Learning. ACM Trans. Intell. Syst. Technol. 11, 1 (2020),        IJCAI. 3286–3292.
+     10:1–10:25.                                                                           [40] Sean Bin Yang, Jilin Hu, Chenjuan Guo, Bin Yang, and Christian S. Jensen. 2023.
+[13] Xu Han, Weilin Zhao, Ning Ding, Zhiyuan Liu, and Maosong Sun. 2022. PTR:                   LightPath: Lightweight and Scalable Path Representation Learning. In KDD.
+     Prompt Tuning with Rules for Text Classification. AI Open 3 (2022), 182–192.               2999–3010.
+[14] Geoffrey E Hinton and Ruslan R Salakhutdinov. 2006. Reducing the dimension-           [41] Di Yao, Gao Cong, Chao Zhang, and Jingping Bi. 2019. Computing Trajectory Sim-
+     ality of data with neural networks. science 313, 5786 (2006), 504–507.                     ilarity in Linear Time: A Generic Seed-Guided Neural Metric Learning Approach.
+[15] Edward J. Hu, Yelong Shen, Phillip Wallis, Zeyuan Allen-Zhu, Yuanzhi Li, Shean             In ICDE. 1358–1369.
+     Wang, Lu Wang, and Weizhu Chen. 2022. LoRA: Low-Rank Adaptation of Large              [42] Di Yao, Chao Zhang, Zhihua Zhu, Jian-Hui Huang, and Jingping Bi. 2017. Tra-
+     Language Models. In ICLR.                                                                  jectory clustering via deep representation learning. In IJCNN. 3880–3887.
+[16] Jiawei Jiang, Dayan Pan, Houxing Ren, Xiaohan Jiang, Chao Li, and Jingyuan            [43] Yu Zheng, Longhao Wang, Ruochi Zhang, Xing Xie, and Wei-Ying Ma. 2008.
+     Wang. 2023. Self-supervised Trajectory Representation Learning with Temporal               GeoLife: Managing and Understanding Your Past Life over Maps. In MDM. 211–
+     Regularities and Travel Semantics. In ICDE. 843–855.                                       212.
+[17] Ming Jin, Shiyu Wang, Lintao Ma, Zhixuan Chu, James Y Zhang, Xiaoming Shi,            [44] Fan Zhou, Qiang Gao, Goce Trajcevski, Kunpeng Zhang, Ting Zhong, and Fengli
+     Pin-Yu Chen, Yuxuan Liang, Yuan-Fang Li, Shirui Pan, et al. 2023. Time-llm:                Zhang. 2018. Trajectory-User Linking via Variational AutoEncoder. In IJCAI.
+     Time series forecasting by reprogramming large language models. arXiv preprint             3212–3218.
+     arXiv:2310.01728 (2023).                                                              [45] Tian Zhou, Peisong Niu, Xue Wang, Liang Sun, and Rong Jin. 2023. One Fits All:
+[18] Diederik P. Kingma and Max Welling. 2014. Auto-Encoding Variational Bayes.                 Power General Time Series Analysis by Pretrained LM. In NeurIPS.
+     In ICLR.
+[19] Dejiang Kong and Fei Wu. 2018. HST-LSTM: A Hierarchical Spatial-Temporal
+     Long-Short Term Memory Network for Location Prediction. In IJCAI. 2341–2347.
+[20] Xiucheng Li, Kaiqi Zhao, Gao Cong, Christian S. Jensen, and Wei Wei. 2018.
+     Deep Representation Learning for Trajectory Similarity Computation. In ICDE.
+     617–628.
+[21] Yaguang Li, Kun Fu, Zheng Wang, Cyrus Shahabi, Jieping Ye, and Yan Liu. 2018.
+     Multi-task Representation Learning for Travel Time Estimation. In KDD. 1695–
+     1704.
+[22] Yuxuan Liang, Kun Ouyang, Yiwei Wang, Xu Liu, Hongyang Chen, Junbo Zhang,
+     Yu Zheng, and Roger Zimmermann. 2022. TrajFormer: Efficient Trajectory
+

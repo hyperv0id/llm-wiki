@@ -7,9 +7,9 @@ tags:
   - representation-learning
   - intelligent-transportation
 created: 2026-06-08
-last_updated: 2026-06-08
-source_count: 1
-confidence: medium
+last_updated: 2026-12-13
+source_count: 4
+confidence: high
 status: active
 ---
 
@@ -49,4 +49,9 @@ GT (2020), Graphormer (2021), and NodeFormer (2022) apply global attention to gr
 
 Many [[traffic-forecasting|traffic forecasting]] models ([[dcrnn|DCRNN]], [[stgcn|STGCN]], [[gwnet|GWNet]]) use GNNs to encode spatial structure. Road network representation learning can be seen as a **pre-training or general-purpose spatial encoding** step that could benefit spatial-temporal forecasting pipelines[^src-hifinet].
 
+与产出可复用路段向量的路线相比，近年轨迹预训练模型对路网语义取舍分成三条路径：[[source-trajmamba|TrajMamba]]（NeurIPS 2025）仅在预训练期用路段与 POI 文本作对比对齐教师，将语义压入轨迹表征而不输出独立路段向量[^src-trajmamba]；[[source-trajcogn|TrajCogn]]（arXiv 2024）直接用路段编号索引查表与一维卷积替代图结构编码，换城需重建词表[^src-trajcogn]；[[source-unitraj|UniTraj]]（NeurIPS 2025）则完全剥离路网与 POI 先验，仅保留经纬度与时间戳以换取跨城市零样本迁移[^src-unitraj]。
+
 [^src-hifinet]: [[source-hifinet]]
+[^src-trajmamba]: [[source-trajmamba]]
+[^src-trajcogn]: [[source-trajcogn]]
+[^src-unitraj]: [[source-unitraj]]

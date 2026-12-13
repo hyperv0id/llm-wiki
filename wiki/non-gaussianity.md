@@ -7,8 +7,8 @@ tags:
   - evaluation
   - data-characterization
 created: 2026-07-13
-last_updated: 2026-07-13
-source_count: 1
+last_updated: 2026-12-13
+source_count: 2
 confidence: medium
 status: active
 ---
@@ -35,7 +35,7 @@ status: active
 
 - 短程场景中 Solar-S 等**高非高斯性**数据集上，概率模型相对定制点预测架构的 CRPS/NMAE 优势更明显[^src-probts]。
 - 长程场景许多数据集非高斯性偏低、趋势/季节更突出，定制 NAR 点架构更占优[^src-probts]。
-- 基础模型侧：MOIRAI（混合预定义分布头）与 Chronos 等在高非高斯性上相对 [[csdi|CSDI]] 的 CRPS 落差更大，说明闭式/混合头对复杂分布表达不足[^src-probts]。
+- 基础模型侧：MOIRAI（混合预定义分布头）与 Chronos 等在高非高斯性上相对 [[csdi|CSDI]] 的 CRPS 落差更大，说明闭式/混合头对复杂分布表达不足[^src-probts]。在异步事件流（Marked Temporal Point Processes）上，[[source-ifnmtpp|IFNMTPP]] 同样指出预设单一分布难以刻画各标记的到达分布，改用非负权重的单调神经网络直接回归合并后的尾部积分，从而在不依赖数值积分或预设分布族的前提下保留任意形状的到达时间分布[^src-ifnmtpp]。
 
 ## 相关特征对照
 
@@ -54,3 +54,4 @@ status: active
 - [[instance-normalization]]
 
 [^src-probts]: [[source-probts]]
+[^src-ifnmtpp]: [[source-ifnmtpp]]

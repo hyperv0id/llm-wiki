@@ -1,0 +1,873 @@
+                                             Quantifying Uncertainty in Deep Spatiotemporal Forecasting
+                                                      Dongxia Wu                                      Liyao Gao                           Xinyue Xiong                      Matteo Chinazzi
+                                                      UC San Diego                          University of Washington                   Northeastern University   Northeastern University
+                                                     La Jolla, CA, USA                          Seattle, WA, USA                          Boston, MA, USA           Boston, MA, USA
+                                                     dowu@ucsd.edu                             marsgao@uw.edu                        xiong.xin@northeastern.edu m.chinazzi@northeastern.edu
+
+                                                                    Alessandro Vespignani                                    Yi-An Ma                           Rose Yu
+                                                                      Northeastern University                             UC San Diego                       UC San Diego
+                                                                         Boston, MA, USA                                La Jolla, CA, USA                  La Jolla, CA, USA
+                                                                    a.vespignani@northeastern.edu                       yianma@ucsd.edu                    roseyu@ucsd.edu
+
+
+
+
+arXiv:2105.11982v2 [cs.AI] 12 Jun 2021
+                                         ABSTRACT                                                                                     1   INTRODUCTION
+                                         Deep learning is gaining increasing popularity for spatiotemporal                            Forecasting the spatiotemporal evolution of time series data is at
+                                         forecasting. However, prior works have mostly focused on point                               the core of data science. Spatiotemporal forecasting exploits the
+                                         estimates without quantifying the uncertainty of the predictions. In                         spatial correlations to improve the forecasting performance for
+                                         high stakes domains, being able to generate probabilistic forecasts                          multivariate time series [10]. Many works have used deep learning
+                                         with confidence intervals is critical to risk assessment and decision                        for spatiotemporal forecasting, applied to various domains from
+                                         making. Hence, a systematic study of uncertainty quantification                              weather [62, 65] to traffic [20, 34] forecasting. However, the major-
+                                         (UQ) methods for spatiotemporal forecasting is missing in the com-                           ity of existing works focus on point estimates without generating
+                                         munity. In this paper, we describe two types of spatiotemporal                               confidence intervals. The resulting predictions fail to provide credi-
+                                         forecasting problems: regular grid-based and graph-based. Then                               bility for assessing potential risks and assisting decision making,
+                                         we analyze UQ methods from both the Bayesian and the frequentist                             which is critical especially in high-stake domains such as public
+                                         point of view, casting in a unified framework via statistical deci-                          health and transportation.
+                                         sion theory. Through extensive experiments on real-world road                                   It is known that deep neural networks are poor at providing un-
+                                         network traffic, epidemics, and air quality forecasting tasks, we                            certainty and tend to produce overconfident predictions [3]. There-
+                                         reveal the statistical and computational trade-offs for different UQ                         fore, uncertainty quantification (UQ) is receiving growing interests
+                                         methods: Bayesian methods are typically more robust in mean pre-                             in deep learning [17, 47, 55, 60]. There are roughly two types of UQ
+                                         diction, while confidence levels obtained from frequentist methods                           methods in deep learning. One leverages frequentist thinking and
+                                         provide more extensive coverage over data variations. Computa-                               focuses on robustness. Perturbations are made to the inference pro-
+                                         tionally, quantile regression type methods are cheaper for a single                          cedure in initialization [16, 32], neural network weights [17], and
+                                         confidence interval but require re-training for different intervals.                         datasets [33, 45]. The other type is Bayesian, which aims to model
+                                         Sampling based methods generate samples that can form multiple                               posterior beliefs of network parameters given the data [24, 28, 43].
+                                         confidence intervals, albeit at a higher computational cost.                                 A common focal point of both approaches is the generalization
+                                                                                                                                      ability of the neural networks. In forecasting, we not only wish to
+                                         KEYWORDS                                                                                     explain in-distribution examples, but also generalize to future data
+                                                                                                                                      with model misspecifications and distribution shifts. Time series
+                                         uncertainty quantification, deep neural networks, spatiotemporal                             data provide the natural laboratory for studying this problem.
+                                         forecasting                                                                                     Spatiotemporal sequence data pose unique challenges to UQ: (1)
+                                                                                                                                      Spatiotemporal dependency: accurate forecasts require models that
+                                         ACM Reference Format:                                                                        can capture both spatial and temporal dependencies. (2) Evaluation
+                                         Dongxia Wu, Liyao Gao, Xinyue Xiong, Matteo Chinazzi, Alessandro Vespig-
+                                                                                                                                      metrics: point estimates often use mean squared error (MSE) as
+                                         nani, Yi-An Ma, and Rose Yu. 2021. Quantifying Uncertainty in Deep Spa-
+                                         tiotemporal Forecasting. In Proceedings of the 27th ACM SIGKDD Con-
+                                                                                                                                      a metric, which only measures the averaged point-wise error for
+                                         ference on Knowledge Discovery and Data Mining (KDD ’21), August 14–                         the sequence. For uncertainty, common metrics such as held-out
+                                         18, 2021, Virtual Event, Singapore. ACM, New York, NY, USA, 11 pages.                        log-likelihood require exact likelihood computation. The number
+                                         https://doi.org/10.1145/3447548.3467325                                                      of possibilities grows exponentially with the length of the sequence.
+                                                                                                                                      (3) Forecasting horizon: the sequential dependency in time series
+                                                                                                                                      often leads to error propagation for long-term forecasting, so does
+                                                                                                                                      uncertainty. Unfortunately, most existing deep UQ methods deal
+                                         Permission to make digital or hard copies of part or all of this work for personal or        with scalar classification/regression problems with a few exceptions.
+                                         classroom use is granted without fee provided that copies are not made or distributed
+                                         for profit or commercial advantage and that copies bear this notice and the full citation    [55] proposes to use concrete dropout for climate down-scaling but
+                                         on the first page. Copyrights for third-party components of this work must be honored.       not for forecasting. [56] proposes a Bayesian neural network based
+                                         For all other uses, contact the owner/author(s).
+                                                                                                                                      on variational inference. Still, a systematic study of UQ methods
+                                         KDD ’21, August 14–18, 2021, Virtual Event, Singapore
+                                         © 2021 Copyright held by the owner/author(s).                                                for spatiotemporal forecasting with deep learning is missing in the
+                                         ACM ISBN 978-1-4503-8332-5/21/08.                                                            data science community.
+                                         https://doi.org/10.1145/3447548.3467325
+   In this paper, we conduct a benchmark study of deep uncertainty       On the other hand, frequentist UQ methods emphasize the robust-
+quantification for spatiotemporal forecasting. We investigate spa-       ness against variations in the data. For instance, [19, 46] propose
+tiotemporal forecasting problems on a regular grid as well as on a       prediction intervals as the forecasting objective. [2] proposed a UQ
+graph. We compare 2 types of UQ methods: frequentist methods             method with bootstrapping using the influence function. This paper
+including Bootstrap, Quantile regression, Spline Quantile regres-        extends previous works and studies the efficacy and efficiency of
+sion and Mean Interval Score regression; and Bayesian methods            various methods for UQ in spatiotemporal forecasts. We defer the
+including Monte Carlo dropout, and Stochastic Gradient Markov            detailed discussion of these methods to Section 4.3. To the best of
+chain Monte Carlo (SG-MCMC). We analyze the properties of both           our knowledge, there does not exist a systematic benchmark study
+frequentist and Bayesian UQ methods, as well as their practical          of these UQ methods for deep spatiotemporal forecasting.
+performances. We further provide a recipe for practitioners when
+tackling UQ problems in deep spatiotemporal forecasting. We ex-          3 DEEP SPATIOTEMPORAL FORECASTING
+perimented with many real-world forecasting tasks to validate our        3.1 Problem Definition
+hypothesis: road network traffic forecasting, epidemic forecasting,
+and air quality prediction.                                              Given multivariate time series X = (X1, · · · , X𝑡 ) of 𝑡 time step,
+   Our contributions include:                                            where X𝑡 ∈ R𝑃 ×𝐷 indicating 𝐷 features from 𝑃 locations. We
+                                                                         also have a spatial correlation matrix 𝐴 ∈ R𝑃 ×𝑃 indicating the
+      • We conduct the first systematic benchmark study for deep         spatial proximity. Deep spatiotemporal forecasting approximates a
+        learning uncertainty quantification (UQ) in the context of       function 𝑓 with deep neural networks such that:
+        multi-step spatiotemporal forecasting.
+                                                                                          𝑓 : (X; 𝐴) → (X𝑡 +1, · · · , X𝑡 +𝐻 ; 𝐴)            (1)
+      • We cast frequentist and Bayesian UQ methods under a uni-
+        fied framework and adapt 6 UQ methods for grid-based and         where 𝐻 is the forecasting horizon.
+        graph-based spatiotemporal forecasting problems.                    Spatiotemporal forecasting exploits spatial correlations to im-
+      • Our study reveals that posterior sampling excels at mean pre-    prove the prediction performance. A popular idea behind existing
+        diction whereas quantile and mean interval score regression      deep learning models is to integrate a spatial embedding of X𝑡 into
+        obtain confidence levels that cover data variations better.      a deep sequence model such as an RNN or LSTM. Mathematically
+      • We also notice that the sample complexity of posterior sam-      speaking, that means to replace the matrix multiplication operator
+        pling is lower than that of the bootstrapping method, poten-     in an RNN with a convolution or graph convolution operator.
+        tially due to posterior contraction [61].                           For grid-based data we can use convolution, which is the key idea
+                                                                         behind ConvLSTM [62]. As the locations are distributed as a grid,
+2 RELATED WORK                                                           we reshape X𝑡 into a tensor of shape 𝑊 × 𝐻 × 𝐷 with 𝑊 × 𝐻 = 𝑃
+                                                                         representing the width and the height of the grid. A convolutional
+2.1 Spatiotemporal Forecasting                                           RNN model becomes:
+Spatiotemporal forecasting is challenging due to the higher-order         h𝑡 +1 = 𝜎 (𝑊 ℎ · h𝑡 +𝑊 𝑥 · X𝑡 ) −→ h𝑡 +1 = 𝜎 (𝑊 ℎ ∗ h𝑡 +𝑊 𝑥 ∗ X𝑡 ) (2)
+dependencies in space, time, and variables. Classic Bayesian statis-
+tical models [10] often require strong modeling assumptions. There       where h𝑡 are the hidden states of the RNN and ∗ is the convolution
+                                                                                          Í Í
+is a growing literature on using deep learning due to its flexibility.   (𝑊 ∗ X) [𝑚, 𝑛] = 𝑖 𝑗 𝑊 [𝑖, 𝑗]X𝑡 [𝑚 − 𝑖, 𝑛 − 𝑗].
+Depending on the geometry of the space, the existing methods               For graph-based data we use graph convolution, leading to graph
+fall into two categories: regular grid-based such as Convolutional       convolutional RNN, similar to the design of DCRNN [34]:
+LSTM [35, 58, 62–64] and graph-based such as Graph Convolutional                            h𝑡 +1 = 𝜎 (𝑊 ∗𝑔 h𝑡 + 𝑊 ∗𝑔 X𝑡 )                   (3)
+LSTM [20, 34, 66]. The high-level idea behind these architectures is
+                                                                         Where ∗𝑔 stands for graph convolution. There are many variations
+to integrate spatial embedding using (Graph) Convolutional neu-
+                                                                         for graph convolution or graph embedding. One example is
+ral networks with deep sequence models such as LSTM. However,
+most existing works in deep learning forecasting only produce                                𝑊 ∗𝑔 X𝑡 = 𝑊 · (𝐷 −1𝐴) · X𝑡                      (4)
+point estimation rather than probabilistic forecasts with built-in       Here 𝐷 ∈ R𝑃 ×𝑃 contains the diagonal element of 𝐴. One can also re-
+uncertainty.                                                             place the random walk matrix 𝐷 −1𝐴 with the normalized Laplacian
+                                                                         matrix 𝐼 − 𝐷 1/2 (𝐷 − 𝐴)𝐷 1/2 as in [29].
+2.2     Uncertainty Quantification                                          These deep learning models are developed only for point esti-
+Two types of deep UQ methods prevail in data science. Bayesian           mation. We will use them as base models to design and compare
+methods model the posterior beliefs of network parameters given          various deep UQ methods for probabilistic forecasts.
+the data. For example, Bayesian neural networks learning (BNN)
+uses approximate Bayesian inference to improve inference effi-           3.2    Evaluation Metrics
+ciency. Wang et al. [57] proposes natural parameter network using        For point estimation, mean squared error (MSE) or mean absolute
+exponential family distributions. Shekhovtsov and Flach [50] pro-        error (MAE) are well-established metrics. But for probabilistic fore-
+poses new approximations for categorical transformations. How-           casts, MSE is insufficient as it cannot characterize the quality of
+ever, these BNNs are focused on classification problems rather than      the prediction confidence. While held-out likelihood is the gold
+forecasting. [55] use concrete dropout for climate downscaling. [56]     standard in the existing UQ literature, it is difficult to use for deep
+proposes a Bayesian deep learning model VI for weather forecasting.      learning as they often do not generate explicit likelihood outputs
+[27]. Instead, we revisit a key concept from statistics and econo-                 4.1     A Unified Framework
+metric called Mean Interval Score [21].                                            We start from a statistical decision theory point of view to exam-
+    Mean Interval Score (MIS) is a scoring function for interval fore-             ine uncertainty quantification. Assume that each datum X and its
+casts. It is also known as Winkler loss [4]. It rewards narrower con-              label Y are generated from a mechanism specified by a probabil-
+fidence or credible intervals and encourages intervals that include                ity distribution with parameter 𝜃 : 𝑝 (Y|X; 𝜃 ). We further assume
+the observations (coverage). From a computational perspective, MIS                 that the parameter 𝜃 is distributed according to 𝑝 (𝜃 ). The goal of a
+is preferred over other scoring functions such as the Brier score                  probabilistic inference procedure is to minimize the statistical risk,
+[8], Continuous Ranked Probability Score (CRPS) [21, 23, 41] as it                 which is an expectation of the loss function over the distribution
+is intuitive and easy to compute. MIS only requires three quantiles                of the data as well as 𝑝 (𝜃 ), the distribution of the class of models
+while CRPS requires integration over all quantiles. From a statistical             considered. Concretely, consider an estimator 𝜃ˆ of 𝜃 , which is a
+perspective, MIS does not constrain the model to be parametric, nor                measurable function of the dataset {X} = {X0, · · · , X𝑁 }. We wish
+does it require explicit likelihood functions. It is therefore better              to minimize its risk:
+suited for comparison across a wide range of methods.                                                              h               i
+    We formally define MIS for estimated upper and lower confidence                                ˆ 𝜃 ) = E ∥𝑓 (𝜃ˆ) − 𝑓 (𝜃 )∥ 2
+                                                                                             Risk(𝜃,
+bounds. For a one-dimensional random variable 𝑍 ∼ P𝑍 , if the                                                        h h                  ii
+estimated upper and lower confidence bounds are 𝑢 and 𝑙, where                                            = E𝜃 E ∥𝑓 (𝜃ˆ) − 𝑓 (𝜃 )∥ 2 𝜃                (5)
+                      𝜌       𝜌
+𝑢 and 𝑙 are the (1 − 2 ) and 2 quantiles for the (1 − 𝜌) confidence                                                h h                       ii
+                                                                                                          = E E𝜃 ∥𝑓 (𝜃ˆ) − 𝑓 (𝜃 )∥ 2 {X} ,            (6)
+interval, MIS is defined using samples 𝑧𝑖 ∼ P𝑍 :
+                               𝑁                                                   where in this paper, function 𝑓 is taken to be the prediction of the
+                           1 ∑︁ n          2
+       MIS𝑁 (𝑢, 𝑙; 𝜌) =           (𝑢 − 𝑙) + (𝑧𝑖 − 𝑢)1 {𝑧𝑖 > 𝑢}                     deep learning model given its parameters.
+                           𝑁 𝑖=1           𝜌                                          When we design an inferential procedure, we can use equation 5
+                                           2                    o                  or equation 6. If we take the procedure of equation 5 and be a
+                                          + (𝑙 − 𝑧𝑖 )1 {𝑧𝑖 < 𝑙 } .
+                                           𝜌                                       frequentist, we first seek the estimator 𝜃ˆ to minimize E[∥ 𝑓 (𝜃ˆ) −
+                                                                                   𝑓 (𝜃 )∥ 2 |𝜃 ]. In practice, we minimize the empirical risk over the
+In the large sample limit, MIS converges to the following expecta-
+                                                                                   training dataset {X}, 𝑁1 𝑖 ∈ {0,··· ,𝑁 } (𝑓 (X𝑖 ; 𝜃ˆ) − Y𝑖 ) 2 , instead of the
+                                                                                                                Í
+tion:
+                                                                                   original expectation that is agnostic to the algorithms.
+ MIS∞ (𝑢, 𝑙; 𝜌) = (𝑢 − 𝑙) + 𝜌2 (E [𝑍 − 𝑢 |𝑍 > 𝑢] + E [𝑙 − 𝑍 |𝑍 < 𝑙]) .                If we take the procedure of equation 6 and be Bayesian, we
+                                                                                   first take the expectation over the distribution of the parameter
+We prove in the following two novel propositions about the con-                    space 𝜃 , conditioning
+                                                                                                       h     on the training idataset {X}. We can find that
+sistency of MIS as a scoring function, which demonstrates that                     minimizing E𝜃 ∥𝑓 (𝜃ˆ) − 𝑓 (𝜃 )∥ 2 {X} is equivalent to taking 𝑓 (𝜃ˆ)
+minimizing MIS will lead to unbiased estimates for the confidence
+                                                                                   to be E𝜃 [𝑓 (𝜃 )]. For a proper prior distribution over 𝜃 , this boils
+intervals. The first proposition is concerned with the consistency
+                                                                                   down to the posterior mean of 𝑓 (𝜃 ). In this work, we also take
+of MIS in the large sample limit and the second studies the finite
+                                                                                   function 𝑓 to be the output of the model.
+sample consistency of it. Proofs for both propositions are deferred
+                                                                                      To quantify uncertainty of the respective approaches, it is impor-
+to Appendix A.
+                                                                                   tant to capture variations in 𝜃 that determine the distribution of the
+    Proposition 1. Assume that the distribution P𝑍 of 𝑍 has a proba-               data. There are two sources of in-distribution uncertainties corre-
+bility density function. Then for (𝑢 ∗, 𝑙 ∗ ) = argmin𝑢>𝑙;𝑢,𝑙 ∈R MIS∞ (𝑢, 𝑙; 𝜌),   sponding to different modes of variations in 𝜃 : effective dimension
+[𝑙 ∗, 𝑢 ∗ ] is the (1 − 𝜌) confidence level.                                       of the estimator 𝜃ˆ being smaller than that of the true 𝜃 , oftentimes
+                                                                                   addressed to as the bias correction problem; and the variance of the
+   Proposition 2. For (𝑢 ∗, 𝑙 ∗ ) = arg min𝑢>𝑙;𝑢,𝑙 ∈R MIS𝑁 (𝑢, 𝑙; 𝜌),              estimator 𝜃ˆ, often approached via parameter calibration. On top of
+[𝑙 , 𝑢 ∗ ] is the (1 − 𝜌) quantile of the empirical distribution formed
+  ∗
+                                                                                   that, we are also faced with distribution shift that poses additional
+by the samples {𝑧 1, · · · , 𝑧 𝑁 }.                                                challenges.
+                                                                                      Frequentist methods aim to directly capture variations in the data.
+   Note from Proposition 2 that the optimal interval for MIS𝑁
+                                                                                   For example, quantile regression explores the space of predictions
+contains 𝜌 portion of the data points, because of the balance it
+                                                                                   within the model class by ensuring proper coverage of the data set.
+strikes between the reward towards narrower intervals and the
+                                                                                   bootstrap method resamples the data set to target both the bias
+penalty towards excluding observations. Next, we describe a unified
+                                                                                   correction and parameter calibration problems, albeit possessing
+framework based on statistical decision theory to better understand
+                                                                                   a potentially high resampling variance. Bayesian methods often
+uncertainty quantification.
+                                                                                   leverage prior knowledge about the distribution of 𝜃 and use MCMC
+                                                                                   sampling to integrate different models to capture both variations
+4    UNCERTAINTY QUANTIFICATION IN                                                 in the parameter space.
+     SPATIOTEMPORAL FORECASTS                                                         In practice, it is important to understand the sample complexity
+We cast uncertainty quantification from frequentist and Bayesian                   (e.g., number of resampling runs in bootstrap or number of MCMC
+perspectives into a single framework. Then we describe both the                    samples) of all methods and how it scales with the model and data
+Bayesian and frequentist techniques to enable deep spatiotemporal                  complexity. For deep learning models, it is also crucial to capture
+forecasting models to generate probabilistic forecasts.                            the trade-off between the variance incurred by the algorithms and
+their computation complexity. To understand the performance of            quantile regression methods have integrated across different models
+the uncertainty quantification methods, we apply the statistically        to quantify the prediction uncertainty and have taken advantage
+consistent metric MIS to measure how well the confidence intervals        of the Bayesian philosophy.
+computed from either frequentist or Bayesian methods capture the             Another solution to alleviate the quantile crossing issue is to
+uncertainty of the predictions given the data. In what follows, we        minimize CRPS by assuming the quantile function to be a piece-
+introduce the computation methods for uncertainty quantification.         wise linear spline with monotonicity [19], a method we call Spline
+                                                                          Quantile regression (SQ). In the experiment, we also included this
+4.2    Frequentist UQ Methods                                             method for comparison.
+We start by describing the frequentist methods. The general idea
+behind them is to directly capture variations in the dataset, either by   4.3    Bayesian UQ Methods
+resampling the data or by learning an interval bound to encompass         We describe the Bayesian approaches to UQ. These methods impose
+the dataset.                                                              a prior distribution over the class of models and average across
+   Bootstrap. The (generalized) bootstrap method [15] randomly            them, either via MCMC sampling or variational approximations.
+generates in each round a weight vector over the index set of the             Stochastic Gradient MCMC (SG-MCMC) To estimate expec-
+data. The data are then resampled according to the weight vector.         tations or quantiles according to the posterior distribution over the
+With every resampled dataset, we retrain our model and generate           parameter space, we use SG-MCMC [38, 59]. We find in practice
+predictions. Using the predictions from different retrained models,       that the stochastic gradient thermostat method (SGNHT) [12, 49] is
+                                                            𝜌         𝜌
+we infer the (1 − 𝜌) confidence interval from the (1 − 2 ) and 2          particularly useful in controlling the stochastic gradient noise. This
+quantiles based on Proposition 2. The quantiles can be estimated          is consistent with the observation in [24] where stochastic gradient
+using the order statistics of Monte Carlo samples.                        thermostat method is applied to an i.i.d. image classification task.
+   MIS Regression For a fixed confidence level 𝜌, we can directly             To generate samples of model parameters 𝜃 (with a slight abuse
+minimize MIS to obtain estimates of the confidence intervals. Specif-     of notation) according to SGNHT, we first denote the loss function
+ically, we use MIS as a loss function for deep neural networks, we        (or the negative log-likelihood) over a minibatch of data as L   e(𝜃 ).
+use a multi-headed model to jointly output the upper bound 𝑢 (𝑥),         We then introduce hyper-parameters including the diffusion coeffi-
+lower bound 𝑙 (𝑥), and the prediction 𝑓 (𝑥) for a given input 𝑥, and      cients 𝐴 and the learning rate ℎ and make use of auxiliary variables
+minimize the neural network parameter 𝜃 :                                 𝑝 ∈ R𝑑 and 𝜉 ∈ R in the algorithm. We randomly initialize 𝜃 , 𝑝,
+   𝐿MIS (𝑦, 𝑢 (𝑥), 𝑙 (𝑥), 𝑓 (𝑥); 𝜃, 𝜌)                                    and 𝜉 and update according to the following update rule.
+           n
+    = min E (𝑥,𝑦)∼D [(𝑢 (𝑥) − 𝑙 (𝑥)) + 𝜌2 (𝑦 − 𝑢 (𝑥))1 {𝑦 > 𝑢 (𝑥)}
+                                                                                    
+                                                                                    
+                                                                                     𝜃𝑘+1 = 𝜃𝑘 + 𝑝𝑘 ℎ
+                                                                                        𝑘+1 = 𝑝𝑘 − ∇ L (𝜃 )ℎ − 𝜉𝑘 𝑝𝑘 ℎ + N (0, 2𝐴ℎ)
+       𝜃
+                                                                                    
+                                                                                     𝑝
+                                                                                                     e
+                                                          o                                           T𝑝                                     (9)
+                                                                                                    𝑝
+             + 𝜌2 (𝑙 (𝑥) − 𝑦)1 {𝑦 < 𝑙 (𝑥)} + |𝑦 − 𝑓 (𝑥)|]                                             𝑘 𝑘
+                                                                                     𝜉𝑘+1 = 𝜉𝑘 + 𝑑 − 1 ℎ.
+                                                                   (7)              
+                                                                                    
+                                                                                    
+                                                                                    
+   Here 1 {·} is an indicator function, which can be implemented
+using the identity operator over the larger element in Pytorch.           Upon convergence of the above algorithm at 𝐾-th step, 𝜃 𝐾 follows
+   Quantile Regression We can use the one-sided quantile loss             the distribution of the posterior. We run parallel chains to gener-
+function [31] to generate predictions for a fixed confidence level        ate different samples according to the posterior and quantify the
+𝜌. Given an input 𝑥, and the output 𝑓 (𝑥) of a neural network,            prediction uncertainty.
+parameterized by 𝜃 , quantile loss is defined as follows:                    Approximate Bayesian Inference SG-MCMC can be compu-
+                                                                          tationally expensive. There are also approximate Bayesian inference
+        𝐿Quantile (𝑦, 𝑓 (𝑥); 𝜃, 𝜌)                                        methods introduced to accelerate the inference procedures [14, 40].
+                n                                        o                In particular, the Monte Carlo (MC) drop-out method sets some of
+         = min E (𝑥,𝑦)∼D [(𝑦 − 𝑓 (𝑥))(𝜌 − 1 {𝑦 < 𝑓 (𝑥)}]           (8)
+             𝜃                                                            the network weights to zero according to a prior distribution [18].
+ Quantile regression behaves similarly as the MIS regression method.      This method serves as a simple alternative to variational Bayes
+Both methods generate one confidence interval per time. Similar           methods which approximate the posterior [7, 22, 37, 47, 48]. We
+ideas of directly optimizing the prediction interval using different      use the popular MC dropout [18] method in the experiments.
+variations of quantile loss have also been explored by Kivaranovic
+et al. [30], Pearce et al. [46], Tagasovska and Lopez-Paz [52].           4.4    A Recipe for UQ in Practice
+   One caveat of these methods is that different predicted quantiles      The above-mentioned UQ methods have different properties. Table 1
+can cross each other due to variations given finite data. This will       shows an overall comparison of different UQ methods for deep
+lead to a strange phenomenon when the size of the data set and            spatiotemporal forecasting. The relative computation budget is
+the model capacity is limited: the higher confidence interval does        displayed in the “Computation” row. The numbers represent the
+not contain the interval of lower confidence level or even the point      numbers of parallel cores required to finish computation within
+estimate. One remedy for this issue is to add variations in both the      the same amount of time.
+data and the parameters to increase the effective data size and model        It is worth noting that when comparing computational budgets,
+capacity. In particular, during training, we can use different subsets    we assume only one level of confidence (usually 95%) is estimated. If
+of data and repeat the random initialization from a prior distribution    𝑛 confidence levels are required, then the computation complexity
+to form an ensemble of models. In this way, our modified MIS and          of quantile regression and MIS regression multiplies by 𝑛, whereas
+      Method       Bootstrap   Quantile   SQ   MIS   MC Dropout   SG-MCMC
+    Computation       25          1       1     1        1          25
+    Small sample      ×           ×       ×     ×        ×           ✓                                               1
+    Consistency       ✓           ×       ×     ×        ×           ✓                          𝑃𝑀2.5𝑘 = Í         1
+                                                                                                                                              (10)
+      Accuracy        ✓           ✓       ✓     ✓        ✓          ✓✓                                        𝑖 𝑑 2 +𝜖 𝑃𝑀2.5𝑖
+     Uncertainty      ×           ✓       ×    ✓✓        ×           ✓                                           𝑖,𝑘
+
+Table 1: Comparison of different deep uncertainty quantifi-                    Here 𝑑 1,𝑐𝑒𝑙𝑙 is the distance between station i and the grid cell k.
+cation methods for forecasting. Double check marks repre-                   𝜖 is introduced to prevent divide-by-zero error.
+sent robustly highest performance in experiments.                               METR-LA Road Network Traffic. The METR-LA [26] dataset con-
+                                                                            tains 4 months vehicle speed information from loop detector sen-
+the computational budgets for the rest of the methods remain un-
+                                                                            sors in Los Angeles County highway system. The maximum speed
+changed. Through our experiments, we provide the following recipe
+                                                                            limit on most California highways is 65 miles per hour. The task
+for practitioners.
+                                                                            is to forecast the traffic speed for 207 sensors simultaneously. We
+     • Large data, sufficient computation: We recommend SG-                 build the spatial correlation matrix 𝐴 using road network distances
+       MCMC and bootstrap as both methods generate accurate                 between sensors 𝑣𝑖 and 𝑣 𝑗 and a Gaussian kernel:
+       predictions, high-quality uncertainty quantification, which
+                                                                                                             𝑑 (𝑣𝑖 , 𝑣 𝑗 ) 
+       means the corresponding MIS is small, and have asymptotic
+                                                                                                  𝐴𝑖 𝑗 = exp −
+       consistency.                                                                                              𝜎2
+     • Large data, limited computation: We recommend MIS                       COVID-19 Incident Death. The COVID-19 dataset contains re-
+       and quantile regression. Both of them prevail in providing           ported deaths from Johns Hopkins University [13] and the death
+       accurate results with high-quality uncertainty quantification.       predictions from a mechanistic, stochastic, and spatial metapopula-
+     • Small data: Bayesian learning with SG-MCMC can have                  tion epidemic model called Global Epidemic and Mobility Model
+       an advantage here. By choosing a proper prior, SG-MCMC               (GLEAM) [5, 6, 9, 11, 53, 69]. Both data are recorded for the 50 US
+       can lead to better generalization. Frequentist methods are           states during the period from May 24th to Sep 12th, 2020. We use the
+       often inferior with very limited samples, especially for mean        residual between the reported death and the corresponding GLEAM
+       prediction, see experiments for more details.                        predictions to train the model (http://covid19.gleamproject.org/).
+     • Asymptotic consistency: Both bootstrap and SG-MCMC                      We construct the spatial correlation matrix 𝐴 using air traffic
+       methods are asymptotically consistent, making them the de-           between different states. Each element in the matrix is the av-
+       fault choice when the computational budget and the dataset           erage number of passengers traveling between two states daily.
+       are sufficient. When the computational budget is restrictive,        The air traffic data were obtained from the Official Aviation Guide
+       the comparison is about sample complexity: the number of             (OAG) and the International Air Transportation Association (IATA)
+       bootstrap resampling versus the number of MCMC chains                databases (updated in 2021) [25, 44]. See Appendix B.2 for details.
+       determines which method needs more parallel computing
+       resources. We found in our experiments that the sample               5.2    Experiment Setup
+       complexity of bootstrap is consistently higher than that of
+       posterior sampling.                                                  For all experiments, we start with a deep learning point estimate
+                                                                            model (Point) based on Sec. 3.1. We use as deep learning models
+5      EXPERIMENTS                                                          ConvLSTM [62] for grid-based data and DCRNN [34] for graph-
+                                                                            based data. Then we modify and adapt the deep learning models to
+We benchmark the performance of both frequentist and Bayesian
+                                                                            incorporate 6 different UQ methods as in Sec.4.
+UQ methods on many spatiotemporal forecasting applications, in-
+                                                                               For the ConvLSTM model [62], we follow the best setting re-
+cluding air quality PM2.5, road network traffic, and COVID-19
+                                                                            ported in [36] with 3 × 3 filter, 256 hidden states, and 2 layers. We
+incident deaths. Air quality PM2.5 is on a regular grid, while traffic
+                                                                            applied early stopping, autoregressive learning, and gradient clip-
+and COVID-19 are on graphs.
+                                                                            ping [67] to improve the generalization. As PM2.5 is closely related
+                                                                            to weather, we use a combined loss
+5.1      Datasets
+   Air Quality PM 2.5. The air quality PM 2.5 dataset contains hourly                   L = 𝑀𝐴𝐸 (𝑤𝑒𝑎𝑡ℎ𝑒𝑟 ) × 0.2 + 𝑀𝐴𝐸 (𝑃𝑀2.5)
+weather and air quality data in Beijing provided by the KDD com-
+                                                                               For the DCRNN model, we use the exact setting in [34] for the
+petition of 2018 1 . The weather data is at the grid level (21 × 31),
+                                                                            traffic dataset and use calibrated network distance to construct
+which contains temperature, pressure, humidity, wind direction,
+                                                                            the graph. We applied early stopping, curriculum learning, and
+and wind speed, forming a 21 × 31 × 5 tensor at each timestamp.
+                                                                            gradient clipping [67] to improve the generalization. For the COVID-
+The air quality data is from 35 stations in Beijing. The air quality
+                                                                            19 dataset, we chose to forecast the residual rather than directly
+index we considered is PM2.5 measured in micrograms per cubic
+                                                                            predicting the death number because the latter has lower accuracy
+meter of air (𝜇𝑔/𝑚 3 ). According to the air quality index provided
+                                                                            due to limited samples, see Sec. 6.2 for quantitative comparisons.
+by the U.S. Environmental Protection Agency [54], the air quality
+                                                                               We report the mean absolute error (MAE) as a point estimate
+is unhealthy from 101 to 300, and hazardous from 301 to 500. We
+                                                                            metric. For UQ metric, we use MIS suggested in Sec 3.2 for 95% con-
+follow the setting in [36] to map PM2.5 to grid-based data using
+                                                                            fidence intervals. As MIS combines both the interval and coverage,
+the weighted average over stations:
+                                                                            we also report the interval score, which is the average difference
+1 https://www.biendata.xyz/competition/kdd_2018/                            between the upper and lower bounds.
+                    Horizon H         Metric        Point   Bootstrap (F)      Quantile (F)     SQ (F)    MIS(F)   MC Dropout (B)   SG-MCMC (B)
+                                                                            Air Quality PM 2.5
+                                        MAE         22.93       22.27             24.89          23.35     24.41        22.11          21.83
+                    first 12 hrs        MIS          —         469.36            157.53         188.30    147.68       736.50          223.63
+                                   Interval width    —          28.80            115.25          82.45    137.34        8.47            57.44
+                                        MAE         25.17       23.37             26.25          24.67     25.93        24.42          23.10
+                    first 24 hrs        MIS          —         515.51            171.12         217.34    156.02       828.42          279.21
+                                   Interval width    —          35.35            121.51          84.39    141.74        8.46            56.22
+                                        MAE         26.77       25.69             27.82          26.47     30.20        26.03          24.73
+                   total 48 hrs         MIS          —         531.19            189.35         253.15    179.96       881.05          315.34
+                                   Interval width    —          31.43            130.17          90.09    151.61        9.16            55.66
+                                                                            METR-LA Traffic
+                                        MAE         2.38        2.63               2.43           2.67     2.63         2.47           2.32
+                      15 min            MIS          —         39.76              18.32          29.04    18.26        27.61           32.21
+                                   Interval width    —         5.80               12.42          8.38     12.46        8.99            8.73
+                                        MAE         2.73        3.19               2.79           3.10     3.08         2.94           2.54
+                      30 min            MIS          —         38.48              21.54          40.93    21.09        33.38           31.87
+                                   Interval width    —         7.86               13.48          8.37     13.99        11.10           12.62
+                                        MAE         3.14        3.99               3.19           3.75     3.65         3.70           3.00
+                      1 hour            MIS          —         38.58              25.74          60.56    24.33        43.11           30.35
+                                   Interval width    —         11.65              14.50          8.38     15.55        14.46           18.79
+                                                                       COVID-19 Incident Death
+                                        MAE         34.32       32.57             36.63          34.42     39.03        34.27          29.72
+                        1W              MIS          —         856.87            413.37         1049.69   427.53       790.24          563.77
+                                   Interval width    —          32.48            190.98          23.73    227.19        47.79          47.05
+                                        MAE         33.72       32.38             36.81          34.03     36.35        33.64          27.65
+                        2W              MIS          —         762.55            363.14         1010.97   379.27       686.43          599.14
+                                   Interval width    —          36.25            219.06          24.46    260.24        55.93          45.45
+                                        MAE         41.37      40.33              44.29          41.24     43.15        41.26          34.62
+                        3W              MIS          —        1028.63            411.05         1292.98   402.46       905.66          821.71
+                                   Interval width    —         39.95             242.47          24.16    291.96        62.39           46.16
+                                        MAE         42.37      41.71              46.20          41.79     44.45        42.28          40.66
+                        4W              MIS          —        1035.26            455.27         1303.02   428.82       891.45          852.26
+                                   Interval width    —         43.61             262.09          23.85    316.13        67.52           47.58
+Table 2: Performance comparison of 6 different UQ methods applied to grid-based air quality PM2.5, graph-based traffic and
+COVID-19 incident death forecasting. (F) indicates frequentist methods and (B) standards for Bayesian methods. We compare
+these methods using the mean absolute error (MAE), the mean interval score (MIS), and the width of the confidence bounds.
+
+5.3    Implementation Details                                                                SG-MCMC We set the learning rate of SG-MCMC ℎ = 5𝑒 −4 , as
+We adapt ConvLSTM and DCRNN to implement various UQ meth-                                 defined in Eqn. 9, and we selected a Gaussian prior 𝜃 ∼ N (0, 4.0)
+ods with the following parameter settings.                                                with random initialization as 𝜃 0 ∼ N (0, 0.2). We selected different
+   Bootstrap We randomly dropped 50% of training data while                               priors and initialization parameters around the choices above. The
+keeping the original validation and testing data. We obtain 25 sam-                       performances are fairly stable for different choices as long as the
+ples for constructing mean prediction and confidence intervals.                           model would not diverge (e.g., random initialization variance too
+   Quantile regression We apply the pinball loss function [31]                            large). We note here a symmetric Gamma prior could also work in
+with the corresponding quantile (0.025, 0.5, 0.975). The model and                        this case with 𝜃 ∼ Γ(0.1, 1). We apply early stopping at epoch 50,
+learning rate setup is the same as point estimation.                                      and it helps to improve the generalization on testing set. Our result
+   SQ regression We use the linear spline quantile function to ap-                        is averaged from 25 posterior samples.
+proximate a quantile function and use the CRPS as the loss function.                         We use V100 GPUs to perform all the experiments. In addition
+For every point prediction, there are 11 trained parameters to con-                       to the MAE and MIS scores discussed in section 3.2, we also include
+struct the quantile function. The 1st parameter is the intercept term.                    the widths of the confidence bounds to demonstrate the coverage.
+The next 5 can be transformed to the slopes of 5 line segments. The                       5.4      Forecasting Performances
+last 5 can be transformed to a vector of the 5 knots’ positions. The                      Table 2 compares the forecasting performances for 6 UQ methods
+model and learning rate setup is the same as point estimation.                            across three different applications: (1) PM 2.5 forecasting for next 12
+   MIS regression We combine MAE with MIS (equation 7) and                                - 48 hours on the hourly recorded weather and air quality dataset,
+directly minimize this loss function. The model and learning rate                         (2) 15min - 1 hour ahead traffic speed forecasting on METR-LA
+setup is the same as [34].                                                                and (3) four weeks ahead mortality forecasting on COVID-19. Per-
+   MC Dropout We implement the algorithm provided by [70] and                             formances for air quality are aggregated for the entire sequence
+simplify the model by only considering the model uncertainty. We                          following the KDD competition standard. Others are reported with
+apply random dropout through the testing process with 5% drop                             the corresponding timestamp.
+rate and iterate 50 times to achieve a stable prediction. The result                         Across the applications, we observe Bayesian method (SG-MCMC)
+for comparison averages the performance of 10 trails.                                     leads to better prediction accuracy in MAE, even outperforming the
+                                                                                         Truth                 Quantile               SG-MCMC                                                                                                                                                 Truth                  Quantile             SG-MCMC
+                         400                                                                                                                                                                              70                                                                                       70
+                                                                                           400                                                                                                                                                                                                     60
+
+
+
+
+         PM2.5 ( g/m3)
+                                                                                                                                                                                                          60
+                         300                                                                                                                                                                                                                                                                       50
+
+
+                                                                                                                                                                                             mile/hour
+                                                                                           300
+                                                                                                                                                                                                          50                                                                                       40
+                         200                                                               200
+                                                                                                                                                                                                          40                                                                                       30
+                         100                                                               100                                                                                                                                                                                                     20
+                                                                                                                                                                                                          30
+                           0                                                                   0                                                                                                                                                                                                   10
+                               03/01 03/05       03/10             03/15   03/20 03/24             03/01 03/05       03/10   03/15     03/20 03/24                                                             0                              5           10   15              20        24             0        5        10         15    20   24
+                                                                                    date                                                                                                                                                                                                  hour
+Figure 1: 12 hours ahead (Left) and 24 hours ahead (Right)                                                                                                                   Figure 2: 15 min ahead traffic forecasting over the 24 hour
+Air quality PM 2.5 forecasting over 24 day time span on a ran-                                                                                                               time span on two selected sensors. Left: regular hour traffic.
+domly selected grid cell.                                                                                                                                                    Right: rush hour traffic.
+                                                                                                                                                                                                                                                  Truth                   Quantile                          SG-MCMC
+                                                                                  US                                                 US-TX                                 US-CA                                                             US-FL                                                  US-AZ
+                                                                                                                                                                                             1500                                                                       1200
+                                                                                                              2000
+                                                       12500                                                                                              1250                                                                                                          1000
+                                                                                                                                                                                             1250
+                                                       10000                                                  1500                                        1000                               1000                                                                        800
+                                                            7500                                              1000                                         750                                750                                                                        600
+                                                            5000                                                                                           500                                500                                                                        400
+                                                                                                               500
+                                                                                                                                                                                                                                                                         200
+
+
+
+
+                                             weekly death
+                                                            2500                                                                                           250                                250
+                                                                                                                 0                                                                              0                                                                          0
+                                                                    23      27            32             37          23      27              32      37          23   27           32   37           23                27                            32         37              23            27            32            37
+
+                                                                                 US-GA                         800
+                                                                                                                                     US-IL                                 US-NJ                                                             US-NY                                                  US-MA
+                                                            1000                                                                                           800                                                                                                           800
+                                                                                                                                                                                              600
+                                                             800                                               600                                         600                                                                                                           600
+                                                             600                                               400                                                                            400
+                                                                                                                                                           400                                                                                                           400
+                                                             400
+                                                                                                               200                                         200                                200                                                                        200
+                                                             200
+                                                               0                                                 0                                           0                                   0                                                                         0
+                                                                    23      27            32             37          23      27              32      37          23   27           32   37           23                27                            32         37              23            27            32            37
+                                                       week number
+Figure 3: One week ahead COVID-19 incident death forecasting at the country level and 9 states in the United States with the
+heaviest death tolls from week 23 to week 37.
+point estimation models. On the other hand, frequentist methods                                                                                                                forecasting, quantile regression suffers from limited amount of sam-
+generally outperform Bayesian methods for the inference of 95%                                                                                                                 ples, occasionally resulting in poor performances in states including
+confidence intervals in MIS.                                                                                                                                                   Texas (US-TX) and New Jersey (US-NJ).
+   In specific, directly minimizing MIS score function achieves the
+best performance in MIS, which is expected. Quantile regression has                                                                                                            6 ABLATION STUDY
+a similar performance to the MIS-regression, but under-performs                                                                                                                6.1 Sample Complexity: Bootstrap and
+in both MAE and MIS. SQ enjoys good prediction accuracy, but
+has a larger MIS score compared to MIS-regression. MC dropout
+                                                                                                                                                                                   SG-MCMC
+has relatively good MAE, but the MIS scores are often the highest                                                                                                              Both bootstrap and SG-MCMC provide asymptotic consistency. Yet
+among all UQ methods.                                                                                                                                                          the sample complexities are often large for complex datasets. It is
+   We note that bootstrap still under-performs most methods due to                                                                                                             clear from Figure 4 that the MIS score decreases as more Monte
+the limited amount of samples we have. SQ regression helps avoid                                                                                                               Carlo samples are drawn for both the bootstrap method and SG-
+the confidence interval crossing issue. However, it suffers from a                                                                                                             MCMC posterior sampling method, indicating that sample variance
+large MIS due to the small number of knots for linear spline quantile                                                                                                          is a major contribution to the inaccuracies. More importantly, we ob-
+function construction. For MC dropout, its prediction accuracy is                                                                                                              serve that the MIS score decreases faster with SG-MCMC than with
+relatively robust but its MIS is unsatisfactory.                                                                                                                               bootstrap, signaling a smaller sample complexity for SG-MCMC.
+                                                                                                                                                                                                                                             1.00                                                                          SG-MCMC
+                                                                                                                                                                                                                                                                                                                           Bootstrap
+
+
+
+
+                                                                                                                                                                                                                   MIS decrease percentage
+                                                                                                                                                                                                                                             0.95
+
+
+5.5    Forecasts Visualization                                                                                                                                                                                                               0.90
+
+                                                                                                                                                                                                                                             0.85
+We visualize the forecasts of Quantile regression (F) and SG-MCMC
+(B) for three different tasks in Figure 1, 2, 3. Black solid lines indicate                                                                                                                                                                  0.80
+
+the ground truth. Green lines are the quantile regression predictions                                                                                                                                                                        0.75
+
+and orange lines are the forecasts from SG-MCMC. The shades                                                                                                                                                                                  0.70
+                                                                                                                                                                                                                                                      0             2                4                  6            8          10
+represent the estimated 95% confidence intervals. In general, we can                                                                                                                                                                                            Number of Monte Carlo samples
+
+see that Bayesian method SG-MCMC generates mean predictions                                                                                                                    Figure 4: MIS of Bootstrap and SG-MCMC with increasing
+much closer to the ground truth but often comes with narrower                                                                                                                  number of samples for COVID forecasting.
+credible intervals. For example, in PM 2.5 prediction, the confidence
+intervals of SG-MCMC fail to cover the ground truth for both 24
+                                                                                                                                                                               6.2           COVID-19 models: mechanistic, deep
+and 48 hours prediction on 03/06 to 03/08.                                                                                                                                                   learning and hybrid
+    On the other hand, frequentist method quantile regression typi-                                                                                                            For COVID-19 mortality forecasting, we have limited amount of
+cally captures the true values with wider confidence interval bounds.                                                                                                          data, which is insufficient to train a deep model. Instead, we train
+This corresponds to its low MIS score reported in Table 2. Among                                                                                                               our model on the residual between the reported death and the cor-
+all the tasks, the confidence interval bounds of quantile regression                                                                                                           responding GLEAM predictions, leading to a hybrid method called
+generally capture ground truth with 95% probability. For COVID-19                                                                                                              DeepGLEAM. Essentially, DeepGLEAM is learning the correction
+term in the mechanistic GLEAM model. An alternative approach is                                            computation, Bayesian methods are typically more robust in mean
+to directly train our model on the raw incident death counts, which                                        predictions, while frequentist methods are more effective in cover-
+we refer as Deep.                                                                                          ing variations in the data. It is of interest to understand how to best
+   Table 3 shows the RMSE comparison among these models for                                                combine Bayesian credible intervals with frequentist confidence
+four weeks ahead forecasting. We can see that DeepGLEAM outper-                                            intervals to excel in both mean predictions and confidence bounds.
+form the mechanics GLEAM model while the Deep model is much                                                Another future direction worth exploring is how to explicitly make
+worse w.r.t point estimates. In fact, there is a 6.6% improvement for                                      use of the spatiotemporal structure of the data in the inference pro-
+DeepGLEAM and 17% improvement for DeepGLEAM on average                                                     cedures. Current methods we analyze treats minibatches of data as
+from GLEAM.                                                                                                i.i.d. samples. For longer time series with a graph structure, it would
+                                                                                                           be interesting to leverage the spatiotemporal nature of the data to
+                           Horizon 𝐻           DeepGLEAM                    Deep        GLEAM              construe efficient inference algorithms [1, 2, 39]. One limitation
+                              1W                  66.03                     239.94       73.59             of current method is that the confidence interval does not reflect
+                                2W                      57.67               213.31          65.46          the prediction accuracy. We hypothesize this is due to the limited
+                                3W                      70.12               189.49          73.75          samples and complexity of the dynamics.
+                                4W                      70.75               161.88          70.16
+                                                                                                           ACKNOWLEDGEMENT
+Table 3: RMSE comparison of different approaches for
+COVID-19 mortality forecasting                                                                             This work was supported in part by AWS Machine Learning Re-
+                                                                                                           search Award, Google Faculty Award, NSF Grant #2037745, and
+   In Figure 5, we visualize the predictions from these three differ-                                      the DARPA W31P4Q-21-C-0014. D.W. acknowledges support from
+ent methods: Deep, GLEAM, and DeepGLEAM models in California.                                              the HDSI Ph.D. Fellowship. M.C. and A.V. acknowledge support
+The input data (for training or validation) are from weeks before 34,                                      from grants HHS/CDC 5U01IP0001137, HHS/CDC 6U01IP001137,
+and we start the prediction from week 34, labeled by the vertical                                          and from Google Cloud Research Credits program. The findings
+dash line. It can be observed that the Deep model fails to predict                                         and conclusions in this study are those of the authors and do not
+the dynamics of COVID-19 evolution. One reason for this phe-                                               necessarily represent the official position of the funding agencies,
+                                                                                                           the National Institutes of Health, or the U.S. Department of Health
+                                Truth
+                       1,000
+                                GLEAM                                                                      and Human Services.
+                                DeepGLEAM
+                                Deep
+                        800
+
+
+
+
+       weekly deaths
+                        600                                                                                REFERENCES
+                                                                                                            [1] Chris Aicher, Yi-An Ma, Nick Foti, and Emily B. Fox. 2017. Stochastic gradient
+                        400
+                                                                                                                MCMC for state space models. SIAM Journal on Mathematics of Data Science
+                        200                                                                                     (SIMODS) 1 (2017), 555–587.
+                               23   24   25   26   27   28   29   30   31    32   33   34   35   36   37    [2] AM Alaa and M van der Schaar. 2020. Frequentist Uncertainty in Recurrent
+                                                             week number                                        Neural Networks via Blockwise Influence Functions. In ICML.
+Figure 5: One week ahead COVID-19 forecasts visualization                                                   [3] Dario Amodei, Chris Olah, Jacob Steinhardt, Paul Christiano, John Schulman, and
+                                                                                                                Dan Mané. 2016. Concrete problems in AI safety. arXiv preprint arXiv:1606.06565
+in California. Comparison shown for GEAM, DeepGLEAM                                                             (2016).
+and Deep models.                                                                                            [4] Ross Askanazi, Francis X Diebold, Frank Schorfheide, and Minchul Shin. 2018.
+                                                                                                                On the comparison of interval forecasts. Journal of Time Series Analysis 39, 6
+nomenon is the distribution shifts in the epidemiology dynamics.                                                (2018), 953–965.
+With limited data, deep neural networks do not have enough in-                                              [5] Duygu Balcan, Vittoria Colizza, Bruno Gonçalves, Hao Hu, José J Ramasco, and
+                                                                                                                Alessandro Vespignani. 2009. Multiscale mobility networks and the spatial
+formation to guide their predictions. On the other hand, GLEAM                                                  spreading of infectious diseases. Proceedings of the National Academy of Sciences
+and DeepGLEAM leverage mechanistic knowledge about disease                                                      106, 51 (2009), 21484–21489.
+transmission dynamics as inductive bias to infer the underlying                                             [6] Duygu Balcan, Bruno Gonçalves, Hao Hu, José J Ramasco, Vittoria Colizza,
+                                                                                                                and Alessandro Vespignani. 2010. Modeling the spatial spread of infectious
+dynamics change.                                                                                                diseases: The GLobal Epidemic and Mobility computational model. Journal of
+                                                                                                                computational science 1, 3 (2010), 132–145.
+6.3    Anatomy of the performance: Coverage                                                                 [7] Charles Blundell, Julien Cornebise, Koray Kavukcuoglu, and Daan Wierstra. 2015.
+                                                                                                                Weight Uncertainty in Neural Network. In ICML. 1613–1622.
+       versus accuracy                                                                                      [8] Glenn W Brier. 1950. Verification of forecasts expressed in terms of probability.
+                                                                                                                Monthly weather review 78, 1 (1950), 1–3.
+We conclude from Table 2 that in all the experiments we perform,                                            [9] Matteo Chinazzi, Jessica T. Davis, Marco Ajelli, Corrado Gioannini, Maria Litvi-
+better performance in MIS is related to not only higher accuracy                                                nova, Stefano Merler, Ana Pastore y Piontti, Kunpeng Mu, Luca Rossi, Kaiyuan
+but also larger confidence bounds. This phenomenon indicates that                                               Sun, Cécile Viboud, Xinyue Xiong, Hongjie Yu, M. Elizabeth Halloran, Ira M.
+                                                                                                                Longini, and Alessandro Vespignani. 2020. The effect of travel restrictions on
+the deep learning models we consider in this paper generally tend                                               the spread of the 2019 novel coronavirus (COVID-19) outbreak. Science 368, 6489
+to be overconfident and benefit greatly from better capturing of all                                            (2020), 395–400.
+                                                                                                           [10] Noel Cressie and Christopher K Wikle. 2015. Statistics for spatio-temporal data.
+sources of variations in the data.                                                                              John Wiley & Sons.
+                                                                                                           [11] Jessica T Davis, Matteo Chinazzi, Nicola Perra, Kunpeng Mu, Ana Pastore y Pio-
+7     CONCLUSION                                                                                                ntti, Marco Ajelli, Natalie E Dean, Corrado Gioannini, Maria Litvinova, Stefano
+                                                                                                                Merler, Luca Rossi, Kaiyuan Sun, Xinyue Xiong, M. Elizabeth Halloran, Ira M
+We conduct benchmark studies on uncertainty quantification in                                                   Longini, Cécile Viboud, and Alessandro Vespignani. 2020. Estimating the estab-
+deep spatiotemporal forecasting from both Bayesian and frequen-                                                 lishment of local transmission and the cryptic phase of the COVID-19 pandemic
+                                                                                                                in the USA. medRxiv (2020).
+tist perspectives. Through experiments on air quality, traffic and                                         [12] Nan Ding, Youhan Fang, Ryan Babbush, Changyou Chen, Robert D Skeel, and
+epidemics datasets, we conclude that, with a limited amount of                                                  Hartmut Neven. 2014. Bayesian sampling using stochastic gradient thermostats.
+     In NIPS. 3203–3211.                                                                     [45] Ian Osband, Charles Blundell, Alexander Pritzel, and Benjamin Van Roy. 2016.
+[13] Ensheng Dong, Hongru Du, and Lauren Gardner. 2020. An interactive web-based                  Deep Exploration via Bootstrapped DQN. In NIPS. 4026–4034.
+     dashboard to track COVID-19 in real time. The Lancet infectious diseases 20, 5          [46] Tim Pearce, Alexandra Brintrup, Mohamed Zaki, and Andy Neely. 2018. High-
+     (2020), 533–534.                                                                             quality prediction intervals for deep learning: A distribution-free, ensembled
+[14] M. Dusenberry, G. Jerfel, Y. Wen, Y.-A. Ma, J. Snoek, K. Heller, B. Lakshmi-                 approach. In ICML. PMLR, 4075–4084.
+     narayanan, and D. Tran. 2020. Efficient and scalable Bayesian neural nets with          [47] Xin Qiu, Elliot Meyerson, and Risto Miikkulainen. 2019. Quantifying Point-
+     rank-1 factors. In ICML. 9823–9833.                                                          Prediction Uncertainty in Neural Networks via Residual Estimation with an I/O
+[15] Bradley Efron and Trevor Hastie. 2016. Computer Age Statistical Inference. Vol. 5.           Kernel. In ICLR.
+     Cambridge University Press.                                                             [48] Danilo Jimenez Rezende, Shakir Mohamed, and Daan Wierstra. 2014. Stochastic
+[16] S. Fort, H. Hu, and B. Lakshminarayanan. 2019. Deep ensembles: A loss landscape              backpropagation and approximate inference in deep generative models. arXiv
+     perspective. (2019). arXiv:1912.02757.                                                       preprint arXiv:1401.4082 (2014).
+[17] Yarin Gal and Zoubin Ghahramani. 2016. Dropout as a Bayesian approximation:             [49] Xiaocheng Shang, Zhanxing Zhu, Benedict Leimkuhler, and Amos J Storkey. 2015.
+     Representing model uncertainty in deep learning. In ICML. 1050–1059.                         Covariance-Controlled Adaptive Langevin Thermostat for Large-Scale Bayesian
+[18] Yarin Gal, Jiri Hron, and Alex Kendall. 2017. Concrete dropout. In NIPS. 3581–               Sampling. In NIPS. 37–45.
+     3590.                                                                                   [50] Alexander Shekhovtsov and Boris Flach. 2018. Feed-forward propagation in
+[19] Jan Gasthaus, Konstantinos Benidis, Yuyang Wang, Syama Sundar Rangapuram,                    probabilistic neural networks with categorical and max layers. In ICLR.
+     David Salinas, Valentin Flunkert, and Tim Januschowski. 2019. Probabilistic             [51] Filippo Simini, Marta C González, Amos Maritan, and Albert-László Barabási.
+     forecasting with spline quantile function RNNs. In AISTATS 22. 1901–1910.                    2012. A universal model for mobility and migration patterns. Nature 484, 7392
+[20] Xu Geng, Yaguang Li, Leye Wang, Lingyu Zhang, Qiang Yang, Jieping Ye, and                    (2012), 96–100.
+     Yan Liu. 2019. Spatiotemporal multi-graph convolution network for ride-hailing          [52] Natasa Tagasovska and David Lopez-Paz. 2019. Single-model uncertainties for
+     demand forecasting. In Proceedings of the AAAI conference on artificial intelligence,        deep learning. In NeurIPS. 6417–6428.
+     Vol. 33. 3656–3663.                                                                     [53] Michele Tizzoni, Paolo Bajardi, Chiara Poletto, José J Ramasco, Duygu Balcan,
+[21] Tilmann Gneiting and Adrian E Raftery. 2007. Strictly proper scoring rules,                  Bruno Gonçalves, Nicola Perra, Vittoria Colizza, and Alessandro Vespignani. 2012.
+     prediction, and estimation. Journal of the American statistical Association 102,             Real-time numerical forecast of global epidemic spreading: case study of 2009
+     477 (2007), 359–378.                                                                         A/H1N1pdm. BMC medicine 10, 1 (2012), 165.
+[22] Alex Graves. 2011. Practical variational inference for neural networks. In NIPS.        [54] US-EPA. 2012. Revised air quality standards for particle pollution and updates to
+     2348–2356.                                                                                   the Air Quality Index (AQI).
+[23] Thomas M Hamill and Daniel S Wilks. 1995. A probabilistic forecast contest              [55] Thomas Vandal, Evan Kodra, Jennifer Dy, Sangram Ganguly, Ramakrishna
+     and the difficulty in assessing short-range forecast uncertainty. Weather and                Nemani, and Auroop R Ganguly. 2018. Quantifying uncertainty in discrete-
+     Forecasting 10, 3 (1995), 620–631.                                                           continuous and skewed data with Bayesian deep learning. In ACM SIGKDD.
+[24] Jonathan Heek and Nal Kalchbrenner. 2019. Bayesian Inference for Large Scale                 2377–2386.
+     Image Classification. (2019). arXiv:1908.03491.                                         [56] Bin Wang, Jie Lu, Zheng Yan, Huaishao Luo, Tianrui Li, Yu Zheng, and Guangquan
+[25] IATA, International Air Transport Association. 2021. https://www.iata.org/                   Zhang. 2019. Deep uncertainty quantification: A machine learning approach for
+     https://www.iata.org/.                                                                       weather forecasting. In ACM SIGKDD. 2087–2095.
+[26] Hosagrahar V Jagadish, Johannes Gehrke, Alexandros Labrinidis, Yannis Pa-               [57] Hao Wang, Xingjian Shi, and Dit-Yan Yeung. 2016. Natural-parameter networks:
+     pakonstantinou, Jignesh M Patel, Raghu Ramakrishnan, and Cyrus Shahabi. 2014.                A class of probabilistic neural networks. NIPS 29 (2016), 118–126.
+     Big data and its technical challenges. Commun. ACM 57, 7 (2014), 86–94.                 [58] Yunbo Wang, Mingsheng Long, Jianmin Wang, Zhifeng Gao, and S Yu Philip. 2017.
+[27] Durk P Kingma and Prafulla Dhariwal. 2018. Glow: Generative flow with invert-                Predrnn: Recurrent neural networks for predictive learning using spatiotemporal
+     ible 1x1 convolutions. In NIPS. 10215–10224.                                                 lstms. In NIPS. 879–888.
+[28] Diederik P Kingma and Max Welling. 2013. Auto-encoding variational Bayes.               [59] Max Welling and Yee W Teh. 2011. Bayesian learning via stochastic gradient
+     arXiv preprint arXiv:1312.6114 (2013).                                                       Langevin dynamics. In ICML. 681–688.
+[29] Thomas N Kipf and Max Welling. 2016. Semi-Supervised Classification with                [60] Ruofeng Wen, Kari Torkkola, Balakrishnan Narayanaswamy, and Dhruv
+     Graph Convolutional Networks. (2016).                                                        Madeka. 2017. A multi-horizon quantile recurrent forecaster. arXiv preprint
+[30] Danijel Kivaranovic, Kory D Johnson, and Hannes Leeb. 2020. Adaptive,                        arXiv:1711.11053 (2017).
+     Distribution-Free Prediction Intervals for Deep Networks. In AISTATS. 4346–             [61] Andrew Gordon Wilson and Pavel Izmailov. 2020. Bayesian Deep Learning and
+     4356.                                                                                        a Probabilistic Perspective of Generalization. arXiv:2002.08791 (2020).
+[31] R. Koenker. 2005. Quantile Regression. Cambridge University Press.                      [62] Shi Xingjian, Zhourong Chen, Hao Wang, Dit-Yan Yeung, Wai-Kin Wong, and
+[32] Balaji Lakshminarayanan, Alexander Pritzel, and Charles Blundell. 2017. Simple               Wang-chun Woo. 2015. Convolutional LSTM network: A machine learning
+     and scalable predictive uncertainty estimation using deep ensembles. In NIPS.                approach for precipitation nowcasting. In NIPS. 802–810.
+     6402–6413.                                                                              [63] Huaxiu Yao, Xianfeng Tang, Hua Wei, Guanjie Zheng, and Zhenhui Li. 2019.
+[33] Stefan Lee, Senthil Purushwalkam, Michael Cogswell, David Crandall, and Dhruv                Revisiting spatial-temporal similarity: A deep learning framework for traffic
+     Batra. 2015. Why M heads are better than one: Training a diverse ensemble of                 prediction. In Proceedings of the AAAI conference on artificial intelligence, Vol. 33.
+     deep networks. arXiv:1511.06314 (2015).                                                      5668–5675.
+[34] Yaguang Li, Rose Yu, Cyrus Shahabi, and Yan Liu. 2018. Diffusion Convolutional          [64] Huaxiu Yao, Fei Wu, Jintao Ke, Xianfeng Tang, Yitian Jia, Siyu Lu, Pinghua Gong,
+     Recurrent Neural Network: Data-Driven Traffic Forecasting. In ICLR.                          Jieping Ye, and Zhenhui Li. 2018. Deep multi-view spatial-temporal network
+[35] Haoxing Lin, Rufan Bai, Weijia Jia, Xinyu Yang, and Yongjian You. 2020. Pre-                 for taxi demand prediction. In Proceedings of the AAAI Conference on Artificial
+     serving Dynamic Attention for Long-Term Spatial-Temporal Prediction. In ACM                  Intelligence, Vol. 32.
+     SIGKDD. 36–46.                                                                          [65] Xiuwen Yi, Junbo Zhang, Zhaoyuan Wang, Tianrui Li, and Yu Zheng. 2018. Deep
+[36] G Liu and S Shuo. 2018. Air quality forecasting using convolutional LSTM.                    distributed fusion network for air quality prediction. In ACM SIGKDD. 965–973.
+[37] Christos Louizos and Max Welling. 2016. Structured and efficient variational            [66] Bing Yu, Haoteng Yin, and Zhanxing Zhu. 2018. Spatio-temporal graph convolu-
+     deep learning with matrix gaussian posteriors. In ICML. 1708–1716.                           tional networks: a deep learning framework for traffic forecasting. In Proceedings
+[38] Yi-An Ma, Tianqi Chen, and Emily Fox. 2015. A complete recipe for stochastic                 of the 27th International Joint Conference on Artificial Intelligence. 3634–3640.
+     gradient MCMC. In NIPS. 2917–2925.                                                      [67] Jingzhao Zhang, Tianxing He, Suvrit Sra, and Ali Jadbabaie. 2019. Why gra-
+[39] Yi-An Ma, Nicholas J. Foti, and Emily B. Fox. 2017. Stochastic gradient MCMC                 dient clipping accelerates training: A theoretical justification for adaptivity.
+     Methods for hidden Markov models. In ICML. 2265–2274.                                        arXiv:1905.11881 (2019).
+[40] Wesley J Maddox, Pavel Izmailov, Timur Garipov, Dmitry P Vetrov, and An-                [68] Qian Zhang, Nicola Perra, Daniela Perrotta, Michele Tizzoni, Daniela Paolotti,
+     drew Gordon Wilson. 2019. A simple baseline for Bayesian uncertainty in deep                 and Alessandro Vespignani. 2017. Forecasting seasonal influenza fusing digital
+     learning. In NeurIPS. 13153–13164.                                                           indicators and a mechanistic disease model. In Proceedings of the 26th international
+[41] James E Matheson and Robert L Winkler. 1976. Scoring rules for continuous                    conference on world wide web. 311–319.
+     probability distributions. Management science 22, 10 (1976), 1087–1096.                 [69] Qian Zhang, Kaiyuan Sun, Matteo Chinazzi, Ana Pastore y Piontti, Natalie E
+[42] Dina Mistry, Maria Litvinova, Matteo Chinazzi, Laura Fumanelli, Marcelo FC                   Dean, Diana Patricia Rojas, Stefano Merler, Dina Mistry, Piero Poletti, Luca Rossi,
+     Gomes, Syed A Haque, Quan-Hui Liu, Kunpeng Mu, Xinyue Xiong, M Elizabeth                     et al. 2017. Spread of Zika virus in the Americas. Proceedings of the National
+     Halloran, et al. 2020. Inferring high-resolution human mixing patterns for disease           Academy of Sciences 114, 22 (2017), E4334–E4343.
+     modeling. arXiv preprint arXiv:2003.01214 (2020).                                       [70] Lingxue Zhu and Nikolay Laptev. 2017. Deep and confident prediction for time
+[43] Radford M Neal. 2012. Bayesian learning for neural networks. Vol. 118. Springer              series at uber. In 2017 IEEE International Conference on Data Mining Workshops
+     Science & Business Media.                                                                    (ICDMW). IEEE, 103–110.
+[44] OAG, Aviation Worlwide Limited. 2021. http://www.oag.com/ http://www.oag.
+     com/.
+                                                                                                                        (
+A    THEORETICAL ANALYSIS                                                                   𝜕 ((𝑙 − 𝑧𝑖 )1 {𝑧𝑖 < 𝑙 })      1 if 𝑧𝑖 < 𝑙
+                                                                                                                     =                  .        (13)
+  Proof of Proposition 1. Since the distribution P𝑍 of 𝑍 has                                             𝜕𝑙               0 if 𝑧𝑖 ≥ 𝑙
+probability density 𝑝𝑍 ,                                                                                  Í𝑁 𝜕 ( (𝑙−𝑧𝑖 )1{𝑧𝑖 <𝑙 })
+                                                                             When 𝑙 ≤ 𝑧 ⌈𝜌 ·𝑁 /2⌉ , 𝜌 2·𝑁 𝑖=1          𝜕𝑙          ≤ 1. Hence MIS𝑁 (𝑢, 𝑙)
+ MIS∞ (𝑢, 𝑙; 𝜌) = (𝑢 − 𝑙)                                                    is decreasing in 𝑙 whenever 𝑙 ≤ 𝑧 ⌈𝜌 ·𝑁 /2⌉ . Whenever 𝑙 ≥ 𝑧 ⌈𝜌 ·𝑁 /2⌉ ,
+                     ∫ ∞                                       !
+                                                                                2 Í𝑁 𝜕 ( (𝑙−𝑧𝑖 )1{𝑧𝑖 <𝑙 }) ≥ 1, making MIS (𝑢, 𝑙) increasing in 𝑙.
+                                            ∫ 𝑙
+                  2
+                +         (𝑧 − 𝑢)𝑝𝑍 (𝑧)d𝑧 +     (𝑙 − 𝑧)𝑝𝑍 (𝑧)d𝑧 .             𝜌 ·𝑁 𝑖=1          𝜕𝑙                              𝑁
+                  𝜌 𝑢                        −∞                              Therefore, 𝑙 = 𝑧 ⌈𝜌 ·𝑁 /2⌉ is the minimum of MIS𝑁 (𝑢, 𝑙).
+We demonstrate in the following that the minimum of MIS∞ (𝑢, 𝑙; 𝜌)               The above two facts complete the proof and conclude that
+is achieved when 𝑢 and 𝑙 define the (1 − 𝜌) confidence level.                      arg min𝑢>𝑙;𝑢,𝑙 ∈R MIS𝑁 (𝑢, 𝑙) = (𝑧 𝑁 − ⌊𝜌 ·𝑁 /2⌋ , 𝑧 ⌈𝜌 ·𝑁 /2⌉ ),   (14)
+   For simplicity of exposition, we let 𝑝𝑍 be symmetric around 0             which define the quantile of the empirical distribution formed by
+and let 𝑙 = −𝑢. Then                                                         the samples {𝑧 1, · · · , 𝑧 𝑁 }.                                □
+                                 ∫ ∞                 
+                               4
+           MIS∞ (𝑢; 𝜌) = 2𝑢 +          (𝑧 − 𝑢)𝑝𝑍 (𝑧)d𝑧 .
+                               𝜌 𝑢                                           B EXPERIMENT DETAILS
+Setting
+                                        ∫ ∞          
+                                                                             B.1 Point Estimation Model Implementation
+                 d                   4                                       For the ConvLSTM experiment on air quality dataset, we concate-
+            0=     MIS∞ (𝑢; 𝜌) = 2 −          𝑝𝑍 (𝑧)d𝑧 ,
+                d𝑢                   𝜌 𝑢                                     nate the interpolated PM2.5 at grid level with the weather data
+we reach the conclusion that ∫∞the upper bound 𝑢 ∗ that achieves             and use 24-hour sequence as input to forecast PM2.5 in the next
+the minimum MIS satisfies: 𝑢 ∗ 𝑝𝑍 (𝑧)d𝑧 = 2 . Therefore, [𝑙 ∗, 𝑢 ∗ ]
+                                           𝜌                                 48 hours. The training data is from January 2nd 2017 to January
+defines the (1 − 𝜌) confidence level.                             □          31st 2018. We split it into 72-hour sequences. For every sequence,
+                                                                             the data is normalized for each channel (temperature, pressure,
+   Proof of Proposition 2. We think about minimizing the MIS                 humidity, wind direction, wind speed, PM2.5). We use one month
+score over lower and upper bounds 𝑙 and 𝑢, given samples 𝑧 1, · · · , 𝑧 𝑁    data from February 1st to February 28th in 2018 for validation and
+from the posterior distribution:                                             the following month data from March 1st to March 26th for testing,
+        (𝑢, 𝑙) = arg min𝑢>𝑙;𝑢,𝑙 ∈R MIS𝑁 (𝑢, 𝑙)                               using the first 26 and 24 24-hour records respectively as the input
+                                          𝑁
+                                                                             to make the next 48 hour’s PM2.5 forecast.
+                          n            2 ∑︁
+             = argmin (𝑢 − 𝑙) +              ((𝑧𝑖 − 𝑢)1 {𝑧𝑖 > 𝑢}                For the DCRNN model used in traffic dataset, we use two hidden
+               𝑢>𝑙;𝑢,𝑙 ∈R             𝜌𝑁 𝑖=1                                 layers of RNN with 64 units. The filter type is a dual random walk
+                                    o                                        and the diffusion step is 2. The learning rate of DCRNN is fixed at
+             + (𝑙 − 𝑧𝑖 )1 {𝑧𝑖 < 𝑙 }) .                                       1𝑒 −2 with Adam optimizer. We perform early stopping at 50 epochs.
+   We prove in the following that the minimum of MIS score is                   For the COVID-19 dataset, We use an encoder-decoder sequence
+achieved when we sort {𝑧 1, · · · , 𝑧 𝑁 } in an increasing order and         to sequence learning framework in the DCRNN structure. The
+take 𝑙 = 𝑧 ⌈𝜌 ·𝑁 /2⌉ and 𝑢 = 𝑧 𝑁 − ⌊𝜌 ·𝑁 /2⌋ , which define the quantile     encoder reads as input a 7 × 50 × 4 tensor that comprises the daily
+of the empirical distribution formed by the samples {𝑧 1, · · · , 𝑧 𝑁 }.     residuals between the observed death number and the GLEAM
+   We first note that MIS𝑁 (𝑢, 𝑙) is a continuous function with re-          forecasts for the 50 US states over 4 different prediction horizons. It
+spect to 𝑢 and 𝑙. Since MIS𝑁 (𝑢, 𝑙) is piece-wise linear, we simply          encodes the information in 7 hidden layers. The decoder produces
+need to check that                                                           forecasts of the weekly residuals between the true death number
+                                                                             and the GLEAM forecasts for each state for the following 4 weeks.
+ MIS𝑁 (𝑧 −𝑗 , 𝑙) = (𝑧 𝑗 − 𝑙)                                                 We perform autoregressive weekly death predictions (from one
+                    2 ∑︁                                                     week ahead to four weeks ahead). The DCRNN model only has
+                 +           ((𝑧𝑖 − 𝑢)1 {𝑧𝑖 > 𝑢} + (𝑙 − 𝑧𝑖 )1 {𝑧𝑖 < 𝑙 })
+                   𝜌𝑁 𝑖≠𝑗                                                    one hidden layer of RNN with 8 units to overcome the overfitting
+                                                                             problem. The filter type is Laplacian and the diffusion step is 1. The
+                = MIS𝑁 (𝑧 +𝑗 , 𝑙).                                           base learning rate of DCRNN is 1𝑒 −2 and decay to 1𝑒 −3 at epoch 13
+The result holds similarly for 𝑙.                                            with Adam optimizer. We have a strict early stopping policy to deal
+   In what follows we prove that MIS𝑁 (𝑢, 𝑙) is decreasing in 𝑙 when-        with the overfitting problem. The training stops as the validation
+ever 𝑙 ≤ 𝑧 ⌈𝜌 ·𝑁 /2⌉ . Whenever 𝑙 ≥ 𝑧 ⌈𝜌 ·𝑁 /2⌉ , 𝑀𝐼𝑆 (𝑢, 𝑙) is increasing   error does not improve for three epochs after epoch 13.
+in 𝑙. We can use similar reasoning to prove that the minimum is
+achieved when 𝑢 = 𝑧 𝑁 − ⌊𝜌 ·𝑁 /2⌋ .                                          B.2      Global Epidemic and Mobility Model.
+   Consider derivative of MIS𝑁 (𝑢, 𝑙) over 𝑙                                 The Global Epidemic and Mobility model (GLEAM) is a stochastic,
+                                𝑁                                            spatial, age-structured epidemic model based on a metapopulation
+     𝜕MIS𝑁 (𝑢, 𝑙)          2 ∑︁ 𝜕 ((𝑙 − 𝑧𝑖 )1 {𝑧𝑖 < 𝑙 })
+                  = −1 +                                 .           (11)    approach which divides the world into over 3,200 geographic sub-
+         𝜕𝑙              𝜌 · 𝑁 𝑖=1          𝜕𝑙
+                                                                             populations constructed using a Voronoi tessellation of the Earth’s
+Since                                                                        surface. Subpopulations are centered around major transportation
+                                       (
+                                                                             hubs (e.g. airports) and consist of cells with a resolution of approxi-
+                                        𝑙 − 𝑧𝑖   if 𝑧𝑖 < 𝑙
+                (𝑙 − 𝑧𝑖 )1 {𝑧𝑖 < 𝑙 } =                     ,         (12)    mately 25 x 25 kilometers [5, 6, 9, 11, 53, 69]. High resolution data
+                                         0       if 𝑧𝑖 ≥ 𝑙                   are used to define the population of each cell. Other attributes of
+                                                                                                                                                                                                                                                             Truth                    Quantile                       SG-MCMC
+                               US-PA                             US-SC                             US-LA                               US-OH                               US-NC                              US-MS                             US-AL                             US-MD                              US-TN
+                                                 600                                                                                                       400                                                                  400
+               600                                                                 400                                 600                                                                    400                                                                 300                                300
+                                                                                                                                                           300                                                                  300
+               400                               400                               300                                 400                                                                    300
+                                                                                                                                                                                                                                                                  200                                200
+                                                                                   200                                                                     200                                200                               200
+               200                               200                                                                   200                                                                                                                                        100                                100
+                                                                                   100                                                                     100                                100                               100
+                 0                                 0                                 0                                   0                                   0                                  0                                 0                                 0                                  0
+                     23   27           32   37         23   27           32   37         23   27           32     37         23   27           32     37         23   27           32    37         23   27           32   37         23   27           32   37         23   27           32    37         23   27           32   37
+                               US-VA                             US-IN                             US-MI                               US-MN                               US-NV                              US-WA             400
+                                                                                                                                                                                                                                                US-MO                             US-CT                              US-AR
+               400                               300                                                                   300                                 250                                250                                                                 400
+                                                                                   400                                                                                                                                                                                                               250
+                                                                                                                                                           200                                200                               300                               300                                200
+               300                                                                 300                                 200
+                                                 200                                                                                                       150                                150
+                                                                                                                                                                                                                                200                               200                                150
+               200                                                                 200
+                                                                                                                       100                                 100                                100                                                                                                    100
+                                                 100                                                                                                                                                                            100                               100
+               100                                                                 100                                                                      50                                 50                                                                                                     50
+                 0                                 0                                 0                                   0                                   0                                  0                                 0                                 0                                  0
+                     23   27           32   37         23   27           32   37         23   27           32     37         23   27           32     37         23   27           32    37         23   27           32   37         23   27           32   37         23   27           32    37         23   27           32   37
+
+
+
+
+weekly death
+                               US-IA                             US-WI                             US-CO                               US-KY                               US-OK                              US-NM                             US-RI                             US-OR                              US-UT
+               200                                                                                                     200                                                                                                                                                                           150
+                                                                                   200                                                                     200                                150                                                                 150
+                                                 150                                                                                                                                                                            200
+               150                                                                                                     150
+                                                                                   150                                                                     150                                100                               150                                                                  100
+                                                 100                                                                                                                                                                                                              100
+               100                                                                                                     100                                 100
+                                                                                   100                                                                                                                                          100
+                                                  50                                                                                                                                           50                                                                  50                                 50
+                50                                                                  50                                  50                                  50                                                                   50
+                 0                                 0                                 0                                   0                                   0                                  0                                 0                                 0                                  0
+                     23   27           32   37         23   27           32   37         23   27           32     37         23   27           32     37         23   27           32    37         23   27           32   37         23   27           32   37         23   27           32    37         23   27           32   37
+                               US-ID                             US-DE                             US-KS                               US-NE                               US-NH                              US-WV                             US-SD                             US-ND                              US-MT
+                                                                                   150                                                                     125                                                                  125
+                                                                                                                       125
+               150                                                                                                                                         100                                150                               100
+                                                 200                                                                   100                                                                                                                                        100                                100
+                                                                                   100                                                                      75
+               100                                                                                                      75                                                                    100                                75
+                                                 100                                50                                  50                                  50                                                                   50                                50                                 50
+                50                                                                                                                                                                             50
+                                                                                                                        25                                  25                                                                   25
+                 0                                 0                                 0                                   0                                   0                                  0                                 0                                 0                                  0
+                     23   27           32   37         23   27           32   37         23   27           32     37         23   27           32     37         23   27           32    37         23   27           32   37         23   27           32   37         23   27           32    37         23   27           32   37
+                               US-HI                             US-ME                             US-AK                               US-WY               125
+                                                                                                                                                                           US-VT
+                                                 125                                                                   125
+               150                                                                  80
+                                                 100                                                                   100                                 100
+                                                                                    60
+               100                                75                                                                    75                                  75
+                                                  50                                40                                                                      50
+                                                                                                                        50
+                50
+                                                  25                                20                                  25                                  25
+                 0                                 0                                 0                                   0                                   0
+                     23   27           32   37         23   27           32   37         23   27           32     37         23   27           32     37         23   27           32    37
+
+                                                                                                                                                           week number
+
+                                            Figure 6: One week ahead COV-19 prediction for the rest of the 41 states in the United States.
+
+                                Table 4: Performance comparison of different DeepGLEAM Models for COVID-19 mortality forecasting.
+
+
+                          Horizon 𝐻                          Metric                      Point                  Bootstrap                           Quantile                            SQ                MAE-MIS                          MC Drpoout                                SG-MCMC
+                                                                 RMSE                    68.56                    70.73                              70.26                      73.82                           76.32                                    68.58                                 62.42
+                                       1W
+                                                                  MIS                     —                      1216.63                             430.72                    1299.78                         424.49                                   831.86                                 715.40
+                                                                 RMSE                    59.26                    61.69                              60.94                      65.44                           65.39                                    59.27                                 51.21
+                                       2W
+                                                                  MIS                     —                      1135.01                            331.94                     1272.82                          368.20                                  796.54                                 727.27
+                                                                 RMSE                    70.35                    73.27                              71.72                      73.88                           74.95                                    70.32                                 66.72
+                                       3W
+                                                                  MIS                     —                      1464.52                            392.66                     1559.62                          416.23                                  997.65                                 930.55
+                                                                 RMSE                    72.29                    72.41                              73.44                      70.44                           75.16                               72.24                                      68.40
+                                       4W
+                                                                  MIS                     —                      1482.08                            418.77                     1586.95                          468.49                             1034.68                                     971.55
+
+individual subpopulations, such as age-specific contact patterns,                                                                                                              latest hospitalization trends and confirmed cases trends, and then
+health infrastructure, etc., are added according to available data                                                                                                             we select and weight the filtered models using Akaike Information
+[42].                                                                                                                                                                          Criterion [68]. The forecast of the evolution of the epidemic is
+   GLEAM integrates a human mobility layer - represented as a                                                                                                                  formed by the final ensemble of the selected models.
+network - that uses both short-range (i.e., commuting) and long-
+range (i.e., flight) mobility data from the Offices of Statistics for                                                                                                          B.3              Additional Results
+30 countries on 5 continents as well as the Official Aviation Guide                                                                                                            Figure 6 visualizes the forecasts of Quantile regression (F) and
+(OAG) and IATA databases (updated in 2021). The air travel net-                                                                                                                SG-MCMC(B) for COVID-19 for the rest of the 41 states in U.S.
+work consists of the daily passenger flows between airport pairs                                                                                                               Black solid lines indicate the ground truth. Green lines are the
+(origin and destination) worldwide mapped to the corresponding                                                                                                                 quantile regression predictions and orange lines are the forecasts
+subpopulations. Where information is not available, the short-range                                                                                                            from SG-MCMC. The shades represent the estimated 95%confidence
+mobility layer is generated synthetically by relying on the “gravity                                                                                                           intervals. In general, we can see that SG-MCMC generates mean
+law” or the more recent “radiation law” both calibrated using real                                                                                                             predictions much closer to the ground truth but often comes with
+data [51].                                                                                                                                                                     narrower credible intervals
+   The model is calibrated to realistically describe the evolution of                                                                                                             In addition to autoregressive forecasting, we also build an en-
+the COVID-19 pandemic as detailed in [9, 11]. Lastly, GLEAM is                                                                                                                 semble DeepGLEAM model by training based on the ensembled
+stochastic and produces an ensemble of possible epidemic outcomes                                                                                                              data along the forecasting horizon as the output. We use the en-
+for each set of initial conditions. To account for the potentially                                                                                                             semble DeepGLEAM model which predicts the next 4 weeks death
+different reporting levels of the states, a free parameter Infection                                                                                                           prediction together from the first decoder. Table 4 shows the perfor-
+Fatality Rate (IFR) multiplier is added to each model. To calibrate                                                                                                            mance among the UQ methods, which shares similar results with
+and select the most reasonable outcomes, we filter the models by the                                                                                                           the autoregressive model.
+

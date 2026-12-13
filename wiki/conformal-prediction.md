@@ -7,7 +7,7 @@ tags:
   - distribution-free
 created: 2026-05-07
 last_updated: 2026-12-13
-source_count: 3
+source_count: 4
 confidence: high
 status: active
 ---
@@ -42,6 +42,11 @@ status: active
 
 通过谱图小波变换将残差分解为低频和高频分量。高频分量在条件化于低频分量后近似可交换，从而在谱域实现有效的共形预测。[^src-scale]
 
+## 与非共形不确定性横评的互补
+
+[[source-quantifying-uncertainty-st|Wu et al. (KDD 2021)]] 对六类频率派与贝叶斯不确定性量化装配（不含免分布假设的共形校准）的横评显示，更低的点误差或均值预测并不自动带来可靠区间[^src-quantifying-uncertainty-st]；见 [[spatiotemporal-uncertainty-quantification|时空不确定性量化]]。
+
 [^src-sa-bcp]: [[source-sa-bcp]]
 [^src-scale]: [[source-scale]]
 [^src-staci]: [[source-staci]]
+[^src-quantifying-uncertainty-st]: [[source-quantifying-uncertainty-st]]

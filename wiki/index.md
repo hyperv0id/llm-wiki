@@ -212,6 +212,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[source-how-llm-understand-st]] — STG-LLM: How Can Large Language Models Understand Spatial-Temporal Data (arXiv 2024), STG-Tokenizer 节点即 token + STG-Adapter 冻结 GPT2 1.70% 参数, PEMS07 MAE 19.82
 - [[source-hutformer]] — HUTFormer：分层 U 型 Transformer——分段投影与三路可学习时空嵌入替代图卷积，窗口自注意力 U-Net 编码器配跨尺度交叉注意力解码器服务 1 天长视距交通预测
 - [[source-hyperd-hybrid-periodicity-decoupling]] — "HyperD: Hybrid Periodic Decoupling Framework for Traffic Forecasting" (Shao et al., AAAI 2026)：日/周可学习周期表 + 频域残差支 + 频段对齐损失；含二手摘要差异更正
+- [[source-ifnmtpp]] — IFNMTPP：稀有事件感知的带标记时间点过程——将两项反常积分合并为单个尾部积分，用非负权重单调神经网络直接拟合，推理耗时降一至两个数量级（ICLR 2025 投稿）
 - [[source-improved-meanflows]] — Improved Mean Flows (iMF): On the Challenges of Fastforward Generative Models, MeanFlow 同团队后续：目标等价改写为 v-loss 再参数化并修正 JVP 输入、CFG 尺度改为条件变量、in-context conditioning，ImageNet-256 从头训练 1-NFE FID 1.72（Geng, Lu, Wu, Shechtman, Kolter, He; CMU/MIT/Adobe/THU, arXiv 2025 v2）
 - [[source-incident-guided-st-forecasting]] — IGSTGNN: Incident-Guided Spatiotemporal Graph Neural Network for Traffic Forecasting (KDD 2026)
 - [[source-instaflow]] — InstaFlow: One Step is Enough, reflow+distill SD to one-step generation (ICLR 2024)
@@ -313,6 +314,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[source-pyraformer]] — Pyraformer: pyramidal attention with O(L) complexity + O(1) path length (ICLR 2022 Oral)
 - [[source-qcgs]] — QCGS (Station2Radar): Query-Conditioned Gaussian Splatting fusing AWS + satellite for radar-free precipitation field generation, >50% RMSE improvement vs IMERG/MSWEP/GSMaP (ICLR 2026)
 - [[source-qdf]] — QDF: Quadratic Direct Forecast, learns PSD weighting matrix Σ for quadratic NLL objective addressing label autocorrelation + heterogeneous task weights (ICLR 2026 preprint, arXiv:2511.00053)
+- [[source-quantifying-uncertainty-st]] — 深度时空预测不确定性量化横评：六种频率派与贝叶斯装配在统一主干与平均区间分数（MIS）下的对比基准（KDD 2021）
 - [[source-quest]] — QUEST: efficient long-range attention via token clustering
 - [[source-quizsf-zero-shot-forecasting-www26]] — QuiZSF: RAG for zero-shot TSF, ChronoRAG Base + HHTR + MSIL + MCC, 75%/87.5% Top1 (WWW 2026)
 - [[source-qwen3-next-blog-2025-09]] — Qwen3-Next 发布博客（Qwen Team, 2025-09-11）：GDN+GA 3:1 hybrid、512 选 10+1 ultra-sparse MoE（80B/3B≈3.7%）、Zero-Centered RMSNorm、原生 MTP；15T/36T tokens、9.3% Qwen3-32B 计算成本、>32K 上下文 prefill/decode >10x（博客自述；正文 raw/qwen3-next-blog-2025-09.md）
@@ -449,6 +451,8 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[source-trace-neurips2025]] — TRACE: Grounding Time Series in Context for Multimodal Embedding and Retrieval, cross-modal TS-text retriever with CIT + CbA + dual-level hard negative mining, NeurIPS 2025
 - [[source-trajar]] — TrajAR（Gong, Lin et al.，IJCAI-26，pp. 2635–2643）：next-scale 自回归轨迹预测 + Motion MoE + 高斯核边权 GAT；四个 SinD/InD 数据集表内 ADE/FDE 最低，相对 KI-GAN 降 17.4%–24.3%（ADE/FDE，基线作分母）
 - [[source-trajectory-dl-survey]] — Comprehensive Survey of Deep Learning for Trajectory Data Management and Mining
+- [[source-trajcogn]] — TrajCogn：以移动模式锚词多头交叉注意力将轨迹特征投影至冻结 GPT-2 词义空间，配合 LoRA 与双向交叉重建统一三类单城轨迹任务（arXiv 2024）
+- [[source-trajmamba]] — TrajMamba：双支路 Mamba2 车辆轨迹预训练——预训练期用路段/POI 文本对比对齐，结合蒸馏驱动的点级掩码压缩（NeurIPS 2025）
 - [[source-transfertraj]] — TransferTraj: A Vehicle Trajectory Learning Model for Region and Task Transferability，每层 TRIE 之后的 Spatial Context MoE（C=8/k=4）
 - [[source-triattention]] — TriAttention: Efficient Long Reasoning with Trigonometric KV Compression，pre-RoPE Q/K 集中 + 三角级数距离偏好做 KV cache 压缩，AIME25 同精度 2.5× 吞吐 / 10.7× KV 内存 (ICML 2026)
 - [[source-triattention-openreview]] — TriAttention 的 OpenReview 评审记录：ICML 2026 regular accept（4 评审 5/4/4/4），rebuttal 补 LongBench/RULER/LazyEviction/Ada-KV 对比
@@ -462,6 +466,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[source-uniextreme]] — UniExtreme: universal extreme weather forecasting foundation model (arXiv 2025)
 - [[source-uniflow]] — UniFlow: foundation model for unified urban spatio-temporal flow prediction (arXiv 2024)
 - [[source-unist]] — UniST：one-for-all 城市时空预测（Yuan et al., 清华 FIB Lab, KDD 2024, DOI 10.1145/3637528.3671662；PDF raw/unist-yuan-2024.pdf），Conv3D patch 化 + 四路掩码 MAE 预训练 + 双 memory pool（512 条）知识引导 prompt；21 数据集短期 7/7 最优（Crowd 3.00 vs PromptST 3.52）、zero-shot Crowd 14.665 超 1% 基线，但完整基准 4 数据集输基线；few-shot/效率数字在 arXiv:2402.11838 附录
+- [[source-unitraj]] — UniTraj：仅保留经纬度与时间戳的轨迹基础模型——245 万全球轨迹上的长度自适应等间隔重采样 + 多形态掩码重建预训练（NeurIPS 2025）
 - [[source-uomo]] — UoMo: A Universal Model of Mobile Traffic Forecasting for Wireless Network Optimization (KDD 2025 ADS Track)
 - [[source-urbandit]] — UrbanDiT: Diffusion Transformers as Open-World Spatiotemporal Foundation Models (NeurIPS 2025) 基于完整论文重写
 - [[source-urbanfm]] — UrbanFM: Scaling Urban Spatio-Temporal Foundation Models, WorldST+MiniST+minimalist Transformer (arXiv 2026)
@@ -952,6 +957,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[spatio-temporal-reasoning]] — 时空推理：结合图结构、时序动态和文本语义的回答式推理范式 (Ni et al., 2026)
 - [[spatiotemporal-deviation]] — 时空偏差，输入与历史/标签的不一致现象 (BiST PVLDB 2025; ST-SSDL NeurIPS 2025)
 - [[spatiotemporal-mirage]] — 时空幻象，短输入窗口导致模型无法区分不同相似或相似不同的预测困境
+- [[spatiotemporal-uncertainty-quantification]] — 时空不确定性量化：统一横评装配、双流高斯（STUP）与非平稳核+局部共形（STACI）三条路线的二维对照
 - [[spectral-bias-training-dynamics]] — 扩散模型训练谱偏置理论，数据协方差驱动学习顺序的反比方差谱定律 (NeurIPS 2025, Harvard)
 - [[spectral-graph-conditional-exchangeability]] — SGCE，谱图条件可交换性 (ICML 2026)
 - [[spherical-geometry-inductive-bias]] — 球面几何归纳偏置，显式编码地球球面几何以消除平面投影失真的设计理念

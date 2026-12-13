@@ -4915,3 +4915,38 @@ Tier 2 轻量化入库（ESWA 2024）。将不确定性拆为静态同方差（�
 创建的页面：[[source-stup]]
 更新的页面：[[traffic-forecasting]], [[error-based-uncertainty-estimation]]（source_count 2→3）, [[kalmannet-uncertainty-modeling]]（source_count 1→2）, [[generative-time-series-forecasting]]（source_count 21→23）, [[index]]
 ingest 报告：[[ingest-reports/2026-12-13-stup|WHY 报告]]
+
+
+## [2026-12-13] ingest | Quantifying Uncertainty in Deep Spatiotemporal Forecasting
+Tier 2 横评基准（KDD 2021）。将 Bootstrap、分位数回归、样条分位数回归、MIS 回归、MC Dropout 与 SG-MCMC 六种频率派和贝叶斯不确定性量化装配接入同一时空骨干并用平均区间分数（MIS）统一评测；贝叶斯后验采样均值误差最低而频率派区间覆盖更充分，点误差与区间质量并不同向，缺口为横评未包含免分布假设的共形校准。
+创建的页面：[[source-quantifying-uncertainty-st]], [[spatiotemporal-uncertainty-quantification]]
+更新的页面：[[traffic-forecasting]]（source_count 79→80）, [[conformal-prediction]]（source_count 3→4）, [[error-based-uncertainty-estimation]]（source_count 3→4）, [[index]]
+ingest 报告：[[ingest-reports/2026-12-13-quantifying-uncertainty-st|WHY 报告]]
+
+
+## [2026-12-13] ingest | IFNMTPP: Rare-Mark-Aware Next-Event Prediction for Marked Temporal Point Processes
+Tier 2 轻量化入库（ICLR 2025 投稿）。针对高频标记挤占稀疏高影响事件预测的问题，把两个反常积分合并为单条尾部积分并用非负权重单调神经网络直接拟合，无需数值积分或预设闭式分布即可一次前向求标记概率与二分逆变换采样；各标记时间误差低于所对比基线且计算耗时降一至两个数量级，缺口为稀疏标记分类 F1 仍偏低且缺少组件级消融。
+创建的页面：[[source-ifnmtpp]]
+更新的页面：[[generative-time-series-forecasting]]（source_count 23→24）, [[non-gaussianity]]（source_count 1→2）, [[index]]
+ingest 报告：[[ingest-reports/2026-12-13-ifnmtpp|WHY 报告]]
+
+
+## [2026-12-13] ingest | UniTraj: Learning a Universal Trajectory Foundation Model from Billion-Scale Worldwide Traces
+Tier 2 轻量化入库（NeurIPS 2025）。构建 245 万条全球 GPS 轨迹（WorldTrace），剥离路网与 POI 语义仅留经纬度与时间戳，通过长度自适应等间隔重采样与多形态序列掩码在 RoPE 编码器-解码器上预训练；微调恢复误差全测数据集最低、部分区域零样本达标，消融证明主要涨点来自数据重采样而非掩码形态，缺口为未对比地域先验表示学习基线且极不规则采样集零样本未胜过专用基线。
+创建的页面：[[source-unitraj]]
+更新的页面：[[spatio-temporal-foundation-model]]（source_count 19→22）, [[spatio-temporal-foundation-model-landscape]]（source_count 14→15）, [[road-network-representation-learning]]（source_count 1→4）, [[bigcity]]（source_count 1→3）, [[intersection-trajectory-prediction]]（source_count 2→3）, [[index]]
+ingest 报告：[[ingest-reports/2026-12-13-unitraj|WHY 报告]]
+
+
+## [2026-12-13] ingest | TrajMamba: An Efficient and Semantic-rich Vehicle Trajectory Pre-training Model
+Tier 2 轻量化入库（NeurIPS 2025）。采用运动学特征与分支交互驱动的双支路 Mamba2 编码器，将路段/POI 文本语义退至预训练期作 InfoNCE 对比对齐教师，并由教师蒸馏约束点级保留掩码以压缩高频冗余点；两城三下游任务精度优于九个基线且体积与嵌入耗时降一个量级，缺口为消融仅覆盖单集、未对比语言模型基线且跨城不可迁移。
+创建的页面：[[source-trajmamba]]
+更新的页面：[[road-network-representation-learning]], [[spatio-temporal-foundation-model]], [[selective-ssm]]（source_count 4→5）, [[mamba]]（source_count 6→7）, [[index]]
+ingest 报告：[[ingest-reports/2026-12-13-trajmamba|WHY 报告]]
+
+
+## [2026-12-13] ingest | TrajCogn: Leveraging LLMs for Cognizing Movement Patterns and Travel Purposes from Trajectories
+Tier 2 轻量化入库（arXiv 2024）。将轨迹经地图匹配、路段与时段查表加一维卷积后，通过以移动模式形容词为锚点的多头点积注意力投影入冻结 GPT-2 词义空间，拼接起终点 POI 混合提示配合 LoRA 与双向交叉重建预训练统一三类单城任务；成都、西安两城指标优于对比基线，但涨点主因在于交叉重建预训练且计算与参数开销高于轨迹专用模型。
+创建的页面：[[source-trajcogn]]
+更新的页面：[[bigcity]], [[spatio-temporal-foundation-model]], [[road-network-representation-learning]], [[spatio-temporal-reasoning]]（source_count 1→2）, [[index]]
+ingest 报告：[[ingest-reports/2026-12-13-trajcogn|WHY 报告]]

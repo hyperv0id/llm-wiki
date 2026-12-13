@@ -13,8 +13,8 @@ tags:
   - universal-model
   - mtmd
 created: 2026-06-01
-last_updated: 2026-06-01
-source_count: 1
+last_updated: 2026-12-13
+source_count: 3
 confidence: high
 status: active
 ---
@@ -189,7 +189,7 @@ The prompt mechanism is both a task router AND a performance enabler — it enab
 | [[gpt-st|GPT-ST]] | 2023 | MAE Pre-training Plugin | Traffic state | No | No |
 | **BIGCity** | **2024** | **GPT-2 + LoRA + Prompt** | **Trajectory + Traffic state** | **<7% loss** | **GPT-2** |
 
-BIGCity is the only model in the MTMD column — all others are MTSD[^src-bigcity].
+BIGCity is the only model in the MTMD column — all others are MTSD[^src-bigcity]. 在纯轨迹同一槽位上，[[source-trajcogn|TrajCogn]]（arXiv 2024）同样采用 GPT-2 + LoRA 与任务后缀，但仅处理单条轨迹与起终点 POI 提示、预训练绑定单城市[^src-trajcogn]；而 [[source-unitraj|UniTraj]]（NeurIPS 2025）则用轻量 RoPE 编码器-解码器配合经纬度掩码重建替代 LLM 与路网先验，面向全球跨城零样本泛化[^src-unitraj]。
 
 ## Epistemological Significance
 
@@ -208,3 +208,5 @@ ST-unit may become the standard representation for spatiotemporal data, analogou
 - [[spatio-temporal-foundation-model-landscape]] — 时空基础模型全景分析：LLM-Based + 多数据类型路线代表
 
 [^src-bigcity]: [[source-bigcity]]
+[^src-trajcogn]: [[source-trajcogn]]
+[^src-unitraj]: [[source-unitraj]]

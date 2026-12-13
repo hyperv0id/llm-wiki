@@ -7,7 +7,7 @@ tags:
   - intelligent-transportation
 created: 2026-04-27
 last_updated: 2026-12-13
-source_count: 79
+source_count: 80
 confidence: high
 status: active
 ---
@@ -118,6 +118,7 @@ Deterministic models only output point estimates, lacking uncertainty quantifica
 - **[[source-diffusion-traffic-flow-inference|DP-TFI]]**（ICASSP 2023）处理的不是预测而是 fine-grained urban traffic flow inference：从 32×32 粗粒度流量图推断 128×128 细粒度图。diffusion 在此不作为主生成器，而是当数据增强器（Diffusion Probabilistic Augmentor）生成带不确定性的流量图实例，生成后仍过 $N^2$-Normalization；标题里的 relaxed structural constraint 指用 relax matrix 放宽「superregion 流量等于 subregion 之和」的硬约束（$\mu\approx0.02$-$0.03$ 最优，严格约束 $\mu=0$ 与过度放宽都更差）。TaxiBJ 四时段 RMSE/MAE/MAPE 全最优（P4 RMSE 3.429 vs UrbanPy 3.470）[^src-diffusion-traffic-flow-inference]。
 - **[[ripcn|RIPCN]]**（KDD 2026）走的是**非生成式**第三条路：不学数据生成过程，而是直接参数化未来流量的时空协方差——用道路阻抗驱动的 [[spatiotemporal-principal-component|主成分网络]] 预测未来流量的前 $K{=}3$ 个时空主成分，推理一次前向即可沿主成分构造样本（$\hat{X}^P + t_k \sigma_k \boldsymbol{w}_k$），避开扩散模型的多步去噪。论文报告 PEMS03/04/08 + Seattle 四数据集全指标（含 CRPS/MIS）优于 [[diffstg|DiffSTG]]、[[csdi|CSDI]]、[[deepar|DeepAR]] 等 9 个概率基线，且推理时间低一个数量级（PEMS08 16.77s vs CSDI/PriSTI/DiffSTG 数百秒）[^src-ripcn]。
 - **[[source-stup|STUP]]**（ESWA 2024）同样绕开多步采样，采用双流参数化高斯网络：以可学习时空嵌入初始化静态方差隐状态，并让动态方差隐状态与交通隐状态共享时空图卷积与全局自注意力权重同步演化，配合 GRU 门控与误差驱动方差下界约束同时输出点预测与置信区间（五数据集覆盖率约 94%–95%）[^src-stup]。
+- **不确定性量化统一横评口径**：[[source-quantifying-uncertainty-st|Wu et al. (KDD 2021)]] 将 Bootstrap、分位数回归、样条分位数回归、MIS 回归、MC Dropout 与 SG-MCMC 接入同一 ConvLSTM / DCRNN 主干并用平均区间分数（MIS）评测，发现贝叶斯后验采样均值误差最低而频率派区间覆盖更充分，且点精度排序与区间质量并不同向[^src-quantifying-uncertainty-st]。系统对比见 [[spatiotemporal-uncertainty-quantification|时空不确定性量化]]。
 
 ### Spatial-Temporal Imputation
 时空数据填补与预测紧密相关——填补缺失值是许多预测管道的前置步骤。GSLI（AAAI 2025）提出多尺度图结构学习框架，通过节点尺度学习解决特征异质性问题，通过特征尺度学习捕获跨特征空间依赖，在 6 个真实数据集上取得最优填补性能[^src-yang-gsli-2025]。ImputeFormer（KDD 2024）则通过低秩归纳偏置实现线性复杂度的 Transformer 填补[^src-2312-01728]。CoFILL（arXiv 2025）使用条件扩散模型进行时空填补[^src-cofill-spatiotemporal-imputation]。
@@ -394,3 +395,4 @@ The XTraffic benchmark provides incident-aligned traffic datasets for California
 [^src-stemdist]: [[source-stemdist]]
 [^src-dynags]: [[source-dynags]]
 [^src-stup]: [[source-stup]]
+[^src-quantifying-uncertainty-st]: [[source-quantifying-uncertainty-st]]

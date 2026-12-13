@@ -8,8 +8,8 @@ tags:
   - time-series
   - graph
 created: 2026-06-04
-last_updated: 2026-06-04
-source_count: 1
+last_updated: 2026-12-13
+source_count: 2
 confidence: medium
 status: active
 ---
@@ -74,6 +74,9 @@ Data is generated via a network SDE-based multi-agent pipeline that ensures alig
 | ChatTS | ✗ | ✓ Basic QA | SFT |
 | [[time-llm|Time-LLM]] | ✗ | ✗ | Prompt reprogramming |
 | [[conformer|ConFormer]] | ✓ | ✗ | Accident-informed prediction |
+| [[source-trajcogn|TrajCogn]] | ✓ (segment lookup) | ✗ | Frozen GPT-2 + LoRA trajectory embedding |
+
+对照：[[source-trajcogn|TrajCogn]]（arXiv 2024）同样将冻结语言模型接入含起终点 POI 的时空输入，但输出为出行时间、目的地类别与轨迹检索排序，不生成多步自然语言推理链[^src-trajcogn]。
 
 As of 2026, STReasoner is the only model that explicitly performs spatio-temporal reasoning with both spatial graph awareness and multi-step chain-of-thought[^src-streasoner].
 
@@ -88,3 +91,4 @@ As of 2026, STReasoner is the only model that explicitly performs spatio-tempora
 - [[vot]] — VoT, event-driven reasoning model
 
 [^src-streasoner]: [[source-streasoner]]
+[^src-trajcogn]: [[source-trajcogn]]

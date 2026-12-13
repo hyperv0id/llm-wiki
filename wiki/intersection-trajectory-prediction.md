@@ -7,8 +7,8 @@ tags:
   - autonomous-driving
   - intelligent-transportation
 created: 2026-10-20
-last_updated: 2026-10-20
-source_count: 2
+last_updated: 2026-12-13
+source_count: 3
 confidence: medium
 status: active
 ---
@@ -60,7 +60,7 @@ TrajAR 使用的四个真实路口数据集是：SinD-Tianjin、SinD-Xi'an（中
 wiki 内还有两类与「轨迹」相关但任务不同的页面，为避免下次 ingest 误挂：
 
 - **同一任务、不同轴向**：[[source-adaptraj]]（AdapTraj）也是多智能体轨迹预测，但它处理的是多源域泛化（训练与评测都接触不到目标域），观测 8 步预测 12 步，数据集为 ETH&UCY、L-CAS、SYI、SDD，与 TrajAR 的 SinD/InD 信号路口设定不同[^src-adaptraj]。两条线可以在「多使用者预测」这个任务下合并比较，但不是同一个 benchmark。
-- **共享「轨迹」二字、任务不同**：[[source-smartraj2]]、[[source-transfertraj]] 是轨迹/区域表征学习与迁移，[[source-trajectory-dl-survey]] 是轨迹数据管理/挖掘综述；三者都不预测未来位置，不接入本页谱系。
+- **共享「轨迹」二字、任务不同**：[[source-smartraj2]]、[[source-transfertraj]] 是轨迹/区域表征学习与迁移，[[source-trajectory-dl-survey]] 是轨迹数据管理/挖掘综述；三者都不预测未来位置，不接入本页谱系。而 [[source-unitraj|UniTraj]]（NeurIPS 2025）虽同样做城市级 GPS 点位预测/恢复，但面向无交互假设、无高精地图与信号输入的全球跨城轨迹基础模型，与本页多智能体路口交互设定跨槽位正交[^src-unitraj]。
 
 ## Related Pages
 
@@ -73,3 +73,4 @@ wiki 内还有两类与「轨迹」相关但任务不同的页面，为避免下
 
 [^src-trajar]: [[source-trajar]]
 [^src-adaptraj]: [[source-adaptraj]]
+[^src-unitraj]: [[source-unitraj]]

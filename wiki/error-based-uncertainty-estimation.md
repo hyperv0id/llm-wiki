@@ -8,7 +8,7 @@ tags:
   - auxiliary-loss
 created: 2026-08-06
 last_updated: 2026-12-13
-source_count: 3
+source_count: 4
 confidence: medium
 status: active
 ---
@@ -43,6 +43,7 @@ status: active
 - **与分布式的区别**：作为对照，生成式方法直接输出预测分布（[[generative-time-series-forecasting]]），共形预测提供有限样本覆盖保证（[[conformal-prediction]]）；误差代理则按论文描述是学习式点估计，不提供概率或保证[^src-pir]。
 - **与状态空间不确定性的区别**：[[kalmannet-uncertainty-modeling|KalmanNet]] 从线性状态空间模型的滤波协方差得到不确定性[^src-k2vae]，PIR 直接回归误差标量——两种不同的学习式路线。
 - **与参数化高斯约束的区别**：[[source-stup|STUP]]（ESWA 2024）不单设误差预测头，而是将单点绝对误差的常数倍作为双流高斯网络方差隐状态的下界约束损失项，与负对数似然联合训练[^src-stup]。
+- **与统一区间横评的口径差异**：[[source-quantifying-uncertainty-st|Wu et al. (KDD 2021)]] 在同一主干下对比六类不确定性量化方法时采用平均区间分数（MIS）评测区间覆盖与宽度权衡，并报告点精度排序与区间质量并不同向，提示仅凭误差代理难以直接判定区间覆盖质量[^src-quantifying-uncertainty-st]。见 [[spatiotemporal-uncertainty-quantification]]。
 
 ## 相关页面
 
@@ -54,3 +55,4 @@ status: active
 [^src-pir]: [[source-pir]]
 [^src-k2vae]: [[source-k2vae]]
 [^src-stup]: [[source-stup]]
+[^src-quantifying-uncertainty-st]: [[source-quantifying-uncertainty-st]]
