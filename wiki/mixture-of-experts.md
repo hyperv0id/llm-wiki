@@ -6,8 +6,8 @@ tags:
   - architecture
   - scalability
 created: 2026-04-29
-last_updated: 2026-11-24
-source_count: 23
+last_updated: 2026-12-13
+source_count: 24
 references:
   - [[source-fast-long-horizon-forecasting]]
   - [[source-2602-01219-mita]]
@@ -140,6 +140,7 @@ FaST 首次将 MoE 应用于大规模长视野时空图预测：
 | [[source-cometnet\|CometNet]]（**架构特例**） | 离线 `FFT + DTW` 聚类抽取 $K$ 个非参数母题原型 | 局部短回看窗的窗外记忆模块 | Dense MoE 内容相似度 `softmax` 门控[^src-cometnet] | 融合窗口在母题生命周期的相对相位信号 |
 | [[source-horai\|HORAI]]（**架构特例**） | 时域 MLP + `FFT` 频域 MLP 前置混合的 FFN 专家 | 多模态自回归解码器 FFN | 时频门控 $g$ 混合后接 Top-$K$ 稀疏路由[^src-horai] | 依赖输入侧静态频带–模态分工先验 |
 | [[source-dsr-tsf\|DSR-TSF]]（**架构特例**） | $R$ 条可学习时域周期响应基 | 周期分段预测的前置输入残差分支 | 窗级 `rFFT` Top-$K$ 特征 + 静态先验软加权全选[^src-dsr-tsf] | 无稀疏截断与均衡损失；依赖下游低秩共享头 |
+| [[source-attention-sink-native-moe\|Attention Sink Native MoE]]（**机制特例**） | 注意力各头充当专家（无新增参数） | Multi-Head Attention 内部 | sink 权重诱导逐头隐式门控 $1 - A_{\text{sink}}$[^src-attention-sink-native-moe] | 头重要性 $\mathrm{CV}$ 平方均衡损失；微调时保留前 $m$ 共享头防 pinning |
 
 ## 相关工作
 - [[mage|MAGE]] (NeurIPS 2025) 在**图结构生成层面**引入 sparse-balanced MoE——每个专家对应一种独特的空间拓扑假设（自适应图），每节点 Top-K 稀疏激活 + 符号 SGD 负载均衡 $\beta k$。与标准 MoE（如 Mixtral 的 FFN 级路由）不同，MAGE 的 MoE 作用于图学习而非特征变换，用差分图 $A^{(k)}=\mathrm{Softmax}(E_1)\mathrm{Softmax}(E_2^{\top})-\lambda\,\mathrm{Softmax}(E_3)\mathrm{Softmax}(E_4^{\top})$ 增强多样性[^src-mage]。参见 [[sparse-balanced-mixture-of-experts-st]] 了解其稀疏平衡机制的技术细节。
@@ -245,3 +246,4 @@ MoE 把容量放在参数上、每次前向只激活一部分；[[recurrent-dept
 [^src-cometnet]: [[source-cometnet]]
 [^src-horai]: [[source-horai]]
 [^src-dsr-tsf]: [[source-dsr-tsf]]
+[^src-attention-sink-native-moe]: [[source-attention-sink-native-moe]]

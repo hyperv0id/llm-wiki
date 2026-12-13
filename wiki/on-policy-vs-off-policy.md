@@ -6,8 +6,8 @@ tags:
   - on-policy
   - off-policy
 created: 2026-04-27
-last_updated: 2026-05-31
-source_count: 1
+last_updated: 2026-12-13
+source_count: 2
 confidence: medium
 status: active
 ---
@@ -20,4 +20,11 @@ On-policy 与 Off-policy 的区别在于：行为策略与目标策略是否相�
 
 off-policy 的优势是数据复用能力更强；on-policy 常在稳定性与解释性上更直接。[^src-chapter-7-temporal-difference-methods]
 
+大规模 LLM 强化学习中存在一个边界情形：[[dapo|DAPO]] 的采样全部来自当前旧策略，重要性比只用于吸收同一批样本上多次小步更新带来的轻微偏离，不跨策略复用旧数据，仍属严格 on-policy；同时它将同组奖励完全相同的零梯度样本整组丢弃并重采样，而不是留作 off-policy 复用[^src-dapo]。
+
+## 相关页面
+
+- [[dapo]] — 所属问题类：严格 on-policy 采样，重要性比仅修正同批数据的多次内层更新
+
 [^src-chapter-7-temporal-difference-methods]: [[source-chapter-7-temporal-difference-methods]]
+[^src-dapo]: [[source-dapo]]

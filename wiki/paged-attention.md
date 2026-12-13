@@ -8,8 +8,8 @@ tags:
   - efficient-inference
   - attention-kernel
 created: 2026-10-26
-last_updated: 2026-10-27
-source_count: 1
+last_updated: 2026-12-13
+source_count: 2
 confidence: medium
 status: active
 ---
@@ -152,9 +152,11 @@ $B=16$、$L_r\approx499$ 时上界 $15/499\approx3.0\%$，与 Fig 2 里 vLLM 的
 ## 相关页面
 
 - [[kv-cache-compression]] — 正交轴：固定预算下留哪些 KV（重要性估计/淘汰），不涉及放置
+- [[flashattention-2]] — 跨槽位正交：改写注意力算子内部的执行划分与归一化时机（算力侧），本页管的是推理期 KV cache 显存放置与块共享（访存放置侧）[^src-flashattention-2]
 - [[native-sparse-attention]] — 训练期块稀疏，减少每步读取的 KV 量，也不改变缓存布局
 - [[yoco-architecture]] — 与放置正交的层数轴：全局 KV 只存一份、全部 cross 层共享
 - [[source-kwon-2023-pagedattention]] — 源摘要
 - [[attention-sink]] — 长序列上 KV 保留策略的另一端：固定保留初始 token
 
 [^src-pagedattention]: [[source-kwon-2023-pagedattention]]
+[^src-flashattention-2]: [[source-flashattention-2]]

@@ -9,8 +9,8 @@ tags:
   - attention-sink
   - long-context
 created: 2026-10-26
-last_updated: 2026-10-26
-source_count: 1
+last_updated: 2026-12-13
+source_count: 2
 confidence: medium
 status: active
 ---
@@ -22,6 +22,8 @@ status: active
 ## 问题定位
 
 门控在 LSTM、Highway、SSM、线性注意力里普遍存在，但少有工作单独度量它在 softmax attention 中的贡献：Switch Heads、NSA、MoSA 把门控与专家路由、稀疏设计捆绑，整体增益无法拆到门控这一项[^src-gated-attention-for-large-language-models-2505-06708]。Switch Heads 的消融给出直接线索——把 key/value 专家数压到 1 个、路由退化为只调制 value 输出（`Switch v, 1top1`，加 3M 参数），PPL 5.808 与基准 6.026 相比增益仍在，且优于专家更多的 `switch kv, 8top8`（加 38M，5.847），说明起作用的是门控本身而非路由（附录 A.1、表 6）[^src-gated-attention-for-large-language-models-2505-06708]。
+
+[[source-attention-sink-native-moe|Fu et al.（2026）]] 进一步指出同构等价关系：标准注意力与 Sink Attention 分配给 sink 的比例 $A_{\text{sink}}$ 会使其余 token 输出被乘上 $1 - A_{\text{sink}}$，等价于对非 sink 打分的 log-sum-exp 与 sink 打分之差取 sigmoid，与本页在输出侧乘上的逐头 sigmoid 门控在形式上一致[^src-attention-sink-native-moe]。
 
 ## 机制
 
@@ -171,6 +173,8 @@ sigmoid 的优势落在稀疏：同为 $G_1$ 逐元素，把 SiLU 换成 sigmoid
 - [[moba-attention]] — **块级** top-$k$ 门控决定读哪些 KV，与输出侧逐元素门控正交
 - [[rmsnorm]] — 表 3 用作 $G_1$ 位置的零参数非线性对照
 - [[gated-temporal-attention]] — 时间序列插补模型 SADI 内部的时间维自注意力残差模块，与本页机制无继承关系
+- [[source-attention-sink-native-moe]] — 同构读法：将 Vanilla/Sink Attention 写成逐头隐式 sigmoid 门控与 MoE 头均衡
 - [[source-gated-attention-for-large-language-models-2505-06708]] — 源摘要
 
 [^src-gated-attention-for-large-language-models-2505-06708]: [[source-gated-attention-for-large-language-models-2505-06708]]
+[^src-attention-sink-native-moe]: [[source-attention-sink-native-moe]]

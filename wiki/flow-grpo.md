@@ -7,8 +7,8 @@ tags:
   - text-to-image
   - grpo
 created: 2026-05-12
-last_updated: 2026-06-09
-source_count: 3
+last_updated: 2026-12-13
+source_count: 4
 confidence: high
 status: active
 ---
@@ -85,6 +85,8 @@ PickScore 从 21.72 → 23.31（w/ KL 约束，保持画质和多样性）。
 
 相比 DPO 等离线方法，在线交互能持续自我改进（online DPO 也优于 offline DPO，但 Flow-GRPO 稳定性和性能更优）。
 
+同一骨架在纯文本长 CoT 推理上有一处结构差异：[[dapo|DAPO]] 保留组相对优势与裁剪替代目标，但将 KL 惩罚项整项删去，并把裁剪上下界拆成非对称的 $\varepsilon_{\text{low}}$ 与 $\varepsilon_{\text{high}}$，而 Flow-GRPO 保留 $\beta D_{\mathrm{KL}}$ 与对称裁剪[^src-dapo][^src-flow-grpo]。差异源于对齐目标不同：流匹配对齐需约束策略不偏离预训练分布的画质与多样性，长 CoT 推理训练则预期策略明显离开初始分布。
+
 Beyond image generation, GRPO is also used to optimize forecasting accuracy directly: [[grpo-for-forecasting|ST-Vision-LLM]] (arXiv 2025) applies GRPO with an NRMSE-based reward (plus length-mismatch and decode-failure penalties) and a KL penalty to a frozen SFT reference, to refine numerical traffic predictions after supervised fine-tuning[^src-st-vision-llm].
 
 ## 关键设计选择
@@ -112,6 +114,11 @@ Beyond image generation, GRPO is also used to optimize forecasting accuracy dire
 
 [[flow-opd|Flow-OPD]] 在 Flow-GRPO 的基础上引入了多教师在线蒸馏（On-Policy Distillation），通过轨迹级稠密监督替代标量奖励，有效解决了多任务对齐中的 seesaw effect。在 SD3.5-Medium 上将 GenEval 从 63 提升至 92，OCR 从 59 提升至 94，超越了简单 GRPO 混合训练的瓶颈。[^src-flow-opd]
 
+## 相关页面
+
+- [[dapo]] — 同构迁移：同骨架（组相对优势 + 裁剪）用于文本推理，但删 KL 并拆非对称上下界
+
 [^src-flow-grpo]: [[source-flow-grpo]]
 [^src-flow-opd]: [[source-flow-opd]]
 [^src-st-vision-llm]: [[source-st-vision-llm]]
+[^src-dapo]: [[source-dapo]]

@@ -8,8 +8,8 @@ tags:
   - mixture-of-experts
   - fast-weights
 created: 2026-10-24
-last_updated: 2026-10-24
-source_count: 4
+last_updated: 2026-12-13
+source_count: 5
 confidence: medium
 status: active
 ---
@@ -73,6 +73,7 @@ wiki 已有三套局部划分，覆盖范围与这套五维不同，引用时按
 - Table 1 的 NSA 行在源转换后仅剩 «Compression & Routing» 一格，其余三维由 [[source-2502-11089-nsa]] 的机制条款填回并在表下标注，不是原表内容[^src-2502-11089-nsa]。
 - Table 1 将 Deformable DETR 标注为 2017（对应 Dai et al. 的 deformable convolution），正文 §2.3 则引为 Zhu et al. 2021，两处年份不一致[^src-2602-01219-mita]。
 - 论文自述该分类法「by no means complete」（§1）[^src-2602-01219-mita]。
+- 这套五维坐标按「改变依赖集合」的压缩与路由分层；[[flashattention-2|FlashAttention-2]] 等精确 IO-aware 注意力算子不改变注意力依赖集合也不改变数学输出，只重排工作划分与归一化时机，因此不落入上述任一格位[^src-flashattention-2]。
 
 ## 「多出来的那一支是否付账」
 
@@ -90,8 +91,10 @@ wiki 已有三套局部划分，覆盖范围与这套五维不同，引用时按
 - [[moba-attention]] · [[mixture-of-experts]] — 路由支的代表机制与 MoE 原则
 - [[native-sparse-attention]] — 表中 NSA 行的机制细节（三分支 + 门控合并）
 - [[cbsa]] · [[representative-token-extraction]] · [[linear-attention-unified-framework]] — 局部统一框架
+- [[flashattention-2]] — 坐标外边界：不改依赖集合的精确 IO-aware 注意力算子优化
 
 [^src-2602-01219-mita]: [[source-2602-01219-mita]]
 [^src-2512-02556-deepseek-v3-2]: [[source-2512-02556-deepseek-v3-2]]
 [^src-2502-11089-nsa]: [[source-2502-11089-nsa]]
 [^src-2312-08874-agent-attention]: [[source-2312-08874-agent-attention]]
+[^src-flashattention-2]: [[source-flashattention-2]]

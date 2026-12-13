@@ -7,9 +7,9 @@ tags:
   - kl-divergence
   - llm
 created: 2026-08-30
-last_updated: 2026-08-30
-source_count: 1
-confidence: medium
+last_updated: 2026-12-13
+source_count: 3
+confidence: high
 status: active
 ---
 
@@ -32,7 +32,12 @@ $$\pi^*(a|s)\propto \pi_\theta(a|s)\exp\big(\beta\hat A(s,a)\big)$$
 ## 在 LLM agent 中的两处出现
 
 - **梯度路线**：WebRL 的策略更新目标与上式同形（JitRL 论文附录 E 引其公式），KL 约束用于防止在线更新中的分布漂移，通过反向传播作用于参数；
-- **免梯度路线**：JitRL 的 Theorem 4.1 证明同一目标的精确解可在推理时**无参数地**实现——把 $\hat A$ 加到 logits 上即完成一次"策略改进步"。其 Theorem 4.2/4.3 再补齐统计链条：在非平稳策略序列与 kNN 假设（$k\to\infty$、$k/N\to 0$、慢策略漂移 $\Delta_t\to 0$ 等）下，检索估计 $\hat V,\hat Q,\hat A$ 依概率收敛到当前策略的真值，误差分解为状态失配、策略漂移、方差三项；由连续映射定理，策略更新随之收敛到真优势诱导的 $\pi_t^*$[^src-jitrl]。
+- **免梯度路线（离散查表平移）**：JitRL 的 Theorem 4.1 证明同一目标的精确解可在推理时**无参数地**实现——把 $\hat A$ 加到 logits 上即完成一次"策略改进步"。其 Theorem 4.2/4.3 再补齐统计链条：在非平稳策略序列与 kNN 假设（$k\to\infty$、$k/N\to 0$、慢策略漂移 $\Delta_t\to 0$ 等）下，检索估计 $\hat V,\hat Q,\hat A$ 依概率收敛到当前策略的真值，误差分解为状态失配、策略漂移、方差三项；由连续映射定理，策略更新随之收敛到真优势诱导的 $\pi_t^*$[^src-jitrl]；
+- **连续空间能量采样路线**：[[source-sea|SEA]] 把这同一 KL 正则化闭式解直接取负对数视为关于整段回答的能量函数，在连续词表 logits 上沿参考模型对数概率梯度与奖励模型梯度之和迭代执行朗之万动力学采样，无需候选池即可逼近该目标分布——与 JitRL 的一次加性平移同构、算子相异[^src-sea]。
+
+## 反例：整项删去 KL 的路线
+
+在长思维链的可验证奖励训练里，KL 惩罚项也被整项删去：[[dapo|DAPO]] 的判断是该场景本就要让策略显著离开初始分布，因此把「约束策略偏离」这一槽位改由非对称裁剪区间 $[1-\varepsilon_{\text{low}},\,1+\varepsilon_{\text{high}}]$ 单独承担[^src-dapo]。这与上式调小 $\beta$ 而保留 KL 的做法互斥：前者约束逐 token 的重要性比，后者约束与参考策略的整体散度。
 
 ## 解读边界
 
@@ -45,6 +50,10 @@ $$\pi^*(a|s)\propto \pi_\theta(a|s)\exp\big(\beta\hat A(s,a)\big)$$
 - [[non-parametric-policy-memory]] — $\hat A$ 的非参数来源
 - [[action-value-function]] — 优势 $A=Q-V$ 的定义
 - [[grpo-for-forecasting]] — 梯度路线的组相对优势估计
-- [[source-jitrl]] — 源摘要
+- [[source-jitrl]] — 源摘要（免梯度离散优势平移）
+- [[source-sea]] — 源摘要（连续词表 logits 朗之万能量采样）
+- [[dapo]] — 同槽位互斥：删去 KL 项，改用非对称裁剪区间约束策略漂移
 
 [^src-jitrl]: [[source-jitrl]]
+[^src-sea]: [[source-sea]]
+[^src-dapo]: [[source-dapo]]

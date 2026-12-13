@@ -7,8 +7,8 @@ tags:
   - large-language-model
   - forecasting
 created: 2026-06-08
-last_updated: 2026-11-24
-source_count: 2
+last_updated: 2026-12-13
+source_count: 3
 confidence: medium
 status: active
 ---
@@ -52,6 +52,7 @@ GRPO appears elsewhere in this wiki in different domains: [[flow-grpo|Flow-GRPO]
 
 - **奖励结构差异**：ST-Vision-LLM 采用固定半衰尺度的指数 NRMSE 奖励 $\exp(-(\log 2 / x_h)\cdot E)$ 辅以长度与解码惩罚[^src-st-vision-llm]；PostTime 则以冻结 [[timesfm|TimesFM-2.5]] 先验误差 $B$ 为逐实例基准，构造截断线性改善比（ImpRatio）$R = \max\!\left(0,\, 1 - e_i / (2(B+\varepsilon))\right)$，一旦修订误差达到两倍先验误差即截断为零，避免绝对尺度跨序列波动[^src-posttime]。
 - **实证归因分化**：ST-Vision-LLM 报告去掉 GRPO 会在 MAE/RMSE/NRMSE 上稳定退化[^src-st-vision-llm]；而 PostTime 的主精度增益集中在 Stage-1 `CoT-SFT` 轨迹筛选与 $0/5$ 保守回退配方，Stage-2 GRPO 仅将 OOD nMAE 从 $0.772$ 调至 $0.746$、ID 从 $0.739$ 调至 $0.738$，作者对 ImpRatio 的主要支撑来自训练动力学（提升组内奖励方差、将近零奖励组占比从 $28\%$ 降至 $4.7\%$）而非终态大幅涨点[^src-posttime]。
+- **纯文本可验证推理对照（DAPO）**：[[dapo|DAPO]] 沿用同一组相对优势 + 裁剪骨架，将奖励槽位替换为可验证正确性加一段随生成长度递减的缓坡软惩罚（与本页及 PostTime 采用的连续数值误差及长度失配惩罚形成对照）[^src-dapo][^src-st-vision-llm]。
 
 ## Related Pages
 
@@ -59,8 +60,10 @@ GRPO appears elsewhere in this wiki in different domains: [[flow-grpo|Flow-GRPO]
 - [[source-st-vision-llm]] — source summary
 - [[source-posttime]] — 同槽位互斥对照：以先验校准 ImpRatio 替代固定尺度 NRMSE 奖励（NeurIPS 2026）
 - [[flow-grpo]] — GRPO for flow-matching generation (vision)
+- [[dapo]] — 同构迁移：组相对优势 + 裁剪同骨架，奖励槽位换为可验证正确性 + 长度缓坡
 - [[streasoner]] — S-GRPO for spatio-temporal reasoning
 - [[direct-numerical-encoding]] — the encoding whose decode failures the reward penalizes
 
 [^src-st-vision-llm]: [[source-st-vision-llm]]
 [^src-posttime]: [[source-posttime]]
+[^src-dapo]: [[source-dapo]]

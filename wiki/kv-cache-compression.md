@@ -7,8 +7,8 @@ tags:
   - efficient-inference
   - attention
 created: 2026-08-30
-last_updated: 2026-11-20
-source_count: 10
+last_updated: 2026-12-13
+source_count: 11
 confidence: medium
 status: active
 ---
@@ -58,6 +58,8 @@ KV 压缩与 [[context-window-extension]]（扩展位置编码以支持更长输
 
 作者在 Limitations 指出，轨迹前置可能降低多轮场景的 KV cache 复用；Appendix F 分别报告 cached input、missed input 与 output，不能据理论中的最坏情况内存差距宣称实际显存指数下降。完整开销口径见 [[trace-as-state-reproduction]]。[^src-trace-as-state]
 
+- **压缩状态侧（非 KV 驱逐）**：[[source-memory-caching|Memory Caching]] 缓存循环记忆（SWLA/DLA/Titans）的段末快照而非原始 KV，读取对象是段级压缩状态，预算与段数成正比（复杂度 $O(NL)$ 介于固定状态 RNN 与 $O(L^2)$ softmax 注意力之间），与重要性驱动的 token 级 KV 驱逐构成同槽位互斥对照[^src-memory-caching]。
+
 ## 放置轴（与压缩正交）
 
 [[paged-attention]] 走的是另一条轴：不改每个 token 的 KV 字节数，也不淘汰任何 KV，只把 KV cache 切成固定大小的块按需分配、按引用计数共享，消掉预分配造成的碎片与重复——OPT-13B 上有效显存从 20.4%–38.2% 提到 96.3%（Fig 2）[^src-pagedattention]。它与本页的压缩淘汰、以及 MQA/GQA 式头共享（减少每 token 要存的 K/V 条数）可叠加：paging 决定这些 KV 落在哪、由谁共用，压缩与头共享决定每个 token 占多少字节。
@@ -77,6 +79,7 @@ KV 压缩与 [[context-window-extension]]（扩展位置编码以支持更长输
 - [[paged-attention]] — 分页放置：块级分配与共享，不压字节、不淘汰
 - [[source-triattention]] — 源摘要
 - [[trace-as-state]] / [[conditional-state-update]] — 条件可用时机与缓存容量的区别
+- [[source-memory-caching]] — 压缩状态段末快照缓存（非 KV 驱逐路线，复杂度 $O(NL)$）
 
 [^src-triattention]: [[source-triattention]]
 [^src-moba-mixture-of-block-attention]: [[source-moba-mixture-of-block-attention]]
@@ -88,3 +91,4 @@ KV 压缩与 [[context-window-extension]]（扩展位置编码以支持更长输
 [^src-pagedattention]: [[source-kwon-2023-pagedattention]]
 [^src-sun-2024-yoco]: [[source-sun-2024-yoco]]
 [^src-2405-12981-cla]: [[source-2405-12981-cla]]
+[^src-memory-caching]: [[source-memory-caching]]

@@ -7,8 +7,8 @@ tags:
   - test-time-learning
   - continual-learning
 created: 2026-08-30
-last_updated: 2026-08-30
-source_count: 1
+last_updated: 2026-12-13
+source_count: 2
 confidence: medium
 status: active
 ---
@@ -23,7 +23,7 @@ LLM agent 部署后权重冻结，在陌生或动态环境中无法从交互中�
 
 1. **梯度 RL 持续更新**（PPO/GRPO、WebRL 等）：以奖励驱动的策略梯度更新权重。通用性强，但训练数据与算力开销大、模型静态化、易灾难性遗忘，且低数据在线场景收敛不稳。
 2. **ICL/上下文工程**（Reflexion、AWM、MemGPT/Voyager 类记忆框架）：把历史经验以文本形式放回上下文。免训练，但受上下文长度约束（长交互序列下失效），且 prompt 只能承载能被显式文字描述的知识，缺乏 RL 的奖励驱动通用性。参见 [[in-context-learning]]。
-3. **测试时策略优化**（JitRL）：保留 RL 的目标形式（价值、优势、KL 约束），把改进作用在输出分布而非参数上——记忆承载经验，logits 承载更新（见 [[non-parametric-policy-memory]]）。
+3. **测试时策略优化**（JitRL / SEA）：保留 RL 的目标形式（价值、优势、KL 约束），把改进作用在输出分布而非参数上——或以非参数记忆承载经验并通过一次加性 logit 平移更新（JitRL）[^src-jitrl]，或在连续词表 logits 上用朗之万动力学迭代能量梯度求解同一闭式目标（[[source-sea|SEA]]）[^src-sea]。
 
 ## 与相邻概念的区别
 
@@ -33,13 +33,15 @@ LLM agent 部署后权重冻结，在陌生或动态环境中无法从交互中�
 
 ## 代表方法
 
-论文实验覆盖的代表：Reflexion（语言化自我反思）、AWM（工作流记忆）、EvoTest（演化式系统级配置优化）、Memory（FIFO 全量转录），以及梯度侧的 WebRL 与 GRPO；JitRL 在 WebArena/Jericho 上报告全面领先 training-free 基线，并在特定设定下逼近或超过权重更新方法（详见 [[jitrl]]）[^src-jitrl]。
+论文实验覆盖的代表：Reflexion（语言化自我反思）、AWM（工作流记忆）、EvoTest（演化式系统级配置优化）、Memory（FIFO 全量转录），以及梯度侧的 WebRL 与 GRPO；JitRL 在 WebArena/Jericho 上报告全面领先 training-free 基线，并在特定设定下逼近或超过权重更新方法（详见 [[jitrl]]）[^src-jitrl]。同一测试时 logit 调制槽位内还存在另一类算子：[[source-sea|SEA]] 不依赖检索记忆或优势估计器，而是直接把参考模型对数概率梯度与奖励模型梯度相加以迭代更新整段连续 logits，与 JitRL 的一次闭式加性平移构成同槽位互斥对照[^src-sea]。
 
 ## 相关页面
 
-- [[jitrl]] — 该类的代表方法
+- [[jitrl]] — 该类的检索优势实现
 - [[non-parametric-policy-memory]] / [[kl-regularized-policy-optimization]] / [[reflective-stepwise-reward]] — 支撑概念
 - [[continual-spatio-temporal-forecasting]] — 时空领域的部署后持续学习问题
 - [[source-jitrl]] — 源摘要
+- [[source-sea]] — 连续空间朗之万能量采样对照
 
 [^src-jitrl]: [[source-jitrl]]
+[^src-sea]: [[source-sea]]

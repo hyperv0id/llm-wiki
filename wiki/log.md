@@ -4985,3 +4985,38 @@ Tier 2 轻量化入库（ICML 2026）。针对选择性 SSM 一阶秩一记忆�
 创建的页面：[[source-muonssm]]
 更新的页面：[[muon-optimizer]]（source_count 3→4）, [[gradient-orthogonalization]]（source_count 1→2）, [[selective-ssm]]（source_count 5→6）, [[mamba]]（source_count 7→8）, [[index]]
 ingest 报告：[[ingest-reports/2026-12-13-muonssm|WHY 报告]]
+
+
+## [2026-12-13] ingest | Memory Caching: RNNs with Growing Memory
+Tier 2 轻量化入库（arXiv 2026）。针对循环模型固定状态容量在长上下文与检索上的瓶颈，在不改递推的前提下于段边界保存记忆快照，并以求和、上下文门控、参数插值（记忆汤）或 MoE 式 Top-$k$ 段路由聚合历史记忆，把复杂度置于 $O(NL)$ 区间；在 SWLA、DLA、Titans 上语言建模、常识推理及 NIAH 一致改进，缺口为检索类任务仍逊于 Transformer、未与 KV cache 压缩同台且消融只在 Titans 上完成。
+创建的页面：[[source-memory-caching]]
+更新的页面：[[kv-cache-compression]]（source_count 10→11）, [[linear-attention-rnn-form]]（source_count 2→3）, [[selective-ssm]]（source_count 6→7）, [[index]]
+ingest 报告：[[ingest-reports/2026-12-13-memory-caching|WHY 报告]]
+
+
+## [2026-12-13] ingest | FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning
+Tier 1 机制级入库（arXiv 2023）。围绕 FlashAttention 在 A100 上仅达 25%–40% 理论峰值算力的瓶颈，将 softmax 归一化推迟到分块循环末尾并仅保存 logsumexp 以减少非矩阵乘运算，新增沿序列长度维并行提升占用率，并在 warp 内以 split-Q 取代 split-K 省去共享内存规约写回；A100 上注意力算子达前作 1.7–3.0×（前向最高 73% / 反向最高 63% 峰值，GPT 端到端 225 TFLOPs/s），缺口为三项改动无逐条消融、测速仅在 A100 且无模型质量指标。
+创建的页面：[[source-flashattention-2]], [[flashattention-2]]
+更新的页面：[[flash-attention]]（source_count 1→2）, [[paged-attention]]（source_count 1→2）, [[fast-weight-scaling-taxonomy]]（source_count 4→5）, [[index]]
+ingest 报告：[[ingest-reports/2026-12-13-flashattention-2|WHY 报告]]
+
+
+## [2026-12-13] ingest | Attention Sink Forges Native MoE in Attention Layers: Sink-Aware Training to Address Head Collapse
+Tier 2 轻量化入库（arXiv 2026）。论文将分配给 sink token 的注意力权重读成对非 sink 输出的逐头隐式门控 $1 - A_{\text{sink}}$，使 Vanilla/Sink Attention 与 Gated Attention 在形式上同构为原生 MoE，并直接引入基于头重要性变异系数平方的负载均衡损失（微调阶段保留前 $m$ 个共享头避免 head pinning）；0.6B–2B 从头训练与 4B–8B LoRA 微调均同步改善头均衡度与下游指标，缺口为未做去 sink 与加门控间等算力对照及损失权重 $\lambda$ 敏感度消融。
+创建的页面：[[source-attention-sink-native-moe]]
+更新的页面：[[attention-sink]]（source_count 3→4）, [[sdpa-output-gating]]（source_count 1→2）, [[mixture-of-experts]]（source_count 23→24）, [[attention-entropy-collapse]], [[index]]
+ingest 报告：[[ingest-reports/2026-12-13-attention-sink-native-moe|WHY 报告]]
+
+
+## [2026-12-13] ingest | Inference-time Alignment in Continuous Space (SEA)
+Tier 2 轻量化入库（NeurIPS 2025）。针对离散测试时对齐依赖候选池或受限于逐 token 近视搜索的局限，将 KL 正则化 RLHF 闭式最优分布视为关于整段回答的能量函数，把参考模型对数概率梯度与奖励模型梯度相加并在连续词表 logits 上执行多链朗之万动力学迭代，经直通估计器解码回文本；安全性（AdvBench 有害率 5.58% 对 Best-of-N-64 的 43.85%）与真实性领先、耗时同量级，缺口为多链探索本身贡献显著、平均奖励由同一奖励模型自评且实验止于 LLaMA-3 8B。
+创建的页面：[[source-sea]]
+更新的页面：[[kl-regularized-policy-optimization]]（source_count 1→2，confidence 升至 high）, [[test-time-policy-optimization]]（source_count 1→2）, [[latent-reasoning]]（source_count 3→4）, [[index]]
+ingest 报告：[[ingest-reports/2026-12-13-sea|WHY 报告]]
+
+
+## [2026-12-13] ingest | DAPO: An Open-Source LLM Reinforcement Learning System at Scale
+Tier 1 机制级入库（arXiv 2025）。针对长 CoT RLVR 中 GRPO 出现的熵塌缩、全对/全错零梯度组、样本级平均偏置及截断噪声四类失效，对应采用非对称裁剪替代 KL 项、按组内正确率拒收并回填、token 级损失归约及超长缓坡软惩罚；Qwen2.5-32B 上 AIME 2024 avg@32 从 30 升至 50（步数约为 R1-Zero-Qwen 报道步数的一半），但累积消融显示主要跃升来自过滤截断与拒收零方差组，且为单基座单任务固定顺序累加验证。
+创建的页面：[[source-dapo]], [[dapo]]
+更新的页面：[[kl-regularized-policy-optimization]]（source_count 2→3）, [[flow-grpo]]（source_count 3→4）, [[grpo-for-forecasting]]（source_count 2→3）, [[on-policy-vs-off-policy]]（source_count 1→2）, [[index]]
+ingest 报告：[[ingest-reports/2026-12-13-dapo|WHY 报告]]

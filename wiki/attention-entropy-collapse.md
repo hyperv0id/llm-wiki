@@ -7,7 +7,7 @@ tags:
   - stability
   - training-dynamics
 created: 2026-04-28
-last_updated: 2026-05-04
+last_updated: 2026-12-13
 source_count: 2
 confidence: medium
 status: active
@@ -107,3 +107,4 @@ $$\text{softmax}(x)_j \xrightarrow{x_j \gg x_{k \neq j}} 1_j$$
 - [[mcr2]] — MCR² 目标通过编码率度量紧凑程度，直接驱动 token 压缩行为
 - [[scaling-factor-sqrt-dk]] — 缩放因子 $1/\sqrt{d_k}$ 将点积方差归一化，是防止熵崩溃的根本性预防机制
 - [[spurious-patterns]] — Spurious patterns in attention that can trigger entropy collapse through shortcut learning
+- [[source-attention-sink-native-moe]] — 跨槽位正交：单头内分布变尖（entropy collapse）与层内头间利用率失衡（head collapse）属于不同结构轴

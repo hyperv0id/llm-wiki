@@ -1,0 +1,1518 @@
+                                                             Attention Sink Forges Native MoE in Attention Layers:
+                                                                 Sink-Aware Training to Address Head Collapse
+
+
+                                                                       Zizhuo Fu 1 2 Wenxuan Zeng 1 Runsheng Wang 2 Meng Li 1 2
+
+
+                                                                  Abstract                                        Recent works have studied attention sink and explained its
+                                               Large Language Models (LLMs) often assign dis-                     underlying causes (Guo et al., 2024; Gu et al., 2024; Barbero
+                                               proportionate attention to the first token, a phe-                 et al., 2025; de Llano et al., 2025). To mitigate this issue,
+
+
+
+
+arXiv:2602.01203v1 [cs.CL] 1 Feb 2026
+                                               nomenon known as the attention sink. Several re-                   researchers have proposed a range of methods that fall into
+                                               cent approaches aim to address this issue, includ-                 two main categories, as illustrated in Figure 1 (b)(c). The
+                                               ing Sink Attention in GPT-OSS and Gated Atten-                     first category modifies the softmax operation (Miller, 2023;
+                                               tion in Qwen3-Next. However, a comprehensive                       Gu et al., 2024; Zuhri et al., 2025), represented by Sink
+                                               analysis of the relationship among these attention                 Attention in GPT-OSS (Agarwal et al., 2025). The second
+                                               mechanisms is lacking. In this work, we provide                    category introduces a gating mechanism (Bondarenko et al.,
+                                               both theoretical and empirical evidence demon-                     2023), represented by Gated Attention in Qwen3-Next (Qiu
+                                               strating that the sink in Vanilla Attention and Sink               et al., 2025). Despite their promising empirical results,
+                                               Attention naturally construct a Mixture-of-Experts                 the mechanism behind the gains from eliminating attention
+                                               (MoE) mechanism within attention layers. This                      sink is still unclear. Furthermore, a unified perspective
+                                               insight explains the head collapse phenomenon                      connecting these different attention mechanisms and their
+                                               observed in prior work, where only a fixed subset                  relationship to attention sink remains underexplored.
+                                               of attention heads contributes to generation. To                   In this paper, we present a comprehensive analysis of Vanilla
+                                               mitigate head collapse, we propose a sink-aware                    Attention, Sink Attention, and Gated Attention. Our anal-
+                                               training algorithm with an auxiliary load balanc-                  ysis reveals a surprising finding: the attention weight on
+                                               ing loss designed for attention layers. Extensive                  the sink in Vanilla Attention and Sink Attention functions as
+                                               experiments show that our method achieves ef-                      an implicit gating factor, which corresponds directly to the
+                                               fective head load balancing and improves model                     explicit gating factor in Gated Attention, effectively routing
+                                               performance across Vanilla Attention, Sink Atten-                  each head like an expert in a Mixture-of-Experts (MoE)
+                                               tion, and Gated Attention. We hope this study                      layer, as illustrated in Figure 1. We further demonstrate
+                                               offers a new perspective on attention mechanisms                   the advantages of Sink Attention and Gated Attention over
+                                               and encourages further exploration of the inherent                 Vanilla Attention after eliminating attention sinks. Specif-
+                                               MoE structure within attention layers.                             ically, these mechanisms enable more flexible and precise
+                                                                                                                  retrieval of relevant tokens via the softmax operation, which
+                                                                                                                  is particularly crucial in long-context scenarios.
+                                        1. Introduction
+                                                                                                                  Furthermore, we show that in existing LLMs, only a fixed
+                                        StreamingLLM (Xiao et al., 2023) revealed that large lan-                 subset of heads consistently contributes to the generation,
+                                        guage models (LLMs) often assign high attention weight                    while the others remain inactive. Similar observations
+                                        to the first token, regardless of its semantic relevance. This            have been reported in previous studies (Xiao et al., 2024;
+                                        phenomenon, termed attention sink, has been widely applied                Sandoval-Segura et al., 2025; Sok et al., 2026). Building on
+                                        in various domains, including KV cache optimization (Ge                   our analysis that attention layers exhibit a native MoE struc-
+                                        et al., 2023; Wu & Tu, 2024; Su & Yuan, 2025), long-context               ture, this phenomenon aligns with the well-known issue of
+                                        generation (Xiao et al., 2024; Fu et al., 2025), attention head           expert collapse in MoE models (Shazeer et al., 2017; Fedus
+                                        pruning (Sandoval-Segura et al., 2025; Shin et al., 2025),                et al., 2021), where the model repeatedly relies on a small
+                                        and quantization (Liu et al., 2024; Huang et al., 2024).                  number of dominant experts. We term this phenomenon
+                                           1                                                                      head collapse, where only a small subset of heads remain
+                                             Institute for Artificial Intelligence, Peking University, Bei-
+                                        jing 2 School of Integrated Circuits, Peking University, Beijing.         highly activated while others exhibit low activation.
+                                        Correspondence to: Meng Li <meng.li@pku.edu.cn>.                          To address the collapse issue and improve head load balanc-
+                                        Preprint. February 3, 2026.                                               ing, we propose a sink-aware auxiliary load balancing loss
+
+                                                                                                              1
+                                                 Attention Sink Forges Native MoE in Attention Layers
+
+                Vanilla Attention                                  Sink Attention                                          Gated Attention
+              Qwen2, 3           LLaMA2, 3 …                              GPT-OSS                 No attention sink                   Qwen3-Next
+
+              Implicit Gating                                   Implicit Gating                                                                Explicit Gating
+              𝒒𝒌𝟎
+  𝝈 𝒍𝒔𝒆¬𝟎 −                    MatMul                  𝝈 𝐥𝐬𝐞 − 𝑺𝒊𝒏𝒌                  MatMul                                           MatMul
+                𝒅𝒉
+              𝐀𝐭𝐭𝐞𝐧𝐭𝐢𝐨𝐧 𝐰𝐞𝐢𝐠𝐡𝐭                                  𝐀𝐭𝐭𝐞𝐧𝐭𝐢𝐨𝐧 𝐰𝐞𝐢𝐠𝐡𝐭                                 𝐀𝐭𝐭𝐞𝐧𝐭𝐢𝐨𝐧 𝐰𝐞𝐢𝐠𝐡𝐭
+                          exp 𝒙                                                exp 𝒙                                          exp 𝒙                          g
+          𝑺𝒐𝒇𝒕𝒎𝒂𝒙 =                                     𝑺𝒐𝒇𝒕𝒎𝒂𝒙𝒔𝒊𝒏𝒌 =                                           𝑺𝒐𝒇𝒕𝒎𝒂𝒙 =
+                         ∑ exp 𝒙        𝐯                               ∑ exp 𝒙 + exp 𝑺𝒊𝒏𝒌         𝐯                         ∑ exp 𝒙            𝐯            𝝈 𝒙𝑾𝜽
+                    MatMul                                              MatMul                                           MatMul
+          𝐪                  𝐤                                 𝐪                 𝐤                              𝐪                 𝐤
+         Linear           Linear        Linear                 Linear        Linear            Linear           Linear        Linear           Linear        Linear
+
+
+
+Figure 1. Vanilla Attention used in most open-source models. Sink Attention used in GPT-OSS with a learnable bias sink added to the
+softmax denominator. Gated Attention used in Qwen3-Next with a head-wise gating factor computed via sigmoid activation.
+
+
+for all three attention mechanisms. It leverages the implicit                            The attention sink arises because softmax normalization
+gating factors in Vanilla Attention and Sink Attention, as well                          forces attention weights to sum to one (Xiao et al., 2023;
+as the explicit gating factors in Gated Attention. For models                            Miller, 2023). When a head requires only partial or no
+trained from scratch, the loss encourages load balancing                                 attention allocation, redundant attention weight emerges.
+across all heads in attention layers. For fine-tuning exist-                             The model absorbs this redundancy by directing it to the
+ing pretrained LLMs where collapse has already emerged,                                  first token, whose value vector is near zero due to mini-
+we adopt a tailored approach that keeps the top activated                                mal semantic content (Gu et al., 2024; Guo et al., 2024).
+heads as shared heads while applying load balancing only                                 This redundant attention, while satisfying normalization
+to the remaining routed heads, preventing disruption to al-                              constraints, does not contribute meaningfully to the output.
+ready learned behaviors. Our implementation integrates
+seamlessly with Flash Attention (Dao, 2023) by leverag-                                  2.2. Methods for Eliminating Attention Sink
+ing log-sum-exp (LSE) values, enabling efficient training
+without explicitly extracting attention weights.                                         Sink Attention. GPT-OSS (Agarwal et al., 2025) modifies
+                                                                                         the softmax denominator with a learnable parameter sink:
+We conduct extensive experiments to validate our analy-
+sis and approach. Specifically, we train models of 0.6B,                                                                          exp(xi )
+1B, and 2B parameters from scratch under six configura-                                        Softmaxsink (x)i = P                                               (1)
+                                                                                                                            j exp(x j ) + exp(sink)
+tions: Vanilla Attention, Sink Attention, and Gated Attention,
+each with and without the auxiliary load balancing loss.                                 which relaxes the normalization constraint and eliminates
+Additionally, we apply our method to fine-tune existing                                  attention sink by introducing a synthetic sink with zero
+LLMs including LLaMA3 and Qwen3. The experimental                                        value, replacing the first token in vanilla attention.
+results demonstrate that our approach effectively encour-
+ages balanced utilization across attention heads and leads to                            Gated Attention. Gated Attention (Qiu et al., 2025) in-
+consistent improvements in model performance.                                            troduces two key designs: a head-specific gating factor
+                                                                                         and sigmoid activation. The gating factor for each head is
+                                                                                         computed as:
+2. Preliminary                                                                                                                
+                                                                                                           Gtl,h = σ xlt Wθl,h                  (2)
+2.1. Vanilla Attention and Attention Sink
+In Transformer attention layers (Vaswani et al., 2017), for                              where σ(·) is the sigmoid function and Wθl,h ∈ Rdmodel ×1 is
+the h-th head in the l-th layer, the attention weight and                                a learnable projection. The final output is computed as:
+output are computed as:
+                                                                                                                H 
+                                                                                                                X                     
+                                                                                                        Otl =            Gtl,h · Otl,h WOl,h
+                              ⊤
+                                 
+  l,h              qtl,h kjl,h               Xt
+At,j = Softmax √                 , Otl,h =       l,h
+                                                 At,j  ·vjl,h                                                   h=1
+                         dh                  j=0
+                                                                                         where WOl,h ∈ Rdhead ×dmodel is the output projection matrix
+where qtl,h , ktl,h , and vtl,h denote the query, key, and value                         for head h, and Ol is the output of attention layer l. This
+                                   l,h
+vectors for the t-th token, At,j       represents the attention                          head-specific gating mechanism effectively introduces an
+weight from token t to token j, dh is the head dimension,                                MoE structure within attention layers, enabling sparse head
+and Otl,h is the output.                                                                 utilization and eliminating the sink phenomenon.
+
+                                                                                     2
+                                     Attention Sink Forges Native MoE in Attention Layers
+
+3. Attention Sink Forges Native MoE in                                                                    Qwen2.5-7B                             Qwen3-8B                                                       Qwen3-14B
+                                                                                                                                                                                                                 
+
+
+
+
+                                                                      ℓ! -norm of value states
+                                                                                                 12                                   20
+                                                                                                                                                                                      20
+
+
+
+                                                                                                                                                                        
+                                                                                                                                                                                       
+
+
+   Attention Layers                                                                              8
+                                                                                                                                      15
+                                                                                                                                                                                      15
+                                                                                                                                                                                       
+
+
+                                                                                                                                      10
+                                                                                                                                                                                      10
+                                                                                                                                                                                       
+
+
+                                                                                                                                      5
+3.1. Implicit Gating Mechanism in Attention Variants                                           4                                                                                              5
+
+                                                                                                                                                                                                                                     
+                                                                                                                                                                                                                    
+                                                                                                          LLaMA-2-7B                            LLaMA-3.1-8B                                                    LLaMA-2-13B
+In this section, we reveal a unified perspective on Vanilla
+
+                                                                      ℓ! -norm of value states
+                                                                                                 5                                                                                        5
+                                                                                                                                      3
+Attention, Sink Attention, and Gated Attention. Our analysis
+                                                                                                 3                                    2                                                   3
+shows that the attention weight allocated to the sink (first                                                                          1
+                                                                                               1                                                                                    1
+token in Vanilla Attention and sink parameter in Sink Atten-                                          0   4      8         12   16          0    4       8        12   16                             0         4          8          12        16
+                                                                                                          Token Position                         Token Position                                                 Token Position
+tion) functions as an implicit gating factor, corresponding
+to the explicit gating factor in Gated Attention. This insight        Figure 2. ℓ2 -norm of token values across layers. The first token’s
+establishes that attention sink naturally forges a native MoE         value vector approaches zero in models with Vanilla Attention.
+structure within attention layers.
+Consistency between Vanilla Attention and Sink Atten-                 effective output becomes:
+tion. We first examine how Vanilla Attention and Sink At-                                                     X                                                                                            X
+tention handle redundant attention weight in a consistent             Otl,h =                                         l,h
+                                                                                                                     At,j · vjl,h = (1 − At,sink
+                                                                                                                                          l,h
+                                                                                                                                                 )·                                                                     l,h
+                                                                                                                                                                                                                      Ãt,j · vjl,h
+manner. As discussed in Section 2, the softmax normal-                                                    j̸=sink                                                                                         j̸=sink
+ization forces attention weights to sum to one, leading to                                                                      (3)
+                                                                                  l,h
+redundant attention weight when full allocation is unneces-           where Ãt,j      denotes the re-normalized softmax atten-
+sary. Both mechanisms absorb this redundancy through a                                                                     l,h
+                                                                      tion weights over non-sink tokens, defined as Ãt,j        =
+sink component whose value vector contributes negligibly                 l,h
+                                                                      At,j            l,h
+                                                                             /(1 − At,sink                                   l,h
+                                                                                           ) for j ̸= sink. The term (1 − At,sink )
+to the output.                                                        naturally emerges as a scaling factor on the weighted sum
+In Vanilla Attention, this is achieved through the value drain        of values. Detailed derivations are provided in Appendix B.
+phenomenon, where the value vector of the first token ap-             In Gated Attention, the output is computed as Otl,h = Gtl,h ·
+proaches zero (Guo et al., 2024; Gu et al., 2024). Figure 2           Pt       l,h    l,h           l,h
+illustrates this phenomenon across multiple models. The                  j=0 At,j · vj , where G        is the explicit gating factor
+                                                                      from Equation (2). Comparing this with Equation (3), we
+ℓ2 -norm of the first token’s value vector is consistently near
+                                                                      identify that the implicit gating factor in Vanilla Attention
+zero compared to subsequent tokens, indicating that the
+                                                                      and Sink Attention takes the form:
+model learns to nullify this value during training. This be-
+havior arises because the first token receives substantial
+attention weight to absorb redundancy, and setting its value                                                                    Gtl,h = 1 − At,sink
+                                                                                                                                             l,h
+                                                                                                                                                                                                                                               (4)
+close to zero ensures that this attention does not affect the
+output. Additional experiments in Appendix A further vali-
+date this observation by showing that explicitly zeroing the          This implicit gating factor aligns closely with the two central
+first token’s value yields negligible performance loss.               design choices of Gated Attention (Qiu et al., 2025). First,
+                                                                      it is head-specific: each attention head computes its own
+In Sink Attention, the learnable parameter sink replaces the          sink attention weight, yielding independent gating across
+first token as the absorption target for redundant attention.         heads. Second, it has an equivalent sigmoid form, aligning
+Since the sink parameter has no associated value vector, at-          with Qiu et al. (2025), where sigmoid is empirically found to
+tention allocated to it contributes exactly zero to the output.       work best for gating. For Sink Attention, we can rewrite it as
+Therefore, both Vanilla Attention and Sink Attention employ           Gtl,h = σ(LSE − sink), where LSE is the log-sum-exp of
+the same underlying principle: directing redundant attention          the pre-softmax
+                                                                                       logits. For Vanilla
+                                                                                                          Attention, this becomes                       ⊤
+                                                                                                                                           qtl,h k0l,h
+to a component with zero or near-zero value contribution.             Gtl,h = σ LSE¬0 −                                                        √
+                                                                                                                                                 dh
+                                                                                                                                                              , where LSE¬0 excludes
+Implicit Gating in Vanilla and Sink Attention. We now                 the first token. Detailed proofs are provided in Appendix B.
+demonstrate that Vanilla Attention and Sink Attention pos-
+                                                                      Attention Sink Forges Native MoE. The MoE framework
+sess an implicit gating mechanism that corresponds to the
+                                                                      comprises two essential components: independent expert
+explicit gating in Gated Attention, as illustrated in Figure 1.
+                                                                      modules and a routing mechanism that governs their contri-
+                                l,h
+For notational clarity, we use At,sink to denote the attention        butions (Shazeer et al., 2017; Fedus et al., 2021). Attention
+                                                 l,h                  layers naturally satisfy these requirements: Multiple atten-
+weight on the sink component, which equals At,0      in Vanilla
+                   exp(sink)                                          tion heads serve as independent experts, with the implicit
+Attention or P exp(x  j )+exp(sink)
+                                     in Sink Attention. Since
+                j                                                     gating factor derived from attention sink providing the rout-
+the sink component has zero value contribution, it does               ing mechanism. Therefore, attention sink forges a native
+                               l,h       l,h
+not affect the output, i.e., At,sink  · vsink ≈ 0. Thus, the          MoE structure within attention layers.
+
+                                                                  3
+                                                                      Attention Sink Forges Native MoE in Attention Layers
+
+                                                                  0    Token Position 2000
+        (a) Qwen3-8B Vanilla Attention                                                               (b) LLaMA-3.1-8B Vanilla Attention                                   Key 0      (c)           𝐪𝟐            𝐪𝟑       𝐪𝟒
+                                                                       Key          Value
+                                                                                                                                                                                                             𝐤𝟎
+                                                                                                                                                                                                                          Q-allowed
+
+
+
+
+                                 PC2 𝟒. 𝟎%, 𝝀 = 𝟎. 𝟎𝟐𝟕                                                                        PC2 𝟐. 𝟕%, 𝝀 = 𝟎. 𝟎𝟐𝟒
+               Attention Sink                                                                                Attention Sink                                                                                               (near 𝐤 𝟎 )
+
+                                                              𝐪              𝐤 ¬𝟎                                                                                                   Select 𝐤 𝟏,𝟐                          Select 𝐤 𝟑,𝟒
+                                                                                                                                                                      𝐪
+query                                                                                        query
+                                                                                                                                                         𝐤 ¬𝟎
+                                                           𝐤𝟎                                                                                                                  𝐤𝟎
+
+                                                                                                                                                                                    𝐤𝟏                                                  𝐤𝟒
+                                                                                                                                                                                                         K-allowed
+                                                                                                                                                                                                        (opposite 𝐤 𝟎 )         𝐤𝟑
+                                                                                                                                                                                              𝐤𝟐
+                key                                       PC1 𝟒𝟒. 𝟕%, 𝝀 = 𝟎. 𝟑𝟎𝟑                             key                                      PC1 𝟑𝟓. 𝟏%, 𝝀 = 𝟎. 𝟑𝟏𝟑
+
+        (d) GPT-OSS-20B Sink Attention                                                               (e) Qwen3-Next-80B-A3B Gated Attention                                          (f)                                  𝐤𝟔
+                                                                                                                                                                                              𝐪𝟓                                 𝐪𝟖
+
+
+
+
+                                 PC2 𝟏𝟔. 𝟒%, 𝝀 = 𝟎. 𝟏𝟓𝟔
+                                                                                                                                                                                    𝐤𝟓
+
+
+
+
+                                                                                                                              PC2 𝟒. 𝟗%, 𝝀 = 𝟎. 𝟎𝟒𝟐
+             No Attention Sink                                                                            No Attention Sink                                                                                                      𝐤𝟕
+                                                                                                                                                                                                                                   𝐤𝟖
+
+query                                                                                        query
+
+                                                                                                                                                                                                                                         𝐪𝟒
+                                                                                                                                                                                    𝐤𝟏
+                                                                                                                                                                                         𝐪𝟐              All-allowed
+                                                                                                                                                                                                                                        𝐤𝟒
+                                                                                                                                                                                               𝐤𝟐                               𝐤𝟑
+                key                                       PC1 𝟏𝟖. 𝟖%, 𝝀 = 𝟎. 𝟏𝟕𝟖                             key                                      PC1 𝟔. 𝟐%, 𝝀 = 𝟎. 𝟎𝟓𝟑
+
+
+Figure 3. Visualization of attention patterns and query-key geometry. Each panel shows the attention map (left) and PCA projection
+of query and key vectors (right), where red stars indicate k0 . (a)(b)(c) Vanilla Attention models exhibit attention sink and constrained
+query-key geometry. (d)(e)(f) Sink Attention and Gated Attention models show no sink phenomenon and more flexible vector distributions.
+
+
+3.2. Advantages of Eliminating Attention Sink                                                                      range, and the effective dimensionality of key vectors is
+                                                                                                                   similarly constrained. Consequently, the softmax operation
+Having established the consistency among attention mech-
+                                                                                                                   loses precision in distinguishing among candidate tokens,
+anisms, we now analyze the advantages of Sink Attention
+                                                                                                                   as the relative differences in query-key dot products become
+and Gated Attention over Vanilla Attention. By decoupling
+                                                                                                                   compressed. In long-context scenarios, this imprecision
+the sink from semantic tokens, these mechanisms enhance
+                                                                                                                   introduces substantial attention noise (Liu et al., 2023), de-
+the expressiveness of query-key matching.
+                                                                                                                   grading the model’s ability to retrieve relevant information.
+Limitations of Using the First Token as Sink. Prior work
+                                                                                                                   Enhanced Flexibility in Sink and Gated Attention. In
+has identified several negative effects of attention sink. First,
+                                                                                                                   contrast, Sink Attention and Gated Attention models (Fig-
+attention sink induces extreme outliers in activation val-
+                                                                                                                   ure 3(d)(e)(f)) exhibit different behavior. The first token’s
+ues (Xiao et al., 2022; Bondarenko et al., 2023; Zhao et al.,
+                                                                                                                   key vector k0 no longer occupies a special position, and both
+2023), which complicates quantization. Second, attention
+                                                                                                                   query and key vectors display diverse, distributed patterns
+sink degrades model expressiveness (Gu et al., 2024; Zuhri
+                                                                                                                   without pronounced polarization. This flexibility enables
+et al., 2025). Eliminating attention sink consistently im-
+                                                                                                                   more accurate query-key matching and finer-grained token
+proves performance on long-context benchmarks (Ramapu-
+                                                                                                                   selection. The softmax operation can leverage the full repre-
+ram et al., 2024; Qiu et al., 2025). However, these studies
+                                                                                                                   sentational capacity to distinguish among tokens, which is
+do not explain why removing attention sink enhances ex-
+                                                                                                                   particularly beneficial for long-context scenarios.
+pressiveness, especially in long-context scenarios.
+Our analysis reveals the underlying cause. Figure 3 visual-                                                        4. Sink-Aware Training to Address Head
+izes the attention patterns and query-key geometry across
+                                                                                                                      Collapse
+different attention mechanisms. We employ PCA-based 2D
+scatter plots to illustrate the geometric distribution and rela-                                                   4.1. Head Collapse in Attention Layers
+tive distances of query and key vectors, using samples of 2k
+tokens from LongBench (Bai et al., 2023).                                                                          Prior work reveals that only a fixed subset of attention heads
+                                                                                                                   actively contributes to generation. DuoAttention (Xiao et al.,
+In Vanilla Attention models (Figure 3(a)(b)(c)), using the                                                         2024) shows that important heads remain consistent across
+first token as the attention sink imposes geometric con-                                                           datasets, enabling efficient inference by applying full atten-
+straints that produce a clear bipolar structure. To maintain                                                       tion only to important heads. More strikingly, Sandoval-
+high attention weight on the first token, query vectors of                                                         Segura et al. (2025) and Sok et al. (2026) demonstrate that
+subsequent tokens must cluster near k0 , while key vectors                                                         zeroing out over 25% of heads preserves model accuracy,
+of these tokens are pushed away from k0 to prevent interfer-                                                       as these dormant heads contribute minimally to any task.
+ence with the sink mechanism. This polarization severely                                                           This pattern resembles expert collapse phenomenon in MoE
+limits the representational capacity of the attention mecha-                                                       models (Shazeer et al., 2017; Fedus et al., 2021), where the
+nism. Query vectors can only vary within a narrow angular                                                          model relies disproportionately on a fixed subset of experts.
+
+                                                                                                              4
+                                         Attention Sink Forges Native MoE in Attention Layers
+
+             LLaMA-3.1-8B               Qwen3-Next-80B-A3B              each layer. Specifically, we compute the coefficient of varia-
+        0                           0                        1.0
+                                                                        tion (CV) of importance scores across heads in each layer,
+                                   10
+                                                                        then average these values over all layers:
+        10
+                                                             0.8                                     NL
+                                                                                                   1 X                  
+                                   20                                      Head Imbalance =             CV {Imp l,h }N h
+                                                                                                                                  (6)
+Layer
+                                                                                                                     h=1
+                                                                                                  NL
+                                                                                                      l=1
+        20                         30
+                                                             0.6        where NL is the number of layers, Nh is the number of
+                                                                                                           std(·)
+                                   40                                   heads per layer, and CV(·) = mean(·)      denotes the coeffi-
+                                                             Imp
+        30                                                              cient of variation. Higher values indicate greater imbalance
+                       GPT-OSS-20B                           0.4        in head utilization.
+        0
+
+                                                                        Figure 5 tracks the head load imbalance metric throughout
+                                                                        training for models of varying sizes using three different
+Layer   10                                                   0.2
+                                                                        attention mechanisms. The plots reveal a consistent trend:
+                                                                        head collapse intensifies as training progresses. Across all
+        20                                                              model sizes and attention variants, the imbalance metric in-
+                                                             0.0        creases during early training stages and eventually plateaus
+                            Head
+Figure 4. Head importance scores over all tokens and samples for
+                                                                        at elevated levels. This suggests that head collapse emerges
+LLaMA-3.1-8B (Vanilla Attention), GPT-OSS-20B (Sink Atten-              naturally during optimization, as certain heads become dom-
+tion), and Qwen3-Next-80B-A3B (Gated Attention). Qwen3-Next-            inant early in training and subsequently attract dispropor-
+80B-A3B uses different numbers of heads in different layers.            tionate updates, while other heads remain underutilized.
+Quantifying Head Importance. Building on our analysis                   Impact of Head Collapse. The consequences of head col-
+in Section 3.1 that attention layers exhibit a native MoE               lapse are multifaceted and detrimental. First, it leads to
+structure, we can now examine head collapse through the                 inefficient utilization of model capacity. When a substantial
+lens of gating mechanisms. The implicit and explicit gating             fraction of attention heads contributes minimally to genera-
+factors derived in the previous section provide a natural               tion, the effective parameter count is far below the nominal
+way to quantify each head’s contribution to generation. We              model size. Second, as demonstrated in prior work on ex-
+define the importance score of head h in layer l as the mean            pert collapse in MoE models (Shazeer et al., 2017; Fedus
+gating factor across all tokens in a batch:                             et al., 2021), imbalanced utilization can degrade model per-
+                              1 X                                       formance by preventing the model from learning diverse
+                                   l,h
+                 Imp l,h =        Gi,t                        (5)       and specialized representations. Third, collapsed heads rep-
+                             |T |
+                                   (i,t)∈T                              resent a significant waste of computational resources. Both
+                                                                        training and inference incur costs for computing attention
+where T indexes all tokens in the batch, where i denotes                outputs from all heads, yet many of these computations
+the sample index and t denotes the token position. |T | is              produce negligible contributions to the final result.
+the total number of batched tokens. We use a unified defini-
+           l,h
+tion of Gi,t   across attention variants. For Gated Attention,
+   l,h
+                                                                        4.2. Sink-Aware Auxiliary Load Balancing Loss
+Gi,t is the sigmoid gate in Equation (2). For Vanilla Atten-
+                                                       l,h              To mitigate head collapse and improve head utilization, we
+tion and Sink Attention, this corresponds to 1 − Asink      in
+                              l,h                                       introduce a sink-aware auxiliary load balancing loss specifi-
+Equation (4). Higher Imp indicates that head h is more
+                                                                        cally designed for attention layers. Our approach leverages
+strongly activated and contributes more to the layer output.
+                                                                        the implicit gating factors in Vanilla Attention and Sink
+Figure 4 visualizes the importance scores across heads for              Attention, as well as the explicit gating factor in Gated At-
+three representative LLMs. The heatmaps reveal a stark                  tention, drawing inspiration from load balancing techniques
+pattern of head collapse across all three attention mecha-              in MoE models (Shazeer et al., 2017; Fedus et al., 2021).
+nisms. In each model, certain heads consistently exhibit
+                                                                        Auxiliary Loss for Training from Scratch. For models
+high importance scores, while many others show very low
+                                                                        trained from scratch, we encourage balanced head utilization
+activation levels. This pronounced disparity demonstrates
+                                                                        by minimizing the coefficient of variation of importance
+that head collapse is a universal phenomenon affecting all
+                                                                        scores within each layer. The auxiliary load balancing loss
+three attention variants. See Appendix C for more results.
+                                                                        is defined as:
+Measuring Head Imbalance. To quantify the severity of                                      NL      h                i2
+head collapse across different models and training stages,
+                                                                                           X
+                                                                                Laux = λ         Nh CV {Imp l,h }Nh
+                                                                                                                 h=1              (7)
+we define a metric that measures head load imbalance within                                l=1
+
+                                                                    5
+                                        Attention Sink Forges Native MoE in Attention Layers
+
+where NL is the number of layers, Nh is the number of                                              Vanilla Attention                   Sink Attention           Gated Attention
+                                                                                               3 1e-3
+heads per layer, and λ is a hyperparameter controlling the                                                                     2 1e-1                       3 1e-1
+
+                                                                                                       0.6B
+
+
+
+
+                                                                      Head Load Imbalance CV
+strength of the auxiliary loss. This loss encourages uniform                                   2                                                            2
+                                                                                                                               1
+importance scores across all heads within each layer, pro-                                     1                                                            1
+moting balanced head utilization throughout training. The
+                                                                                               0                               0                            0
+total training objective becomes L = Lbase + Laux , where                                          0           1000     2000     0          1000     2000        0         1000     2000
+                                                                                                   1e-4                        4 1e-1                           1e-1
+Lbase is the standard language modeling loss.                                                  8                                                            3
+                                                                                                          2B
+                                                                                                                                                            2
+Adaptation to Fine-Tuning Existing Models. While the                                           4
+                                                                                                                               2
+
+                                                                                                                                                            1
+auxiliary loss in Equation (7) is effective for training from
+scratch, directly applying it to fine-tune existing LLMs leads                                 0
+                                                                                                   0           3000   6000
+                                                                                                                               0
+                                                                                                                                   0       3000    6000
+                                                                                                                                                            0
+                                                                                                                                                                0         3000    6000
+to a phenomenon we term the head pinning effect. During                                             Training Steps                     Training Steps                  Training Steps
+pretraining, collapsed heads become dominant and essential
+for generation, causing their gating factors to resist change.       Figure 5. Head load imbalance during training across model scales
+Consequently, other heads adapt by increasing their own              and attention mechanisms. Each subplot shows the coefficient of
+gating factors to match the dominant ones, failing to achieve        variation (Equation (6)) over training steps for models trained with
+                                                                     and without the auxiliary load balancing loss. Raw data and expo-
+balanced utilization. See Appendix D for detailed analysis.
+                                                                     nential moving average (EMA) smoothed trends are displayed.
+To address this issue, we draw inspiration from DeepSeek-
+MoE (Dai et al., 2024), which employs both shared experts            fused operations, which significantly degrade training and
+and routed experts in each MoE layer. We adopt an analo-             inference efficiency. We propose an efficient alternative by
+gous strategy for attention heads: we designate the top-m            leveraging the equivalence shown in Equation (4). Specif-
+most important heads in each layer as shared heads, which            ically, we compute attention outputs using standard Flash
+preserve their learned behaviors, while treating the remain-         Attention over all tokens and then apply the gating factor
+ing heads as routed heads subject to load balancing. Let             Gtl,h = σ(LSE − sink), where LSE is obtained from the
+Tml = arg topm {Imp l,h }N   h
+                           h=1 denote the set of top-m heads         Flash Attention kernel. Moreover, this approach directly
+in layer l. The refined auxiliary loss for fine-tuning is:           provides the gating factors needed for the auxiliary load
+            NL
+                                                                     balancing loss, enabling seamless integration of our training
+                      h                      i2
+                                                                     method with modern optimization frameworks.
+            X
+ Laux = λ      (Nh −m) CV {Imp l,h : h ∈
+                                       / Tml }    (8)
+            l=1
+                                                                     5. Experiments
+Efficient Implementation with Flash Attention. A practi-
+                                                                     5.1. Experimental Setups
+cal challenge arises when implementing sink-aware training
+with modern efficient attention kernels. The implicit gat-           Base Model Training. We train models from scratch with
+ing factor Gtl,h = 1 − At,sink
+                           l,h
+                                from Equation (4) requires           three attention mechanisms: Vanilla Attention, Sink Atten-
+access to attention weights, which are not exposed in fused          tion, and Gated Attention. We conduct experiments across
+kernels such as Flash Attention (Dao, 2023). Extracting              three model scales: 0.6B, 1B, and 2B parameters. The 0.6B
+these weights would necessitate switching to eager mode,             model consists of 20 layers with 10 attention heads per layer
+sacrificing computational efficiency.                                and a hidden dimension of 1280. The 1B model has 26
+To maintain compatibility with Flash Attention, we leverage          layers with 13 heads per layer and a hidden dimension of
+the log-sum-exp (LSE) values that are already computed               1664. The 2B model comprises 32 layers with 16 heads per
+during the forward pass. For Vanilla Attention, the implicit         layer and a hidden dimension of 2048. We train all models
+gating factor can be rewritten using the sigmoid formulation:        on FineWeb-Edu (Penedo et al., 2024) and set the train-
+                      q l,h k l,h
+                                    ⊤                                ing token budget following the Chinchilla optimal scaling
+Gtl,h = σ(LSE¬0 − t √d0 ), where LSE¬0 denotes the                   law (Hoffmann et al., 2022) to 20× the number of model pa-
+                            h
+log-sum-exp excluding the first token and σ(·) is the sigmoid        rameters. We use a learning rate of 0.02 and linearly decay
+function. By calling the Flash Attention kernel as out, lse =        to 0 over the final 20% of training. We set λ = 1 × 10−4 ,
+torch.ops.aten. scaled dot product flash attention(q, k, v),         and other hyperparameters follow the default values of the
+we can compute Gtl,h from the returned LSE values and the            AdamW optimizer. As discussed in Section 4.2, our method
+query-key product for the first token, avoiding the need to          integrates seamlessly with Flash Attention, resulting in less
+materialize full attention weights.                                  than 2% additional training latency.
+For Sink Attention, the learnable parameter sink prevents            We evaluate model performance on popular benchmarks,
+direct use of standard Flash Attention implementations.              including MMLU (Hendrycks et al., 2020) for general
+Existing approaches (Agarwal et al., 2025) resort to un-             knowledge, GSM8K (Cobbe et al., 2021) for mathemat-
+
+                                                                 6
+                                               Attention Sink Forges Native MoE in Attention Layers
+
+Table 1. Evaluation results of 0.6B, 1B, and 2B models trained from scratch with different attention mechanisms and loss functions. base
+denotes training with the base loss only, while base+aux includes the auxiliary load balancing loss. ↑ indicates improved accuracy when
+adding the auxiliary load balancing loss.
+  Attention    Training   Validation
+                                       MMLU     GSM8K    HumanEval   ARC-E       ARC-C                            HellaSwag       PIQA        OpenBookQA           BoolQ    Winogrande         Average
+ Mechanism       Loss      BPB (↓)
+ Model Size = 0.6B
+                 base      0.8152      28.81      5.31     6.10      63.80       32.85                                44.70       68.39            34.00           57.15        54.30            39.54
+   Vanilla
+               base+aux    0.8123      32.60      5.84     9.76      65.28       34.47                                45.04       68.44            34.40           58.20        54.20          40.82↑1.28
+                 base      0.8123      33.09      5.38     7.93      63.30       33.78                                44.44       68.11            34.20           60.45        52.40            40.31
+    Sink
+               base+aux    0.8116      33.23      5.84     9.76      63.80       34.13                                44.81       69.53            36.40           60.76        52.80          41.11↑0.80
+                 base      0.8176      31.31      5.53     6.71      63.97       34.89                                43.42       68.06            35.80           59.40        55.17            40.43
+   Gated
+               base+aux    0.8121      33.24      5.31     9.15      64.86       35.24                                44.76       68.72            37.00           60.40        54.80          41.35↑0.92
+ Model Size = 1B
+                 base      0.7591      36.08      6.22     10.98     68.56       38.82                                52.13       72.09            37.40           47.06        56.59            42.59
+   Vanilla
+               base+aux    0.7562      37.65      7.43     11.59     68.80       38.99                                52.85       72.40            38.00           48.10        57.69          43.35↑0.76
+                 base      0.7583      36.58      6.67      5.49     68.73       40.35                                52.63       73.40            36.40           58.13        54.30            43.27
+    Sink
+               base+aux    0.7567      35.76      7.13     7.32      68.81       40.20                                52.80       73.80            36.80           58.60        56.27          43.75↑0.48
+                 base      0.7572      36.48      7.73      6.71     67.25       38.73                                52.40       70.78            36.00           54.12        56.67            42.69
+   Gated
+               base+aux    0.7547      36.73      8.64     9.76      68.35       41.98                                53.29       71.54            38.00           54.80        56.75          43.98↑1.29
+ Model Size = 2B
+                 base      0.7243      39.40      9.33      6.71     72.26       41.97                                58.26       73.72            37.60           58.96        56.43            45.46
+   Vanilla
+               base+aux    0.7198      41.48     9.63      7.93      72.80       43.09                                59.66       74.10            39.40           60.76        59.43          46.83↑1.37
+                 base      0.7226      40.46     10.24      3.66     73.06       44.28                                58.62       75.24            39.60           59.80        58.56            46.35
+    Sink
+               base+aux    0.7202      40.90     10.61     6.10      73.40       44.80                                59.22       74.65            39.40           57.40        58.48          46.50↑0.15
+                 base      0.7232      38.48      9.63     10.98     72.60       44.36                                59.09       74.48            37.40           60.21        55.80            46.30
+   Gated
+               base+aux    0.7197      38.98     10.69     11.59     73.20       44.40                                59.52       77.20            39.80           61.04        60.60          47.70↑1.40
+
+
+ical reasoning, HumanEval (Chen et al., 2021) for cod-
+
+
+
+                                                                                  Average Load Activation
+                                                                                                            1.0
+                                                                                                            
+
+
+ing, BoolQ (Clark et al., 2019) for reading comprehension,                                                  0.8
+                                                                                                            
+
+
+ARC-Easy, ARC-Challenge (Clark et al., 2018) and Open-                                                      0.6
+                                                                                                            
+
+
+BookQA (Mihaylov et al., 2018) for scientific reasoning,                                                    0.4
+                                                                                                            
+
+
+as well as HellaSwag (Zellers et al., 2019), PIQA (Bisk                                                     0.2
+                                                                                                            
+
+
+et al., 2019) and WinoGrande (Sakaguchi et al., 2019) for                                                   0.0
+                                                                                                            
+                                                                                                                  
+                                                                                                                  0     1    
+                                                                                                                              2   3      4    5     6     7   8     9    
+                                                                                                                                                                           10   
+                                                                                                                                                                                11   
+                                                                                                                                                                                     12   
+                                                                                                                                                                                          13     
+                                                                                                                                                                                                 14   
+                                                                                                                                                                                                      15
+commonsense reasoning.                                                                                                                                   Head ID
+
+Fine-Tuning on Existing LLMs. We evaluate our method                              Figure 6. Head load activation across different datasets for 2B
+                                                                                  models trained with and without the auxiliary load balancing loss.
+on three pretrained models: Qwen3-4B, Qwen3-8B (Yang
+et al., 2025), and LLaMA3.1-8B (Dubey et al., 2024).
+                                                                                  Sink Attention and Gated Attention consistently outperform
+Fine-tuning is conducted on the AceReason-Nemotron
+                                                                                  Vanilla Attention across all model sizes. This improvement
+dataset (Liu et al., 2025), a long-sequence reasoning dataset
+                                                                                  aligns with our analysis in Section 3.2, demonstrating that
+that allows us to assess the effectiveness of our auxiliary
+                                                                                  eliminating attention sink enhances model expressiveness
+loss on both reasoning and long-context tasks. We adopt
+                                                                                  not only on long-context tasks but also on general tasks.
+LoRA (Hu et al., 2021) for efficient fine-tuning with a rank
+                                                                                  Among the three mechanisms, Gated Attention achieves
+of 16. During fine-tuning, we set λ = 1 × 10−2 . All experi-
+                                                                                  the best performance across different model scales, validat-
+ments are conducted on NVIDIA A100 GPUs.
+                                                                                  ing the advantages of explicit gating mechanisms. Second,
+We assess fine-tuned models on two sets of bench-                                 introducing the auxiliary load balancing loss yields con-
+marks. For complex reasoning ability, we use six datasets:                        sistent improvements across all attention mechanisms and
+ARC (Clark et al., 2018), MuSR (Sprague et al., 2023),                            model scales. The performance gains are evident in both
+GSM8K (Cobbe et al., 2021), MATH-500 (Hendrycks et al.,                           downstream task accuracy and validation BPB. These re-
+2021), Competition-Math (Hendrycks et al., 2021), and                             sults demonstrate that addressing head collapse through load
+Process-Bench (Zheng et al., 2024). For long-context un-                          balancing enhances model capacity.
+derstanding, we use six tasks from LongBench (Bai et al.,
+                                                                                  Figure 5 illustrates the evolution of head load imbalance
+2023): HotpotQA (Yang et al., 2018), Qasper (Dasigi et al.,
+                                                                                  throughout training, measured by the coefficient of variation
+2021), TriviaQA (Joshi et al., 2017), NarrativeQA (Kociský
+                                                                                  defined in Equation (6). The results reveal that head collapse
+et al., 2017), 2WikiMultiHopQA (Ho et al., 2020), and Mul-
+                                                                                  emerges consistently across all attention mechanisms and
+tiFieldQA (Bai et al., 2023).
+                                                                                  model scales. Introducing the auxiliary load balancing loss
+                                                                                  effectively mitigates this phenomenon, maintaining more
+5.2. Training from Scratch                                                        balanced head utilization throughout training.
+Table 1 presents the evaluation results of models trained                         Notably, different attention mechanisms exhibit distinct col-
+from scratch across different attention mechanisms and                            lapse patterns. Gated Attention shows a sharp increase
+model scales. We observe several key findings. First,                             in head load imbalance during early training, which then
+
+                                                                             7
+                                                                                                                                         Attention Sink Forges Native MoE in Attention Layers
+
+                                      ARC-Challenge                                                                 PIQA                                                      BIG-bench QA                                         Table 2. Evaluation results of models fine-tuned with different loss
+                45
+                    
+                                                                                      76
+                                                                                      
+
+                                                                                                                                                         60
+                                                                                                                                                           
+                                                                                                                                                                                                                                   functions. The optimal results are in boldface.
+                                                                                      
+                 
+
+
+
+
+Accuracy
+                                                                                                                                                          
+
+
+                40
+                 
+                                                                                      72
+                                                                                       
+
+
+
+                
+
+                                                                                       
+                                                                                                                                                         50
+                                                                                                                                                                                                                                                   Qwen3-4B           Qwen3-8B        LLaMA3.1-8B
+                35
+                 
+                                                                                                                                                                                                                                      Dataset
+                                                                                  68
+                                                                                      
+                                                                                                                                                          
+
+                                                                                                                                                                                                                                                   base    base+aux   base    base+aux   base    base+aux
+                30
+                                                                                 
+                                                                                                                                                         40
+                                                                                                                                                           
+
+
+
+
+                          
+                              10k
+                                  
+                                               30k
+                                                   
+                                                               50k
+                                                                  
+                                                                              70k
+                                                                                         
+                                                                                                  10k
+                                                                                                     
+                                                                                                                  30k
+                                                                                                                      
+                                                                                                                                  50k
+                                                                                                                                      
+                                                                                                                                                 70k
+                                                                                                                                                             
+                                                                                                                                                                      10k
+                                                                                                                                                                         
+                                                                                                                                                                                      30k
+                                                                                                                                                                                         
+                                                                                                                                                                                                      50k
+                                                                                                                                                                                                         
+                                                                                                                                                                                                                    70k
+                                                                                                                                                                                                                     
+                                                                                                                                                                                                                                    Reasoning Task
+                                      Training Steps                                                 Training Steps
+                                                                                                                                                                Training Steps                                           ARC         89.98    90.84     91.98    92.34     80.41    80.60
+                                                                                                                                                                                                MuSR         54.14    55.46     49.78    53.50     44.87    46.17
+Figure 7. Model accuracy across datasets over training steps for                                                                                                                                                                     GSM8K         92.34    91.81     92.42    93.33     78.85    81.18
+different attention mechanisms.                                                                                                                                                                                                     MATH-500       69.55    69.73     70.23    71.94     54.21    56.21
+                                                                                                                                                                                                                                   Comp-Math       75.20    76.16     73.65    75.09     57.03    58.52
+                              Vanilla Attention                                                  Sink Attention                                          Gated Attention                                                           ProcessBench 67.17       67.42     67.80    69.85     23.63    31.14
+                3.0                                                                                                                                                                                           8.7
+                                                                                                                                                                                                      1e-1                            Average      74.73    75.24     74.31    76.01     56.50    58.97
+
+
+
+Training Loss
+                                                                0.6B                                                                                                                                          8.5
+
+
+                                                                                                                                                                                                                     Val BPB
+                2.9                                                                                                                                                                                                                 Longbench Task
+                                                                                                                                                                                                              8.3
+                                                                                                                                                                                                                                     HotpotQA     60.81     58.61     54.43    61.56     46.35    55.19
+                                                                                                                                                                                                                                      Qasper      35.06     36.66     42.34    40.21     31.16    32.78
+                2.8
+                                                                                                                                                                                                              8.1                    TriviaQA     79.96     83.25     75.79    84.40     46.34    41.82
+                                  12k                  16k            20k                        12k              16k               20k                        12k              16k                  20k                           NarrativeQA 18.87        19.19     16.54    25.43     20.95    25.45
+                2.6                                                                                                                                                                                           7.6
+                                                                                                                                                                                                      1e-1                          2WikiMQA      70.81     71.27     72.43    73.46     62.32    68.23
+                                                                      2B
+
+
+Training Loss
+                                                                                                                                                                                                                                   MultiFieldQA 43.25       47.51     42.49    47.21     35.95    40.39
+
+                                                                                                                                                                                                                     Val BPB
+                                                                                                                                                                                                              7.4
+
+                2.5
+                                                                                                                                                                                                                                      Average      51.46    52.75     50.67    55.38     40.51    43.98
+                                                                                                                                                                                                              7.2
+
+
+
+                                       50k                60k                70k                     50k                  60k            70k                         50k              60k             70k
+                                                                                                                                                                                                              7.0                  with load balancing achieve lower loss and lower validation
+                                      Training Steps                                              Training Steps                                                     Training Steps                                                BPB, indicating improved learning in later stages.
+
+Figure 8. Training loss and validation BPB during training across                                                                                                                                                                  5.3. Fine-Tuning Existing LLMs
+model scales and attention mechanisms. Each subplot compares
+models trained with and without the auxiliary load balancing loss.                                                                                                                                                                 To validate our approach on larger scales and state-of-the-art
+                                                                                                                                                                                                                                   LLMs, we conduct fine-tuning experiments on Qwen3-4B,
+stabilizes at a plateau. In contrast, Vanilla Attention and                                                                                                                                                                        Qwen3-8B (Yang et al., 2025), and LLaMA3.1-8B (Dubey
+Sink Attention display a gradual increase in imbalance over                                                                                                                                                                        et al., 2024). Table 2 presents the results on reasoning
+training steps. This difference arises from the nature of                                                                                                                                                                          and long-context benchmarks. Models fine-tuned with the
+their gating mechanisms. In Gated Attention, the explicit                                                                                                                                                                          auxiliary load balancing loss consistently outperform those
+gating factor enables immediate specialization of heads,                                                                                                                                                                           trained with the base loss alone across task categories. Head
+leading to rapid collapse. For Vanilla Attention and Sink                                                                                                                                                                          importance after fine-tuning is shown in Appendix D.
+Attention, the implicit gating mechanism must first be es-
+                                                                                                                                                                                                                                   Importantly, we observe that larger models benefit more
+tablished through attention sink allocation or the learnable
+                                                                                                                                                                                                                                   substantially from balanced head utilization. This trend
+sink parameter before head collapse can occur, resulting in a
+                                                                                                                                                                                                                                   aligns with observations in prior MoE research (Shazeer
+slower progression. Furthermore, Vanilla Attention exhibits
+                                                                                                                                                                                                                                   et al., 2017; Fedus et al., 2021), where scaling to larger
+pronounced oscillations compared to Sink Attention. This
+                                                                                                                                                                                                                                   expert counts amplifies the importance of load balancing.
+instability stems from the additional complexity of establish-
+                                                                                                                                                                                                                                   The results demonstrate that our sink-aware training strategy
+ing value drain (Barbero et al., 2025; Gu et al., 2024), where
+                                                                                                                                                                                                                                   effectively transfers to existing pretrained LLMs, providing
+the model must simultaneously learn to allocate attention to
+                                                                                                                                                                                                                                   a practical approach to enhance model performance through
+the first token and nullify its value contribution.
+                                                                                                                                                                                                                                   improved head utilization.
+Figure 6 visualizes the average load activation Imp l,h
+(Equation (5)) for heads within a layer across different                                                                                                                                                                           6. Conclusion
+datasets. Without load balancing, activation concentrates on
+a small subset of heads, and the pattern is highly consistent                                                                                                                                                                      This work presents a comprehensive analysis of the rela-
+across datasets, indicating severe collapse. With load bal-                                                                                                                                                                        tionship among Vanilla Attention, Sink Attention, and Gated
+ancing, head activations become more even, and the patterns                                                                                                                                                                        Attention. We clarify that attention sink functions as an
+vary with the dataset, suggesting improved head utilization.                                                                                                                                                                       implicit gating factor, thereby forming native MoE in at-
+                                                                                                                                                                                                                                   tention layers. Furthermore, to address head collapse, we
+Figure 7 shows model accuracy as training progresses across
+                                                                                                                                                                                                                                   introduce a sink-aware auxiliary load balancing loss, which
+datasets. Across training, Sink Attention and Gated Atten-
+                                                                                                                                                                                                                                   encourages more balanced utilization of attention heads. We
+tion achieve higher accuracy than Vanilla Attention.
+                                                                                                                                                                                                                                   conduct extensive experiments across both pre-training and
+Figure 8 shows the training loss and validation BPB during                                                                                                                                                                         fine-tuning scenarios, covering different attention mecha-
+training. In the early stage, adding the auxiliary load bal-                                                                                                                                                                       nisms and model scales. The results demonstrate that our
+ancing loss has little effect. As training continues, models                                                                                                                                                                       method significantly improves model performance.
+
+                                                                                                                                                                                                                               8
+                                   Attention Sink Forges Native MoE in Attention Layers
+
+References                                                            P., Luo, F., Ruan, C., Sui, Z., and Liang, W. Deepseek-
+                                                                      moe: Towards ultimate expert specialization in mixture-
+Agarwal, O. S., Ahmad, L., Ai, J., Altman, S., Applebaum,
+                                                                      of-experts language models. In Annual Meeting of the
+ A., Arbus, E., Arora, R. K., Bai, Y., Baker, B., Bao, H.-B.,
+                                                                      Association for Computational Linguistics, 2024.
+  Barak, B., Bennett, A., et al. gpt-oss-120b&gpt-oss-20b
+  model card. 2025.                                                 Dao, T. Flashattention-2: Faster attention with better par-
+                                                                      allelism and work partitioning. ArXiv, abs/2307.08691,
+Bai, Y., Lv, X., Zhang, J., Lyu, H., Tang, J., Huang, Z., Du,
+                                                                      2023.
+  Z., Liu, X., Zeng, A., Hou, L., Dong, Y., Tang, J., and Li,
+  J. Longbench: A bilingual, multitask benchmark for long           Dasigi, P., Lo, K., Beltagy, I., Cohan, A., Smith, N. A.,
+  context understanding. ArXiv, abs/2308.14508, 2023.                 and Gardner, M. A dataset of information-seeking ques-
+                                                                      tions and answers anchored in research papers. ArXiv,
+Barbero, F., Arroyo, A., Gu, X., Perivolaropoulos, C., Bron-
+                                                                      abs/2105.03011, 2021.
+  stein, M. M., ’c, P. V., and Pascanu, R. Why do llms
+  attend to the first token? ArXiv, abs/2504.02732, 2025.           de Llano, E. Q., Arroyo, A., Barbero, F., Dong, X., Bron-
+                                                                      stein, M. M., LeCun, Y., and Shwartz-Ziv, R. Attention
+Bisk, Y., Zellers, R., Bras, R. L., Gao, J., and Choi, Y.             sinks and compression valleys in llms are two sides of
+  Piqa: Reasoning about physical commonsense in natural               the same coin. ArXiv, abs/2510.06477, 2025.
+  language. In AAAI Conference on Artificial Intelligence,
+  2019.                                                             Dubey, A., Jauhri, A., Pandey, A., Kadian, A., Al-Dahle,
+                                                                     A., Letman, A., Mathur, A., Schelten, A., Yang, A., Fan,
+Bondarenko, Y., Nagel, M., and Blankevoort, T. Quantizable           A., Goyal, A., Hartshorn, A. S., Yang, A., Mitra, A.,
+  transformers: Removing outliers by helping attention                Sravankumar, A., Korenev, A., Hinsvark, A., Rao, A.,
+  heads do nothing. ArXiv, abs/2306.12929, 2023.                      Zhang, A., Rodriguez, A., Gregerson, A., Spataru, A.,
+                                                                      et al. The llama 3 herd of models. ArXiv, abs/2407.21783,
+Chen, M., Tworek, J., Jun, H., Yuan, Q., Pondé, H., Kaplan,
+                                                                      2024.
+  J., Edwards, H., Burda, Y., Joseph, N., Brockman, G.,
+  Ray, A., Puri, R., Krueger, G., Petrov, M., Khlaaf, H.,           Fedus, W., Zoph, B., and Shazeer, N. M. Switch transform-
+  Sastry, G., Mishkin, P., Chan, B., Gray, S., Ryder, N.,             ers: Scaling to trillion parameter models with simple and
+  Pavlov, M., Power, A., Kaiser, L., Bavarian, M., Winter,            efficient sparsity. ArXiv, abs/2101.03961, 2021.
+  C., Tillet, P., Such, F. P., Cummings, D. W., Plappert, M.,
+  Chantzis, F., Barnes, E., Herbert-Voss, A., Guss, W. H.,          Fu, Z., Guo, X., Zeng, W., Zhong, S., Zhang, Y., Chen,
+  Nichol, A., Babuschkin, I., Balaji, S., Jain, S., Carr, A.,         P., Wang, R., Ye, L., and Li, M. H2eal: Hybrid-bonding
+  Leike, J., Achiam, J., Misra, V., Morikawa, E., Radford,            architecture with hybrid sparse attention for efficient long-
+  A., Knight, M. M., Brundage, M., Murati, M., Mayer, K.,             context llm inference. 2025 IEEE/ACM International
+  Welinder, P., McGrew, B., Amodei, D., McCandlish, S.,               Conference On Computer Aided Design (ICCAD), pp.
+  Sutskever, I., and Zaremba, W. Evaluating large language            1–9, 2025.
+  models trained on code. ArXiv, abs/2107.03374, 2021.
+                                                                    Ge, S., Zhang, Y., Liu, L., Zhang, M., Han, J., and Gao,
+Clark, C., Lee, K., Chang, M.-W., Kwiatkowski, T., Collins,           J. Model tells you what to discard: Adaptive kv cache
+  M., and Toutanova, K. Boolq: Exploring the sur-                     compression for llms. ArXiv, abs/2310.01801, 2023.
+  prising difficulty of natural yes/no questions. ArXiv,
+  abs/1905.10044, 2019.                                             Gu, X., Pang, T., Du, C., Liu, Q., Zhang, F., Du, C., Wang,
+                                                                     Y., and Lin, M. When attention sink emerges in language
+Clark, P., Cowhey, I., Etzioni, O., Khot, T., Sabharwal, A.,          models: An empirical view. ArXiv, abs/2410.10781,
+  Schoenick, C., and Tafjord, O. Think you have solved                2024.
+  question answering? try arc, the ai2 reasoning challenge.
+  ArXiv, abs/1803.05457, 2018.                                      Guo, T., Pai, D., Bai, Y., Jiao, J., Jordan, M. I., and Mei,
+                                                                      S. Active-dormant attention heads: Mechanistically de-
+Cobbe, K., Kosaraju, V., Bavarian, M., Chen, M., Jun, H.,             mystifying extreme-token phenomena in llms. ArXiv,
+  Kaiser, L., Plappert, M., Tworek, J., Hilton, J., Nakano,           abs/2410.13835, 2024.
+  R., Hesse, C., and Schulman, J. Training verifiers to solve
+  math word problems. ArXiv, abs/2110.14168, 2021.                  Hendrycks, D., Burns, C., Basart, S., Zou, A., Mazeika, M.,
+                                                                      Song, D. X., and Steinhardt, J. Measuring massive mul-
+Dai, D., Deng, C., Zhao, C., Xu, R., Gao, H., Chen, D., Li,           titask language understanding. ArXiv, abs/2009.03300,
+  J., Zeng, W., Yu, X., Wu, Y., Xie, Z., Li, Y. K., Huang,            2020.
+
+                                                                9
+                                     Attention Sink Forges Native MoE in Attention Layers
+
+Hendrycks, D., Burns, C., Kadavath, S., Arora, A., Basart,             Miller, E.  Attention is off by one, 2023.
+  S., Tang, E., Song, D. X., and Steinhardt, J. Measur-                 URL        https://www.evanmiller.org/
+  ing mathematical problem solving with the math dataset.               attention-is-off-by-one.html.
+ ArXiv, abs/2103.03874, 2021.
+                                                                       Penedo, G., Kydlı́cek, H., Allal, L. B., Lozhkov, A.,
+Ho, X., Nguyen, A., Sugawara, S., and Aizawa, A. Con-                    Mitchell, M., Raffel, C., von Werra, L., and Wolf, T.
+  structing a multi-hop qa dataset for comprehensive evalu-              The fineweb datasets: Decanting the web for the finest
+  ation of reasoning steps. ArXiv, abs/2011.01060, 2020.                 text data at scale. ArXiv, abs/2406.17557, 2024.
+
+Hoffmann, J., Borgeaud, S., Mensch, A., Buchatskaya, E.,               Qiu, Z., Wang, Z., Zheng, B., Huang, Z., Wen, K., Yang,
+  Cai, T., Rutherford, E., de Las Casas, D., Hendricks,                  S., Men, R., Yu, L., Huang, F., Huang, S., Liu, D., Zhou,
+  L. A., Welbl, J., Clark, A., Hennigan, T., Noland, E.,                 J., and Lin, J. Gated attention for large language models:
+  Millican, K., van den Driessche, G., Damoc, B., Guy,                   Non-linearity, sparsity, and attention-sink-free. ArXiv,
+ A., Osindero, S., Simonyan, K., Elsen, E., Rae, J. W.,                  abs/2505.06708, 2025.
+ Vinyals, O., and Sifre, L. Training compute-optimal large
+  language models. ArXiv, abs/2203.15556, 2022.                        Ramapuram, J., Danieli, F., Dhekane, E. G., Weers, F.,
+                                                                         Busbridge, D., Ablin, P., Likhomanenko, T., Digani,
+Hu, J. E., Shen, Y., Wallis, P., Allen-Zhu, Z., Li, Y., Wang,            J., Gu, Z., Shidani, A., and Webb, R. Theory, analy-
+  S., and Chen, W. Lora: Low-rank adaptation of large                    sis, and best practices for sigmoid self-attention. ArXiv,
+  language models. ArXiv, abs/2106.09685, 2021.                          abs/2409.04431, 2024.
+
+Huang, W., Qin, H., Liu, Y., Li, Y., Liu, X., Benini, L.,              Sakaguchi, K., Bras, R. L., Bhagavatula, C., and Choi, Y.
+  Magno, M., and Qi, X. Slim-llm: Salience-driven mixed-                 Winogrande. Communications of the ACM, 64:99 – 106,
+  precision quantization for large language models. ArXiv,               2019.
+  abs/2405.14917, 2024.
+                                                                       Sandoval-Segura, P., Wang, X., Panda, A., Goldblum, M.,
+Joshi, M., Choi, E., Weld, D. S., and Zettlemoyer, L. Trivi-             Basri, R., Goldstein, T., and Jacobs, D. Identifying and
+  aqa: A large scale distantly supervised challenge dataset              evaluating inactive heads in pretrained llms. 2025.
+  for reading comprehension. ArXiv, abs/1705.03551,
+                                                                       Shazeer, N. M., Mirhoseini, A., Maziarz, K., Davis, A., Le,
+  2017.
+                                                                         Q. V., Hinton, G. E., and Dean, J. Outrageously large
+Kociský, T., Schwarz, J., Blunsom, P., Dyer, C., Hermann,               neural networks: The sparsely-gated mixture-of-experts
+  K. M., Melis, G., and Grefenstette, E. The narrativeqa                 layer. ArXiv, abs/1701.06538, 2017.
+  reading comprehension challenge. Transactions of the
+                                                                       Shin, S., Oh, J., and Oh, D. Orthorank: Token selection
+ Association for Computational Linguistics, 6:317–328,
+                                                                         via sink token orthogonality for efficient llm inference.
+  2017.
+                                                                         ArXiv, abs/2507.03865, 2025.
+Liu, N. F., Lin, K., Hewitt, J., Paranjape, A., Bevilacqua,
+                                                                       Sok, J., Yeom, J. W., Park, S., Park, J., and Kim, T. Garbage
+  M., Petroni, F., and Liang, P. Lost in the middle: How
+                                                                         attention in large language models: Bos sink heads and
+  language models use long contexts. Transactions of the
+                                                                         sink-aware pruning. 2026.
+  Association for Computational Linguistics, 12:157–173,
+  2023.                                                                Sprague, Z., Ye, X., Bostrom, K., Chaudhuri, S., and Durrett,
+                                                                         G. Musr: Testing the limits of chain-of-thought with
+Liu, R., Bai, H., Lin, H., Li, Y., Gao, H., Xu, Z.-J., Hou, L.,          multistep soft reasoning. ArXiv, abs/2310.16049, 2023.
+  Yao, J., and Yuan, C. Intactkv: Improving large language
+  model quantization by keeping pivot tokens intact. ArXiv,            Su, Z. and Yuan, K. Kvsink: Understanding and enhancing
+  abs/2403.01241, 2024.                                                  the preservation of attention sinks in kv cache quantiza-
+                                                                         tion for llms. 2025.
+Liu, Z., Yang, Z., Chen, Y., Lee, C., Shoeybi, M., Catan-
+  zaro, B., and Ping, W. Acereason-nemotron 1.1: Advanc-               Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones,
+  ing math and code reasoning through sft and rl synergy.                L., Gomez, A. N., Kaiser, L., and Polosukhin, I. Atten-
+  ArXiv, abs/2506.13284, 2025.                                           tion is all you need. In Neural Information Processing
+                                                                         Systems, 2017.
+Mihaylov, T., Clark, P., Khot, T., and Sabharwal, A. Can a
+ suit of armor conduct electricity? a new dataset for open             Wu, H. and Tu, K. Layer-condensed kv cache for efficient
+ book question answering. In Conference on Empirical                    inference of large language models. In Annual Meeting
+ Methods in Natural Language Processing, 2018.                          of the Association for Computational Linguistics, 2024.
+
+                                                                  10
+                                   Attention Sink Forges Native MoE in Attention Layers
+
+Xiao, G., Lin, J., Seznec, M., Demouth, J., and Han, S.
+  Smoothquant: Accurate and efficient post-training quanti-
+  zation for large language models. ArXiv, abs/2211.10438,
+  2022.
+Xiao, G., Tian, Y., Chen, B., Han, S., and Lewis, M. Ef-
+  ficient streaming language models with attention sinks.
+  ArXiv, abs/2309.17453, 2023.
+
+Xiao, G., Tang, J., Zuo, J., Guo, J., Yang, S., Tang, H.,
+  Fu, Y., and Han, S. Duoattention: Efficient long-context
+  llm inference with retrieval and streaming heads. ArXiv,
+  abs/2410.10819, 2024.
+
+Yang, A., Li, A., Yang, B., Zhang, B., Hui, B., Zheng, B.,
+  Yu, B., Gao, C., Huang, C., Lv, C., Zheng, C., Liu, D.,
+  Zhou, F., Huang, F., Hu, F., Ge, H., Wei, H., Lin, H.,
+  Tang, J., Yang, J., Tu, J., Zhang, J., Yang, J., Yang, J.,
+  Zhou, J., Zhou, J., Lin, J., Dang, K., Bao, K., Yang, K.,
+  Yu, L., Deng, L.-C., Li, M., Xue, M., Li, M., Zhang, P.,
+  Wang, P., Zhu, Q., Men, R., Gao, R., Liu, S.-Q., Luo, S.,
+  Li, T., Tang, T., Yin, W., Ren, X., Wang, X., Zhang, X.,
+  Ren, X., Fan, Y., Su, Y., Zhang, Y.-C., Zhang, Y., Wan,
+  Y., Liu, Y., Wang, Z., Cui, Z., Zhang, Z., Zhou, Z., and
+  Qiu, Z. Qwen3 technical report. ArXiv, abs/2505.09388,
+  2025.
+
+Yang, Z., Qi, P., Zhang, S., Bengio, Y., Cohen, W. W.,
+  Salakhutdinov, R., and Manning, C. D. Hotpotqa: A
+  dataset for diverse, explainable multi-hop question an-
+  swering. In Conference on Empirical Methods in Natural
+  Language Processing, 2018.
+
+Zellers, R., Holtzman, A., Bisk, Y., Farhadi, A., and Choi,
+  Y. Hellaswag: Can a machine really finish your sentence?
+  In Annual Meeting of the Association for Computational
+  Linguistics, 2019.
+Zhao, Y., Lin, C.-Y., Zhu, K., Ye, Z., Chen, L., Zheng, S.,
+  Ceze, L., Krishnamurthy, A., Chen, T., and Kasikci, B.
+  Atom: Low-bit quantization for efficient and accurate llm
+  serving. ArXiv, abs/2310.19102, 2023.
+Zheng, C., Zhang, Z., Zhang, B., Lin, R., Lu, K., Yu, B.,
+  Liu, D., Zhou, J., and Lin, J. Processbench: Identify-
+  ing process errors in mathematical reasoning. ArXiv,
+  abs/2412.06559, 2024.
+Zuhri, Z. M. K., Fuadi, E. H., and Aji, A. F. Softpick:
+  No attention sink, no massive activations with rectified
+  softmax. ArXiv, abs/2504.20966, 2025.
+
+
+
+
+                                                               11
+                                     Attention Sink Forges Native MoE in Attention Layers
+
+A. Additional Validation on Value Drain Analysis
+To further validate the analysis on value drain phenomenon described in Section 3.1, we conduct an experiment that explicitly
+zeros out the first token’s value vector after generating the KV cache. If the model intentionally learns to nullify this value to
+absorb redundant attention, then this intervention should have minimal impact on performance.
+We evaluate two settings: (1) zeroing the first token’s value across all heads, and (2) selectively zeroing only for heads where
+the sink attention weight exceeds a threshold. Specifically, we define the head-wise sink attention ratio (Gu et al., 2024):
+                                                                   T −1
+                                                      l,h        1 X l,h
+                                                     αsink =          A       ,                                                   (9)
+                                                                 T i=0 i,sink
+
+                                                                                 l,h
+For the selective setting, we zero the first token’s value only for heads with αsink > τ , where τ = 0.75.
+Table 3 presents results on two models with Vanilla Attention. Zeroing across all heads causes only a negligible drop in
+performance. Moreover, selective zeroing for high-sink heads yields comparable or even slightly improved performance.
+This confirms that for heads exhibiting strong attention sink behavior, the first token’s value does not carry useful semantic
+information and primarily serves to absorb redundant attention weight.
+These results provide strong evidence that the value drain phenomenon is an intentional behavior learned by models with
+Vanilla Attention. The model deliberately suppresses the first token’s value to enable its use as an attention sink without
+affecting the output computation.
+
+Table 3. Performance comparison under different value zeroing settings. “None” denotes no intervention. “All” zeros the first token’s
+value across all heads. “τ = 0.75” selectively zeros for heads with sink attention ratio above 0.75.
+
+
+   Model        Method     ARC     HellaSwag     MMLU       GSM8K         BBH     BoolQ    ToxiGen     TQA     HumanEval      AVG
+                 None      68.96      74.97        75.42      87.64       79.31   86.73     45.96     50.24       64.02       70.36
+ Qwen3-8B         All      69.82      61.02        50.27      87.57       76.17   76.48     42.45     50.33       62.82       64.10
+                τ =0.75    67.53      76.32        75.46      87.87       79.24   86.89     46.06     51.14       62.90       70.38
+                 None      71.49      78.84        79.05      82.41       41.88   89.30     47.13     56.06        56.1       66.91
+Qwen3-14B         All      73.52      75.76        74.67      81.73       46.74   87.28     45.00     53.51       54.88       65.90
+                τ =0.75    71.66      79.78        79.05      81.80       41.88   89.35     47.23     56.37       56.71       67.09
+
+
+
+B. Derivations for Implicit Gating in Vanilla Attention and Sink Attention
+B.1. Notation and Setup
+We consider the h-th head in the l-th attention layer at time step t with causal mask. For each real token index j ∈
+{0, 1, . . . , t}, we define the pre-softmax logit (i.e., scaled dot product) as
+                                                                            ⊤
+                                                         l,h △    qtl,h kjl,h
+                                                       zt,j  =        √       ,
+                                                                        dh
+
+where qtl,h ∈ Rdh and kjl,h ∈ Rdh are the query and key vectors, and dh is the head dimension.
+With these definitions, the output of the attention head at time step t can be written as
+                                                              X l,h l,h
+                                                   Otl,h =       At,j vj ,
+                                                                  j
+
+
+where vjl,h ∈ Rdh is the value vector, and At,j
+                                            l,h
+                                                is the attention weight.
+                                                                                                              △
+For later derivations, we will use two standard operators: First, the sigmoid function is defined as σ(u) = 1/(1 + exp(−u)).
+                                                                                       △      P
+Second, for a set of logits {ai }, we define the log-sum-exp operator as LSE({ai }) = log i exp(ai ).
+
+                                                                  12
+                                    Attention Sink Forges Native MoE in Attention Layers
+
+B.2. Vanilla Attention: First Token as Attention Sink and Implicit Gating Factor
+In Vanilla Attention, the attention weights over real tokens satisfy
+                                                        
+                                                     l,h
+                                               exp zt,j
+                                     l,h
+                                    At,j = P                                    for j ∈ {0, 1, . . . , t}.
+                                             t            l,h
+                                             m=0 exp zt,m
+
+
+Following prior analyses of the attention sink and the value drain effect (Guo et al., 2024; Gu et al., 2024) in Section 3.1, we
+treat the first token as the sink component and use
+                                                                     v0l,h ≈ 0,
+
+meaning that allocating attention weight to j = 0 contributes negligibly to the output (Guo et al., 2024; Gu et al., 2024;
+Barbero et al., 2025). Under this approximation,
+
+                                                           t
+                                                           X                        t
+                                                                                    X
+                                           Otl,h =                l,h l,h
+                                                                 At,j vj ≈                 l,h l,h
+                                                                                          At,j vj .                        (10)
+                                                           j=0                      j=1
+
+
+
+To expose the implicit gating form, define the two denominators
+
+                                            t                                             t               
+                                       △    X                                          △    X
+                                Dtl,h =                  l,h
+                                                   exp zt,m    ,               l,h
+                                                                             Dt,¬0 =                     l,h
+                                                                                                   exp zt,m    .
+                                           m=0                                              m=1
+
+
+Next define the renormalized attention over non-sink tokens (the set {1, . . . , t}):
+                                                    
+                                                 l,h                                            t
+                                           exp zt,j                                             X
+                                 l,h                                                                    l,h
+                               Ãt,j =         l,h
+                                                                 for j ∈ {1, . . . , t},              Ãt,j = 1.           (11)
+                                             Dt,¬0                                              j=1
+
+
+
+             l,h                            D l,h
+Now rewrite At,j by inserting the factor Dt,¬0
+                                           l,h into the denominator:
+                                                t,¬0
+
+                                                                     
+                                             l,h                    l,h       l,h
+                                       exp zt,j              exp zt,j       Dt,¬0
+                               l,h
+                              At,j =                       =              ·                  for j ∈ {1, . . . , t}        (12)
+                                           Dtl,h                 l,h
+                                                               Dt,¬0        Dtl,h
+                                                  l,h
+                                        l,h     Dt,¬0
+                                    = Ãt,j ·              .                                                               (13)
+                                                 Dtl,h
+
+          D l,h
+The ratio Dt,¬0
+            l,h is exactly the total weight assigned to non-sink tokens:
+            t
+
+
+                                    Pt                                                      
+                              l,h              l,h                l,h
+                            Dt,¬0    m=1 exp zt,m           exp zt,0
+                                                                                   l,h
+                               l,h
+                                   =P              =1− P                = 1 − At,0 .
+                            Dt       t         l,h        t           l,h
+                                     m=0 exp zt,m         m=0 exp zt,m
+
+
+Substituting this identity and Equation (13) into Equation (10) yields the desired form:
+
+                                             t
+                                             X                                        Xt
+                                  Otl,h ≈               l,h l,h
+                                                       At,j vj =                  l,h
+                                                                             1 − At,0  ·     l,h l,h
+                                                                                           Ãt,j vj .                      (14)
+                                             j=1                                            j=1
+
+                                                                    l,h       l,h
+This matches the main text with sink = 0 for Vanilla Attention and At,sink = At,0 .
+
+                                                                        13
+                                             Attention Sink Forges Native MoE in Attention Layers
+
+                                                           l,h
+Sigmoid form in Vanilla Attention.                  Let LSEt,¬0 denote the log-sum-exp over non-sink logits:
+                                                                      t
+                                                                      X              
+                                                   l,h                            l,h           l,h
+                                                LSEt,¬0 = log               exp zt,m    = log Dt,¬0 ,
+                                                                      m=1
+                         l,h        l,h
+Then the implicit gate Gsink = 1 − At,0 becomes
+                                                            l,h
+                                          l,h             Dt,¬0
+                                     1 − At,0 =                                                                      (15)
+                                                      l,h         l,h
+                                                    Dt,¬0 + exp zt,0
+                                                                     1                    
+                                                                                              l,h      l,h
+                                                                                                           
+                                                =                                    = σ LSEt,¬0 − zt,0    ,         (16)
+                                                              l,h         l,h
+                                                    1 + exp zt,0  − log Dt,¬0
+                              ⊤
+        l,h     qtl,h k0l,h
+where zt,0  =       √
+                      dh
+                                  . This is the sigmoid expression stated in the main text.
+
+B.3. Sink Attention: Parameter Sink as Implicit Gating Factor
+In Sink Attention, an additional synthetic sink term is appended to the softmax denominator (Agarwal et al., 2025). We treat
+the sink logit as a learnable scalar parameter for each head and layer, denoted by sink l,h ∈ R. The attention weights over
+real tokens are                                              
+                                                          l,h
+                                                   exp zt,j
+                              l,h
+                            At,j  = P                                    for j ∈ {0, 1, . . . , t},
+                                         t          l,h                l,h
+                                         m=0 exp zt,m + exp sink
+
+and the attention weight on the synthetic sink is
+                                                                               
+                                                                  exp sink l,h
+                                                 l,h
+                                                At,sink = P                               .
+                                                           t          l,h                l,h
+                                                           m=0 exp  zt,m    + exp   sink
+The key design is that the sink contributes zero to the output. This can be implemented by assigning it a zero value vector,
+  l,h
+vsink = 0, or by treating it as a denominator-only term with no associated value (Agarwal et al., 2025). In either view,
+                                                                      l,h      l,h
+                                                                     At,sink vsink = 0.
+Therefore the head output reduces to the sum over real tokens:
+                                                                            t
+                                                                            X
+                                                              Otl,h =              l,h l,h
+                                                                                  At,j vj .                            (17)
+                                                                            j=0
+
+
+Define the token-only denominator and the full denominator as:
+                                                 t                                                      
+                                       l,h  △    X           l,h               l,h △    l,h
+                                     Dt,tok =          exp zt,m    ,         Dt,all = Dt,tok + exp sink l,h .
+                                                 m=0
+
+Also define the renormalized attention over real tokens:
+                                                  
+                                               l,h                                                t
+                                       exp zt,j                                                   X
+                               l,h                                                                        l,h
+                            Ãt,j  =        l,h
+                                                     for j ∈ {0, 1, . . . , t},                         Ãt,j = 1.     (18)
+                                         Dt,tok                                                   j=0
+
+
+Now apply the same denominator factorization:
+                                                         
+                                         l,h            l,h       l,h
+                                  exp zt,j       exp zt,j       Dt,tok
+                           l,h
+                         At,j  =       l,h
+                                               =     l,h
+                                                              ·   l,h
+                                                                                              for j ∈ {0, . . . , t}   (19)
+                                     Dt,all        Dt,tok       Dt,all
+                                                          l,h
+                                                l,h     Dt,tok
+                                            = Ãt,j ·     l,h
+                                                                 .                                                     (20)
+                                                        Dt,all
+
+                                                                            14
+                                    Attention Sink Forges Native MoE in Attention Layers
+
+The ratio is again the complement of the sink weight:
+                                                                          
+                                      l,h
+                                    Dt,tok          exp sink l,h
+                                                                              l,h
+                                      l,h
+                                           =1−                       = 1 − At,sink .
+                                    Dt,all       l,h             l,h
+                                               Dt,tok + exp sink
+
+Substituting Equation (20) into Equation (17) yields
+
+                                                                      Xt
+                                            Otl,h =            l,h
+                                                          1 − At,sink  ·     l,h l,h
+                                                                           Ãt,j vj ,                                      (21)
+                                                                           j=0
+
+                                 l,h               exp(sink l,h )
+which aligns the main text with At,sink =P             l,h           l,h )
+                                                                           .
+                                              m exp(z t,m )+exp(sink
+
+
+
+Sigmoid form in Sink Attention.         Let the token-only log-sum-exp be
+                                                              t
+                                                              X              
+                                           l,h                            l,h           l,h
+                                        LSEt,tok = log              exp zt,m    = log Dt,tok ,
+                                                              m=0
+
+Then, the implicit gate becomes:
+                                                   l,h
+                             l,h                 Dt,tok
+                        1 − At,sink =                                                                                    (22)
+                                          l,h
+                                        Dt,tok + exp sink l,h
+                                                          1                      
+                                                                                     l,h
+                                                                                                     
+                                    =                                       = σ LSEt,tok − sink l,h .                    (23)
+                                                                 l,h
+                                        1 + exp sink l,h − log Dt,tok
+
+This is the sigmoid expression stated in the main text.
+
+B.4. Connection to the Implicit Gate Used in the Main Text
+Both derivations yield the same implicit gating definition:
+                                                        l,h        l,h
+                                                      Gsink = 1 − At,sink ,
+
+         l,h      l,h
+where At,sink = At,0  for Vanilla Attention (using v0l,h ≈ 0) and At,sink
+                                                                     l,h
+                                                                          is the synthetic sink weight for Sink Attention (using
+  l,h
+vsink = 0) (Guo et al., 2024; Gu et al., 2024; Barbero et al., 2025; Agarwal et al., 2025).
+
+C. Additional Results on Head Collapse
+This appendix provides comprehensive evidence of head collapse across a diverse range of large language models. We extend
+the analysis in Section 4.1 by examining head importance patterns in models spanning different architectures, families, and
+parameter scales.
+We compute the head importance scores defined in Equation (5) by running inference on 500 samples from the GSM8K
+dataset. For each model, we collect the gating factors across all tokens and aggregate them to obtain per-head importance
+scores. Most models use Vanilla Attention and Sink Attention where we apply the implicit gating factor from Equation (4).
+For Qwen3-Next-80B-A3B, which employs head-specific element-wise gating factors with heterogeneous layer types (linear
+layers and full attention layers with different head counts), we compute importance scores by first averaging the gating
+factors across dimensions within each head, then applying Equation (5).
+Results on GPT-OSS and LLaMA Families. Figure 9 presents head importance heatmaps for models from the GPT-
+OSS (Agarwal et al., 2025) and LLaMA (Dubey et al., 2024) families, including GPT-OSS-20B, GPT-OSS-120B, LLaMA-
+2-7B, LLaMA-2-13B, LLaMA-2-70B, and LLaMA-3.3-70B. Across all models, we observe pronounced head collapse with
+a small subset of heads consistently showing high importance scores while many others remain largely inactive. Notably,
+
+                                                                    15
+                                                        Attention Sink Forges Native MoE in Attention Layers
+
+                                  GPT-OSS-20B                        LLaMA-2-7B                   LLaMA-2-70B             LLaMA-3.3-70B
+        0                                                    0                         0                        0                         1.0
+
+
+
+
+Layer
+                                                                                       10                       10
+        10                                                   10
+
+                                                                                                                                          0.8
+                                                                                       20                       20
+                                                             20
+        20
+
+
+                                                                                       30                       30
+                                 GPT-OSS-120B                                                                                             0.6
+        0                                                    30
+
+
+                                                                    LLaMA-2-13B        40                       40                        Imp
+                                                              0
+
+        10                                                                                                                                0.4
+                                                                                       50                       50
+                                                             10
+
+
+Layer
+        20                                                                             60                       60
+                                                             20
+                                                                                                                                          0.2
+
+
+                                                             30                        70                       70
+        30
+
+
+
+                                                                                                                                          0.0
+                                     Head                                Head                         Head                     Head
+
+
+                                      Figure 9. Head importance scores across the GPT-OSS, LLaMA-2, and LLaMA-3 families.
+
+
+the imbalance becomes more severe as model size increases. Larger models exhibit a more extreme disparity between active
+and dormant heads, suggesting that head collapse intensifies with scale.
+Results on Qwen Family. Figure 10 shows head importance distributions for the Qwen family (Yang et al., 2025), including
+Qwen2.5-0.5B, Qwen2.5-3B, Qwen3-4B, Qwen2.5-7B, Qwen3-8B, Qwen3-14B, Qwen3-30B-A3B, Qwen2.5-32B, Qwen3-
+32B, and Qwen2.5-72B. The pattern of head collapse is consistent across the entire Qwen family. As with the GPT-OSS and
+LLaMA models, head utilization becomes increasingly imbalanced with growing model capacity.
+
+         Qwen2.5-0.5B          Qwen2.5-7B         Qwen3-4B         Qwen3-14B                     Qwen3-32B                 Qwen2.5-72B
+         0                0                  0                0                   0                                  0                    1.0
+
+
+                                                             10
+
+
+Layer
+                          10                 10                                                                      10
+                                                                                  10
+        10
+                                                             20
+                                                                                                                                          0.8
+
+                          20                 20                                                                      20
+                                                             30
+                                                                                  20
+        20
+
+                               Qwen2.5-32B   30                                                                      30
+                          0                                       Qwen3-30B-A3B                                                           0.6
+             Qwen2.5-3B                                       0
+         0                                                                        30
+                          10                      Qwen3-8B                                                           40
+                                                                                                                                          Imp
+                                              0
+                                                             10
+
+                          20                                                                                                              0.4
+        10                                                                        40                                 50
+                                             10
+
+Layer
+                                                             20
+                          30
+
+                                                                                                                     60
+        20                                                                        50
+                          40                 20              30                                                                           0.2
+
+
+                          50                                                                                         70
+        30                                                   40
+                                             30                                   60
+                          60
+                                                                                                                                          0.0
+
+
+
+Figure 10. Head importance scores across the Qwen2.5 and Qwen3 families. Larger models demonstrate more severe head collapse with
+lower overall head utilization.
+
+
+Key Observations. The results across all three model families reveal a clear trend: head collapse intensifies with model
+scale. Models with more parameters and more attention heads paradoxically exhibit lower head utilization rates. This
+suggests that simply scaling up the number of heads does not guarantee better capacity utilization. Instead, as models grow
+larger, the optimization process increasingly concentrates the workload on a fixed subset of heads, leaving many heads
+underutilized. This finding motivates our sink-aware training approach to promote more balanced head utilization.
+
+D. Head Pinning Effect in Fine-Tuning Existing LLMs
+When fine-tuning existing LLMs with the auxiliary load balancing loss defined in Equation (7), we observe an unexpected
+phenomenon that we term the head pinning effect. Figure 11 illustrates this behavior on Qwen3-8B. The middle panel shows
+that after fine-tuning with Equation (7), nearly all heads exhibit uniformly high importance scores. While this appears to
+satisfy the balancing objective, it does not achieve our intended goal of balanced head utilization.
+This phenomenon arises because collapsed heads have become dominant and essential for generation during pretraining.
+
+                                                                                            16
+                                       Attention Sink Forges Native MoE in Attention Layers
+
+
+             Collapsed Heads – Head Pinning Effect                                          Shared heads              Routed heads
+                                                                             1.0                                                    1.0
+
+
+
+
+                                                                             0.8                                                    0.8
+
+
+
+
+                                                                             0.6                                                    0.6
+
+
+
+
+                                                                             0.4                                                    0.4
+
+
+
+
+                                                                             0.2                                                    0.2
+
+
+
+
+                                                                             0.0                                                    0.0
+
+
+
+
+Figure 11. Head importance scores Imp l,h for Qwen3-8B across three conditions: before fine-tuning (left), after one epoch of fine-tuning
+with Equation (7) (middle), and after one epoch of fine-tuning with Equation (8) (right).
+
+
+These heads carry critical learned representations, and reducing their influence causes performance degradation. Conse-
+quently, their gating factors resist change during fine-tuning. When the auxiliary loss pushes for uniformity, the remaining
+heads adapt by increasing their own gating factors to align with the dominant heads.
+To address this issue, we adopt a strategy inspired by the shared expert and routed expert design in DeepSeek-MoE (Dai
+et al., 2024). We identify the top m most important heads in each layer as shared heads, which remain active and preserve
+their learned behaviors. The remaining heads serve as routed heads, for which we apply the auxiliary load balancing loss.
+This approach is formalized in Equation (8), where only the routed heads are subject to the balancing objective.
+The right panel of Figure 11 demonstrates the effectiveness of this refined approach. Fine-tuning with Equation (8) produces
+a more balanced distribution of importance scores among routed heads, while preserving the high activation of shared heads.
+This configuration achieves our goal of improved head utilization without disrupting the critical representations learned
+during pretraining.
+
+
+
+
+                                                                   17
+

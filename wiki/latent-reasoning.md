@@ -8,8 +8,8 @@ tags:
   - interpretability
   - monitorability
 created: 2026-10-25
-last_updated: 2026-10-27
-source_count: 3
+last_updated: 2026-12-13
+source_count: 4
 confidence: medium
 status: active
 ---
@@ -23,6 +23,8 @@ Latent reasoning 指模型在**连续隐状态**里完成推理计算，不把�
 论文把"内部推理必须投影成一个 verbalized next token"称为浪费，并把它与参数缩放、verbalized 推理缩放并列为互不冲突的三条轴（§1）[^src-2502-05171-recurrent-depth]。作者的表述是 latent 状态可以"同时深挖多个方向，而不是线性思考"[^src-2502-05171-recurrent-depth]。
 
 代价也在同一处：进入隐空间后，中间计算失去文字形式。论文附录 A 自陈这"相比可读的思维链带来模型监督上的代价"，只提供了轨迹可视化的初步结果作为缓解[^src-2502-05171-recurrent-depth]。
+
+> 跨槽位正交对照：[[source-sea|SEA]] 同样在推理期迭代连续向量，但其迭代对象是投影到词表之后的整段连续 logits（用于能量采样并可解码回离散 token），而非投影之前的隐藏状态循环深度计算；前者调整输出对齐分布，后者增加内部串行计算深度，二者作用域正交[^src-sea]。
 
 ## 机制证据（Huginn、Ouro）
 
@@ -66,7 +68,9 @@ Ouro 把同一路线扩到 7.7T token：每轮都接 LM head 与退出门，损�
 - [[recurrent-depth]] — 承载 latent 迭代的架构本身
 - [[ouro]] — 把整栈循环扩到 7.7T token 的一手论文页
 - [[test-time-computing-st]] — 时空预测里的 inference-time 计算，与本文的 LLM 侧 test-time compute 不是同一问题设定
+- [[source-sea]] — 连续 logits 推理期能量采样（作用于词表投影后分布，与隐状态循环正交）
 
 [^src-2502-05171-recurrent-depth]: [[source-2502-05171-recurrent-depth]]
 [^src-tosea-looped-transformer]: [[source-tosea-looped-transformer]]
 [^src-seed-2025-ouro]: [[source-seed-2025-ouro]]
+[^src-sea]: [[source-sea]]

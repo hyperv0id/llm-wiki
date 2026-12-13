@@ -8,8 +8,8 @@ tags:
   - tiling
   - online-softmax
 created: 2026-10-27
-last_updated: 2026-10-27
-source_count: 1
+last_updated: 2026-12-13
+source_count: 2
 confidence: medium
 status: active
 ---
@@ -126,6 +126,7 @@ $$\Theta(N d\, T_c) = \Theta\!\left(\frac{N^2 d^2}{M}\right).$$
 
 ## 相关页面
 
-[[source-dao-2022-flashattention]] 为源摘要。改变依赖集合的稀疏路线（近似）包括 [[logsparse-self-attention]]、[[native-sparse-attention]]、[[moba-attention]]、[[deepseek-sparse-attention]]；Stage 4 重算是 [[activation-checkpointing]] 在注意力上的具体实例——以重算换显存，靠减少 HBM 访问兼顾运行速度。节省显存的另一路径是推理期 KV：[[grouped-query-attention]]、[[multi-head-latent-attention]] 压缩 KV 头与维度，[[paged-attention]] 管理 KV cache 放置；三者与 FlashAttention 作用于不同对象（KV cache 对比激活与注意力中间矩阵）。
+[[source-dao-2022-flashattention]] 为源摘要。[[flashattention-2|FlashAttention-2]] 是同一算法的执行层迭代——数学输出、分块规则与 $O(N)$ 额外显存均不变，但将 softmax 归一化推迟到分块循环末尾并只存 logsumexp、新增序列长度维并行并用 warp 内按 Q 切分取代按 K/V 切分（减少共享内存通信），A100 上算子速度达到前作的 1.7–3.0×（前向 73% / 反向 63% 理论算力）[^src-flashattention-2]。改变依赖集合的稀疏路线（近似）包括 [[logsparse-self-attention]]、[[native-sparse-attention]]、[[moba-attention]]、[[deepseek-sparse-attention]]；Stage 4 重算是 [[activation-checkpointing]] 在注意力上的具体实例——以重算换显存，靠减少 HBM 访问兼顾运行速度。节省显存的另一路径是推理期 KV：[[grouped-query-attention]]、[[multi-head-latent-attention]] 压缩 KV 头与维度，[[paged-attention]] 管理 KV cache 放置；三者与 FlashAttention 作用于不同对象（KV cache 对比激活与注意力中间矩阵）。
 
 [^src-dao-2022-flashattention]: [[source-dao-2022-flashattention]]
+[^src-flashattention-2]: [[source-flashattention-2]]

@@ -49,6 +49,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[source-armd]] — ARMD: Auto-Regressive Moving Diffusion Models for Time Series Forecasting, ARMA-inspired sliding-window diffusion (AAAI 2025)
 - [[source-astgcn]] — ASTGCN: attention spatial-temporal graph convolutional networks for traffic (AAAI 2019)
 - [[source-attention-is-all-you-need-1706-03762]] — Attention Is All You Need: 纯注意力编码器-解码器，多头自注意力 + 逐位置 FFN + post-LN 残差 + 正弦位置编码，WMT 2014 EN-DE 28.4 / EN-FR 41.8 BLEU（NIPS 2017, arXiv:1706.03762v7）
+- [[source-attention-sink-native-moe]] — Attention Sink Forges Native MoE：把 sink 权重读作逐头隐式门控 $1 - A_{\text{sink}}$，将多头注意力统一为原生 MoE 并用头重要性 $\mathrm{CV}$ 均衡损失缓解 head collapse（Fu et al., PKU, arXiv:2602.01203v1）
 - [[source-aurora]] — Aurora: universal generative multimodal time series forecasting (ICLR 2026)
 - [[source-autoformer]] — Autoformer: decomposition transformers with auto-correlation (NeurIPS 2021)
 - [[source-autonomous-machine-intelligence]] — LeCun《A Path Towards Autonomous Machine Intelligence》v0.9.2（2022-06-27，62 页）立场论文：可配置认知架构 + JEPA/H-JEPA + 非对比 SSL 四项自述贡献与 8.1 节自述缺口（证据源为 PDF 全文，不在 raw/）
@@ -108,6 +109,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[source-dag]] — DAG: A Dual Correlation Network for TS Forecasting with Exogenous Variables（时间+通道双相关发现—注入，IJCAI 2026）
 - [[source-dai-2024-deepseekmoe]] — DeepSeekMoE：细粒度专家分割（$mN$ 个 $1/m$ 专家、激活 $mK$）+ 共享专家隔离（$K_s$ 个恒激活、无门控），expert-level 与 device-level 双均衡损失，2B/16B/145B 三档（Dai et al., DeepSeek-AI, arXiv:2401.06066v1；ACL 2024 著录来自用户）
 - [[source-dao-2022-flashattention]] — FlashAttention: IO-aware 精确注意力，tiling + online softmax 重缩放 + 反向重算，HBM 访问 $\Theta(N^2d^2M^{-1})$ 对标准 $\Theta(Nd+N^2)$（Dao et al., NeurIPS 2022, arXiv:2205.14135v2；PDF raw/flashattention-2205-14135.pdf）
+- [[source-dapo]] — DAPO：解耦裁剪 + 动态采样 + token 级损失 + 缓坡超长惩罚替代 KL 的大规模 RLVR 系统，Qwen2.5-32B 在 AIME 2024 avg@32 由 30 升至 50（ByteDance Seed / 清华 AIR / 港大, arXiv:2503.14476v2）
 - [[source-dcrnn]] — DCRNN: Diffusion Convolutional Recurrent Neural Network for Traffic Forecasting (ICLR 2018)
 - [[source-ddim]] — DDIM: Denoising Diffusion Implicit Models (ICLR 2021), 确定性 ODE 加速采样
 - [[source-ddim-ode-spaces-ac-cn]] — 生成扩散模型漫谈（六）：一般框架之 ODE 篇 (苏剑林, 2022), F-P 方程视角下的概率流 ODE 与 DDIM
@@ -167,6 +169,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[source-fence]] — FENCE: Spatial-Temporal Feedback Diffusion Guidance for Controlled Traffic Imputation (AAAI 2026)
 - [[source-fev-bench]] — fev-bench: 7 域 96 唯一集 100 任务零样本基准（46 协变量 + 35 多变量），9 分位 SQL/MASE 与 $B=1000$ 配对 Bootstrap 95% CI，揭示 TSFM 涨点主要来自协变量而非原生多变量交互（Shchur* & Ansari* et al., NeurIPS 2026 E&D）
 - [[source-fgti]] — FGTI: Frequency-aware Generative Models for Multivariate Time Series Imputation, 高频/主频双频域条件 + time/attribute-frequency 跨域表示学习 + DDPM 条件扩散插补，命题 3.1 条件熵论证，KDD/Guangzhou/PhysioNet MCAR 10-40% 作者报告最优（NeurIPS 2024 官方 proceedings，PDF 内核实）
+- [[source-flashattention-2]] — FlashAttention-2：推迟 softmax 归一化至循环末尾并仅存 logsumexp、增加序列维并行与 warp 内 split-Q，A100 上达 FlashAttention 的 1.7–3.0×（Dao, arXiv:2307.08691v1）
 - [[source-flashst]] — FlashST: A Simple and Universal Prompt-Tuning Framework for Traffic Prediction (ICML 2024), model-agnostic 时空 prompt-tuning + InfoNCE 均匀性损失，4 目标数据集全胜 13 基线，训练时间降 20%-80%
 - [[source-flightdiff]] — FlightDiff: Dual-Constraint Guided Two-Phase Diffusion Framework for Flight Prediction
 - [[source-flow-grpo]] — Flow-GRPO: Training Flow Matching Models via Online RL (NeurIPS 2025)
@@ -251,6 +254,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[source-maginet]] — MagiNet: Mask-Aware Graph Imputation Network for Incomplete Traffic Data, learnable missing encoding without pre-filling (arXiv 2024 / ACM TKDD 2025)
 - [[source-math-foundation-rl-readme]] — "Mathematical Foundations of Reinforcement Learning" 配套 Readme（Zhao, 2025）
 - [[source-meanflow]] — MeanFlow: Mean Flows for One-step Generative Modeling, 平均速度场 + MeanFlow Identity（JVP）一步生成，无预训练/蒸馏/课程（Geng, Deng, Bai, Kolter, He; CMU/MIT, arXiv 2025 v1）
+- [[source-memory-caching]] — Memory Caching：循环模型段末记忆状态快照缓存与在线状态聚合（求和 / 门控 / 记忆汤 / Top-$k$ 段路由），复杂度 $O(NL)$（Behrouz et al., arXiv:2602.24281v1）
 - [[source-metadg]] — MetaDG: Meta Dynamic Graph for Traffic Flow Prediction (AAAI 2026)
 - [[source-mhc-manifold-constrained-hyper-connections]] — mHC: Manifold-Constrained Hyper-Connections (DeepSeek-AI, arXiv 2026)
 - [[source-midas]] — MIDAS: Mutual Information Disentanglement with Uncertainty-Aware Fusion, MI minimax 解耦 + 变分不确定性加权处理不完全多模态情感分析 (TPAMI 2026)
@@ -352,6 +356,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[source-schrodinger-bridges-generative-modeling]] — Foundations of Schrödinger Bridges for Generative Modeling, 220 页综合性教程，统一 SB 理论与算法 (Tang, 2026)
 - [[source-score-based-generative-models]] — TODO
 - [[source-sde]] — Score-Based SDE: Unified framework for SMLD and DDPM (ICLR 2021)
+- [[source-sea]] — SEA (Inference-time Alignment in Continuous Space)：把 KL 正则化 RLHF 闭式解视为连续词表 logits 上的能量函数并跑朗之万动力学采样，无候选池替代离散搜索（Yuan et al., NeurIPS 2025, arXiv:2505.20081v5）
 - [[source-seed-2024-hyper-connections]] — Hyper-Connections：可学习 depth/width 连接替代残差连接，超隐矩阵 $n$ 流 + 每层 $(n{+}1)\times(n{+}1)$ 连接矩阵（动态生成 + 静态学习），Pre/Post-Norm 为 $n{=}1$ 非训练特例；OLMo 1B/7B 与 OLMoE 500B tokens 全面增益（1B V2 loss 2.811→2.781，OLMoE ARC-C 41.8→47.8、收敛 1.8×），DiT/ViT 同增益，参数 +0.03%/FLOPs +0.2%（Zhu et al., ByteDance Seed, ICLR 2025, arXiv:2409.19606v3；PDF raw/hyper-connections-2409-19606.pdf）
 - [[source-seed-2025-ouro]] — Ouro：权重共享的 24/48 层栈循环 4 轮、每步插 LM head 与退出门，均匀先验熵正则 + Stage II 门训练；1.4B/2.6B 用 7.7T token 预训练，BBH 71.02/80.46、MATH500 82.40/90.85，同参数小规模对照仍落后标准 Transformer（ByteDance Seed 等, arXiv:2510.25741v6；PDF raw/ouro-2510-25741.pdf）
 - [[source-select-then-balance]] — Select, then Balance 旧 slug（已由 [[source-exost]] 取代；同文 arXiv only）
@@ -1078,6 +1083,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[crps-autoregressive-finetuning]] — CRPS 自回归微调，在多步 rollout 上以 CRPS 损失微调为集合校准 (Swift, arXiv 2025)
 - [[csdi]] — CSDI, conditional score-based diffusion model for probabilistic time series imputation (NeurIPS 2021)
 - [[d3vae]] — D³VAE (GCRDD), generative time series forecasting with coupled diffusion, denoising score matching, and latent disentanglement (NeurIPS 2022)
+- [[dapo]] — DAPO：解耦非对称裁剪 + 动态采样 + token 级损失 + 缓坡超长惩罚的 GRPO 改进，四槽位对照与四阶段数据流（ByteDance Seed 等, arXiv 2025）
 - [[data-consistency-projection]] — 每步数据一致性投影：Heun 积分后把观测坐标钳回 linear bridge，正交投影非扩张 (TG-MSFM, ICLR 2026)
 - [[dcw]] — DCW，小波域差分校正，缓解扩散模型 SNR-t Bias 的即插即用方法 (CVPR 2026)
 - [[ddim]] — DDIM, 概率流 ODE 的一阶 Euler 离散化 (ICLR 2021)
@@ -1145,6 +1151,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[fine-grained-time-text-semantic-alignment]] — MindTS's cross-view text fusion and contrastive alignment (ICLR 2026)
 - [[flash-attention]] — FlashAttention：不改数学结果的精确注意力，tiling + online softmax 重缩放 + 反向重算，HBM 访问 $\Theta(N^2d^2M^{-1})$ 对标准 $\Theta(Nd+N^2)$，BERT 15%、GPT-2 3×、LRA 2.4×、显存线性省 20×（Dao et al., NeurIPS 2022）
 - [[flash-gradient-update]] — single-sample single-step calibrator update on the dequeued FIFO-queue sample to avoid information leakage (ST-TTC, NeurIPS 2025)
+- [[flashattention-2]] — FlashAttention-2：推迟 softmax 归一化 + 序列长度维并行 + warp 内 split-Q，保持精确计算与 $O(N)$ 额外显存，A100 达前作 1.7–3.0×（Dao, arXiv 2023）
 - [[fleximodal-fusion]] — presence-mask gating at encoder/attention/loss levels enabling one model for arbitrary input modality subsets (OmniField, ICLR 2026)
 - [[flow-opd]] — Flow-OPD: On-Policy Distillation for Flow Matching，通过多教师在线蒸馏解决多任务 seesaw effect (arXiv 2026)
 - [[forget-gate-in-sequential-models]] — forget gate as multiplicative decay on past hidden states, replaceable by positional encoding
