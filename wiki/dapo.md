@@ -10,7 +10,7 @@ tags:
   - clipping
 created: 2026-12-13
 last_updated: 2026-12-13
-source_count: 1
+source_count: 2
 confidence: medium
 status: active
 ---
@@ -41,7 +41,7 @@ $$\text{s.t.}\quad 0<n_{+}(q)<G,\qquad n_{+}(q)=\sum_{i=1}^{G}\mathbb{1}\left[\h
 | 损失归约 | $\frac{1}{G}\sum_{i}\frac{1}{\lvert o_i\rvert}\sum_{t}$（每条回答等权） | $\frac{1}{\sum_{i}\lvert o_i\rvert}\sum_{i}\sum_{t}$（每个 token 等权） |
 | 批内准入 | 采到的题目全部进入更新 | 拒收 $n_{+}(q)=0$ 或 $n_{+}(q)=G$ 的题目并回填 |
 
-删去 KL 项（系数 $\beta$ 与参考策略 $\pi_{\text{ref}}$）而非调小 $\beta$ 的理由是场景变了：RLHF 阶段要让行为不偏离初始模型，而长思维链训练本就要让策略显著离开初始分布，此时该约束没有必要[^src-dapo]。
+删去 KL 项（系数 $\beta$ 与参考策略 $\pi_{\text{ref}}$）而非调小 $\beta$ 的理由是场景变了：RLHF 阶段要让行为不偏离初始模型，而长思维链训练本就要让策略显著离开初始分布，此时该约束没有必要[^src-dapo]。这条槽位上的反面是 [[direct-preference-optimization|DPO]]：它把 KL 项留在目标里，而且正是靠这一项才把奖励模型消去——同一槽位，一边删去约束换取探索空间，一边保留约束换取免训练奖励模型[^src-dpo]。
 
 ## 分阶段计算流程
 
@@ -110,7 +110,9 @@ $$\begin{aligned}
 - [[flow-grpo|Flow-GRPO]] — 同构迁移：同一套组相对优势加裁剪的目标被搬到流匹配的采样轨迹上，并保留 KL 项与对称裁剪。
 - [[grpo-for-forecasting|GRPO for Forecasting]] — 同构迁移：共享组相对优势与冻结参考策略的 KL 项，奖励换成回归误差，长度项以长度失配惩罚出现而非软坡。
 - [[on-policy-vs-off-policy|On-policy 与 Off-policy]] — 所属问题类：采样全部来自当前旧策略，重要性比只用于吸收同一批数据上的多次内层更新。
+- [[direct-preference-optimization|DPO]] — 同槽位互斥：KL 项保留并用作消去奖励模型的桥梁，与 DAPO 删项改裁剪的取舍相反。
 
 > 出版：arXiv:2503.14476v2（2025-05-20，Preprint）；ByteDance Seed、清华大学智能产业研究院（AIR）、香港大学、SIA-Lab of Tsinghua AIR and ByteDance Seed。
 
 [^src-dapo]: [[source-dapo]]
+[^src-dpo]: [[source-dpo]]

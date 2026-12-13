@@ -141,6 +141,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[source-doublecast]] — Overcoming the Modality Gap in Context-Aided Forecasting (CAF-7M & DoubleCast)：经验 CRPS 效用筛选语料（743 万训练窗 / 904 验证测试窗）+ 冻结 Chronos 解码块 DualT5 文本交叉注意力基线（Zheng*, Marcotte* et al., ICML 2026）
 - [[source-dpgnet]] — DPGNet: Dynamic Graph Prediction Network with AGL + ASL for spatiotemporal forecasting (ICLR 2026 under review)
 - [[source-dpm-solver]] — DPM-Solver: Fast ODE solver for diffusion models (NeurIPS 2022)
+- [[source-dpo]] — DPO：把 KL 正则 RLHF 闭式解反解成隐式奖励、Bradley-Terry 下配分函数抵消，偏好学习退化为二元交叉熵（Rafailov et al., NeurIPS 2023, arXiv:2305.18290v3）
 - [[source-dsr-tsf]] — DSR-TSF: 对周期漂移做窗级 `rFFT` Top-$K$ 谱条件软路由多分支时域响应残差 + 低秩跨段共享头，7 集平均 MSE 较 SparseTSF 降约 2.37%，但消融中去低秩头退化略重于去动态路由，且 Traffic 正文与 Table 1 存在定性矛盾（Wang et al., NeurIPS 2026）
 - [[source-dst-mamba]] — DST-Mamba: Decomposed Spatio-Temporal Mamba for Long-Term Traffic Prediction (AAAI 2025)
 - [[source-dualformer]] — Dualformer: time-frequency dual domain learning for long-term forecasting
@@ -1102,6 +1103,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[diffusion-schrodinger-bridge-matching]] — DSBM，参数化 IMF：forward/reverse Markov drift matching + consistency loss
 - [[dilated-inception-layer]] — TODO
 - [[direct-numerical-encoding]] — Direct Numerical Encoding, single-token float vocabulary ⟨|FP m/b|⟩ + two-stage numerical alignment fine-tuning (ST-Vision-LLM, arXiv 2025)
+- [[direct-preference-optimization]] — DPO：隐式奖励 $\beta\log(\pi_\theta/\pi_{\text{ref}})$ 与配分函数抵消，二元交叉熵替代奖励训练与 PPO 采样，含六步推导、梯度权重剖析与三阶段张量流
 - [[directed-graph-laplacian-regularizer]] — DGLR，ℓ₂ 范数有向图 Laplacian 正则项，对称化后 PSD 提供频率解释
 - [[directed-graph-total-variation]] — DGTV，ℓ₁ 范数有向图总变差，软阈值高通衰减提供两通道滤波器组解释
 - [[distance-based-devolution]] — Distance-Based Devolution, ARMD's linear-backbone denoising predicting intermediate-to-target distance with step-adaptive weighting (AAAI 2025)

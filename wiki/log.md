@@ -5020,3 +5020,10 @@ Tier 1 机制级入库（arXiv 2025）。针对长 CoT RLVR 中 GRPO 出现的�
 创建的页面：[[source-dapo]], [[dapo]]
 更新的页面：[[kl-regularized-policy-optimization]]（source_count 2→3）, [[flow-grpo]]（source_count 3→4）, [[grpo-for-forecasting]]（source_count 2→3）, [[on-policy-vs-off-policy]]（source_count 1→2）, [[index]]
 ingest 报告：[[ingest-reports/2026-12-13-dapo|WHY 报告]]
+
+
+## [2026-12-13] ingest | Direct Preference Optimization (DPO)
+Tier 1 机制级入库（NeurIPS 2023）。针对 KL 正则化 RLHF 需先训练奖励模型再用 PPO 在线采样的长链路问题，将最优策略闭式解反解为隐式奖励，代入 Bradley-Terry 成对偏好模型后配分函数 $Z(x)$ 整体抵消，把偏好对齐简化为二元交叉熵，并借梯度中的 $\sigma(\hat r_l-\hat r_w)$ 权重抑制退化；TL;DR 摘要达约 61% 胜率（PPO 57%）、HH 对话超越参考标签，缺口为仅测至 6B 规模、HH 缺同源 PPO 对照且分布外仅一组新闻摘要。
+创建的页面：[[source-dpo]], [[direct-preference-optimization]]
+更新的页面：[[kl-regularized-policy-optimization]]（source_count 3→4）, [[on-policy-vs-off-policy]]（source_count 2→3）, [[dapo]]（source_count 1→2）, [[index]]
+ingest 报告：[[ingest-reports/2026-12-13-dpo|WHY 报告]]
