@@ -4950,3 +4950,38 @@ Tier 2 轻量化入库（arXiv 2024）。将轨迹经地图匹配、路段与时
 创建的页面：[[source-trajcogn]]
 更新的页面：[[bigcity]], [[spatio-temporal-foundation-model]], [[road-network-representation-learning]], [[spatio-temporal-reasoning]]（source_count 1→2）, [[index]]
 ingest 报告：[[ingest-reports/2026-12-13-trajcogn|WHY 报告]]
+
+
+## [2026-12-13] ingest | PLMTrajRec: A Scalable and Generalizable Trajectory Recovery Method with Pre-trained Language Models
+Tier 2 轻量化入库（NeurIPS 2025）。针对稀疏—稠密配对稀缺、采样间隔变化及缺失点路况不可观测问题，采用冻结 BERT + 注意力 LoRA，以自然语言间隔提示、统一目标时间轴占位对齐及二维区域车流时空卷积+前后点时间指数插值补全路况；成都/波尔图四数据集三档间隔路段命中率与位置误差优于十二个基线，消融证实双向预训练语言表征贡献核心基础增益，缺口为波尔图小图逐间隔微调增益近零且总参数高于轻量基线数倍。
+创建的页面：[[source-plmtrajrec]], [[trajectory-representation-and-generation]]
+更新的页面：[[spatio-temporal-foundation-model]]（source_count 22→23）, [[bigcity]]（source_count 3→4）, [[road-network-representation-learning]]（source_count 4→6）, [[index]]
+ingest 报告：[[ingest-reports/2026-12-13-plmtrajrec|WHY 报告]]
+
+
+## [2026-12-13] ingest | Diff-RNTraj: A Structure-aware Diffusion Model for Road Network-constrained Trajectory Generation
+Tier 2 轻量化入库（IEEE TKDE 已录用）。将离散路段换成预训练嵌入表并与连续移动比例拼成连续张量，以 WaveNet 式空洞一维残差卷积跑标准连续 DDPM，采样端余弦检索还原路段并对真实转移图不连通相邻点施加惩罚；波尔图/成都两城生成轨迹分布距离最低且连通率最高，缺口为仅测固定 15/30 秒间隔且缺条件引导下的异常判别能力。
+创建的页面：[[source-diff-rntraj]]
+更新的页面：[[diffusion-model]]（source_count 31→33）, [[road-network-representation-learning]], [[index]]
+ingest 报告：[[ingest-reports/2026-12-13-diff-rntraj|WHY 报告]]
+
+
+## [2026-12-13] ingest | HELIX: Hybrid Encoding with Learnable Identity and Cross-dimensional Synthesis for Time Series Imputation
+Tier 2 轻量化入库（ICML 2026）。针对重度缺失下零填充导致跨特征注意力退化问题，将逐特征可学习身份嵌入与零填充值、正弦时间编码及掩码拼接提供取值无关兼容先验，配以并行时间/特征注意力、跨维交叉注意力与四支路等权融合；5 数据集 21 缺失设置下平均排名第一且参数约 800K，消融表明身份嵌入贡献主要涨点，缺口为按缺失模式分别训练且未与扩散插补同台。
+创建的页面：[[source-helix]]
+更新的页面：[[mts-imputation-taxonomy]]（source_count 5→6）, [[imputeformer]]（source_count 8→9）, [[stid]]（source_count 8→9）, [[mask-aware-imputation-no-prefilling]]（source_count 1→2）, [[index]]
+ingest 报告：[[ingest-reports/2026-12-13-helix|WHY 报告]]
+
+
+## [2026-12-13] ingest | LLaDA: Large Language Diffusion Models
+Tier 1 机制级入库（arXiv 2025）。以随机遮挡比例 $t\in(0,1]$ 的吸收态前向掩码、无因果掩码双向 Transformer 并行预测及仅遮挡位 $1/t$ 加权交叉熵（似然上界）构建掩码扩散语言模型，2.3T token 从零预训练至 8B 并做 SFT；受控计算预算上持平自建自回归基线，15 项基准整体与 LLaMA3 8B 同档并破除反转诅咒，缺口为正文缺逐组件消融、未做 RL 对齐且缺 KV cache。
+创建的页面：[[source-llada]], [[masked-diffusion-language-model]]
+更新的页面：[[continuous-diffusion-language-model]]（source_count 1→2）, [[masked-generative-modeling]]（source_count 2→3）, [[diffusion-model]], [[bert]]（source_count 1→2）, [[index]]
+ingest 报告：[[ingest-reports/2026-12-13-llada|WHY 报告]]
+
+
+## [2026-12-13] ingest | MuonSSM: Orthogonalizing State Space Models for Sequence Modeling
+Tier 2 轻量化入库（ICML 2026）。针对选择性 SSM 一阶秩一记忆更新引起的奇异值谱塌缩与梯度沿时间衰减，在记忆写入端引入指数移动平均动量与单步五次多项式 Newton–Schulz 近似正交化，并通过分块仿射递推保持并行 scan 线性复杂度；170M 语言模型与时序任务获稳定增益且容量对齐实验归因于优化几何，缺口为视觉任务提升微弱且未验证更大参数规模。
+创建的页面：[[source-muonssm]]
+更新的页面：[[muon-optimizer]]（source_count 3→4）, [[gradient-orthogonalization]]（source_count 1→2）, [[selective-ssm]]（source_count 5→6）, [[mamba]]（source_count 7→8）, [[index]]
+ingest 报告：[[ingest-reports/2026-12-13-muonssm|WHY 报告]]

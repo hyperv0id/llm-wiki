@@ -9,8 +9,8 @@ tags:
   - transfer-learning
   - nlp
 created: 2026-10-27
-last_updated: 2026-10-27
-source_count: 1
+last_updated: 2026-12-13
+source_count: 2
 confidence: medium
 status: active
 ---
@@ -158,8 +158,9 @@ ELMo 采用 feature-based 路线，独立训练从左到右与从右到左两个
 
 ## 边界
 
-`[MASK]` 造成的预训练-微调不匹配仅被 80/10/10 缓解而未消除；特征式用法下该不匹配被放大，NER 的 100% `[MASK]` 配置降至 94.0（§3.1、Table 8）[^src-devlin-2019-bert]。因每 batch 仅预测 15% 的 token，MLM 比逐词 LM 收敛更慢，需要更长预训练，论文采用 1M 步（§3.1、A.1、A.2、C.1）[^src-devlin-2019-bert]。GLUE 的 Table 1 平均分（82.1）与官方榜分（80.5）口径不同：前者排除 WNLI，后者含 WNLI 且对 WNLI 预测多数类，两数并列而不互相替代（Table 1 题注、§4.1、B.1）[^src-devlin-2019-bert]。论文仅报告单任务微调；脚注提及多任务微调（如先用 MNLI 再 RTE）可能继续提升，但未做系统实验（B.1 脚注 14）[^src-devlin-2019-bert]。预训练语料仅有英文 BooksCorpus 与英文 Wikipedia，未给出跨语言或多语言评测（§3.1、A.2）[^src-devlin-2019-bert]。BERT$_{\text{LARGE}}$ 在小数据 GLUE 任务上微调不稳定，论文对同一预训练 checkpoint 多次随机重启并在 dev 上选出最优模型提交评测服务器，Table 1 为该次提交的 test 结果（§4.1、脚注 9）[^src-devlin-2019-bert]。SQuAD 1.1 的最好成绩结合了 7 模型集成与 TriviaQA 外部数据；不用外部数据的单模型 dev F1 为 90.9（Table 2）[^src-devlin-2019-bert]。
+`[MASK]` 造成的预训练-微调不匹配仅被 80/10/10 缓解而未消除；特征式用法下该不匹配被放大，NER 的 100% `[MASK]` 配置降至 94.0（§3.1、Table 8）[^src-devlin-2019-bert]。因每 batch 仅预测 15% 的 token，MLM 比逐词 LM 收敛更慢，需要更长预训练，论文采用 1M 步（§3.1、A.1、A.2、C.1）[^src-devlin-2019-bert]。GLUE 的 Table 1 平均分（82.1）与官方榜分（80.5）口径不同：前者排除 WNLI，后者含 WNLI 且对 WNLI 预测多数类，两数并列而不互相替代（Table 1 题注、§4.1、B.1）[^src-devlin-2019-bert]。论文仅报告单任务微调；脚注提及多任务微调（如先用 MNLI 再 RTE）可能继续提升，但未做系统实验（B.1 脚注 14）[^src-devlin-2019-bert]。预训练语料仅有英文 BooksCorpus 与英文 Wikipedia，未给出跨语言或多语言评测（§3.1、A.2）[^src-devlin-2019-bert]。BERT$_{\text{LARGE}}$ 在小数据 GLUE 任务上微调不稳定，论文对同一预训练 checkpoint 多次随机重启并在 dev 上选出最优模型提交评测服务器，Table 1 为该次提交的 test 结果（§4.1、脚注 9）[^src-devlin-2019-bert]。SQuAD 1.1 的最好成绩结合了 7 模型集成与 TriviaQA 外部数据；不用外部数据的单模型 dev F1 为 90.9（Table 2）[^src-devlin-2019-bert]。从生成建模视角看，BERT 固定 15% 掩码的 MLM 可视为吸收态 [[masked-diffusion-language-model|掩码扩散语言模型]] 在单一固定噪声水平上的退化特例；将固定比例改为随机 $t\in(0,1]$ 与 $1/t$ 加权交叉熵，并配合按比例重掩码的迭代反演，即可从编码器变为可从头采样的生成式语言模型（[[source-llada|LLaDA]]）[^src-llada]。
 
 ## 脚注
 
 [^src-devlin-2019-bert]: [[source-devlin-2019-bert]]
+[^src-llada]: [[source-llada]]

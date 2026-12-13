@@ -8,8 +8,8 @@ tags:
   - image-generation
   - video-generation
 created: 2026-07-21
-last_updated: 2026-10-23
-source_count: 2
+last_updated: 2026-12-13
+source_count: 3
 confidence: medium
 status: active
 ---
@@ -42,7 +42,7 @@ status: active
 
 在天气数据上，连续 VAE 的压缩比为 ~100:1，而 VQ-VAE 需 ~3938:1（100 变量 × 32 bit / 13 bit），后者重建误差高 2–3×[^src-omnicast]。这使连续掩码生成成为气象预测的关键技术选择。
 
-图像 tokenizer 上有同向证据：同一损失（Diffusion Loss）下，LDM 的 VQ-16 重建 rFID 为 5.87，无量化的 KL-16 为 1.43，对应生成 FID 7.82 vs 3.50（w/o CFG，ImageNet 256×256）[^src-2406-11838-mar]。
+图像 tokenizer 上有同向证据：同一损失（Diffusion Loss）下，LDM 的 VQ-16 重建 rFID 为 5.87，无量化的 KL-16 为 1.43，对应生成 FID 7.82 vs 3.50（w/o CFG，ImageNet 256×256）[^src-2406-11838-mar]。在离散文本域，[[source-llada|LLaDA]]（[[masked-diffusion-language-model]]）将掩码生成推广至随机掩码比例 $t\in(0,1]$ 与 $1/t$ 加权似然上界，把非自回归掩码生成推至 8B 通用语言模型[^src-llada]。
 
 ## 与其他生成范式的对比
 
@@ -66,3 +66,4 @@ status: active
 
 [^src-omnicast]: [[source-omnicast]]
 [^src-2406-11838-mar]: [[source-2406-11838-mar]]
+[^src-llada]: [[source-llada]]

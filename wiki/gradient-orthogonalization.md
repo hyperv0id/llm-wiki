@@ -6,8 +6,8 @@ tags:
   - gradient
   - orthogonalization
 created: 2026-04-30
-last_updated: 2026-05-31
-source_count: 1
+last_updated: 2026-12-13
+source_count: 2
 confidence: medium
 status: active
 ---
@@ -44,8 +44,9 @@ status: active
 
 ## 关键洞见
 
-Muon 的设计表明：**在正交化之前应用动量**比之前方法中"在正交化之后应用动量"效果更好[^src-muon-optimizer]。
+Muon 的设计表明：**在正交化之前应用动量**比之前方法中"在正交化之后应用动量"效果更好[^src-muon-optimizer]。这一原则也被迁移至序列记忆层：[[source-muonssm|MuonSSM]]（ICML 2026）对选择性状态空间模型每步秩一记忆写入先做动量累积再做单步五次多项式 Newton–Schulz 归一化，以防止记忆矩阵奇异值谱塌缩与梯度沿时间衰减[^src-muonssm]。
 
 ## 参考文献
 
 [^src-muon-optimizer]: [[source-muon-optimizer]]
+[^src-muonssm]: [[source-muonssm]]

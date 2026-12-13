@@ -8,7 +8,7 @@ tags:
   - generalization
 created: 2026-05-03
 last_updated: 2026-12-13
-source_count: 22
+source_count: 23
 confidence: high
 status: active
 ---
@@ -45,6 +45,8 @@ Before the emergence of true foundation models, **[[gpt-st|GPT-ST]]** (NeurIPS 2
 - **[[source-unitraj|UniTraj]]** (NeurIPS 2025): Trajectory foundation model pre-trained on 2.45M worldwide OSM traces (WorldTrace) using length-adaptive & uniform resampling plus multi-pattern masked autoencoding with RoPE; strips POI and road-network priors to enable cross-city transfer across recovery, prediction, and classification[^src-unitraj].
 - **[[source-trajmamba|TrajMamba]]** (NeurIPS 2025): Dual-branch Mamba2 vehicle trajectory pre-training that offloads road/POI text semantics into pre-training InfoNCE alignment and distillation-guided point pruning, avoiding runtime LLM cost while remaining single-city due to road-vocabulary mismatch[^src-trajmamba].
 - **[[source-trajcogn|TrajCogn]]** (arXiv 2024): Pre-foundation single-city trajectory model freezing GPT-2 with LoRA and anchor-word cross-attention over road-segment lookups and POI prompts, requiring per-city segment vocabulary reconstruction[^src-trajcogn].
+- **[[source-plmtrajrec|PLMTrajRec]]** (NeurIPS 2025): Freezes BERT with LoRA and dual prompts (natural-language sampling-interval text + spatio-temporal grid flow convolution) for road-network trajectory recovery, demonstrating robustness to unseen sampling intervals while remaining single-city[^src-plmtrajrec].
+- Cross-paper trajectory synthesis: see [[trajectory-representation-and-generation|轨迹表征、恢复与生成路线对照]].
 - **[[urbangpt|UrbanGPT]]** (KDD 2024): First spatio-temporal LLM using Vicuna-7b + instruction-tuning paradigm. Encoder uses multi-level gated dilated convolution (no graph), spatial reasoning delegated to LLM via textual POI descriptions. Processes one sensor at a time, making it computationally expensive (7B parameters, 174s inference)[^src-urbangpt].
 - **[[urbanmind|UrbanMind]]** (KDD 2025): Extends the LLM-based ST paradigm with multifaceted dynamics learning. Core innovations: (1) Muffin-MAE — dual-encoder masked autoencoder with temporal/spatial/global masking that captures inter-correlations across multiple urban dynamics (speed, inflow, demand); (2) selective LLaMA3 fine-tuning — frozen early layers, query-only update in later layers; (3) test-time adaptation — masked reconstruction module that shares layers with predictor, adapting to distributional shifts at inference. SOTA zero-shot across 9 urban dynamics datasets (3 cities × 3 dynamics), 8.5% MAE improvement over UrbanGPT in cross-city transfer, ~33-47% MAE reduction on multiple tasks[^src-urbanmind].
 - **Pangu-Weather / Fengwu**: Weather-specific foundation models on Euclidean grids[^src-most].
@@ -126,3 +128,4 @@ Before the emergence of true foundation models, **[[gpt-st|GPT-ST]]** (NeurIPS 2
 [^src-unitraj]: [[source-unitraj]]
 [^src-trajmamba]: [[source-trajmamba]]
 [^src-trajcogn]: [[source-trajcogn]]
+[^src-plmtrajrec]: [[source-plmtrajrec]]

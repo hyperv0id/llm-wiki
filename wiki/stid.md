@@ -8,7 +8,7 @@ tags:
   - spatial-embedding
 created: 2026-09-16
 last_updated: 2026-12-13
-source_count: 8
+source_count: 9
 confidence: high
 status: active
 ---
@@ -40,6 +40,7 @@ Z^{t} &= H^{t} \Vert E \Vert T_t^{\text{TiD}} \Vert T_t^{\text{DiW}} && \text{//
 - **提示来源**：[[rstib-mlp|RSTIB-MLP]] 的可学习时空 prompt 是 STID 时空身份嵌入的扩展，包括静态空间 prompt、动态过渡 prompt、time-of-day 与 day-of-week prompt[^src-rstib]。
 - **效率基准**：[[rstib-mlp|RSTIB-MLP]] 报告 PEMS04 上自身约 180 秒/epoch，比纯 MLP 基线 STID 的约 150 秒/epoch 略慢，即以 STID 作为速度下界[^src-rstib]。
 - **稀疏/噪声场景下的简单基线**：[[source-st-ood|ST-OOD]] 的场景化评估报告 STID/MLP 配合轻度 dropout 在 OUT 场景常胜过复杂 STGNN[^src-st-ood]。
+- **填补任务中的身份拼接延伸**：[[source-helix|HELIX]]（ICML 2026）将逐特征可学习身份向量移植至多变量时序填补，并与观测值、正弦时间编码及缺失掩码拼接，为重度缺失下的跨特征注意力提供与取值无关的常量兼容偏置[^src-helix]。
 
 ## 报告过的数字
 
@@ -75,3 +76,4 @@ Z^{t} &= H^{t} \Vert E \Vert T_t^{\text{TiD}} \Vert T_t^{\text{DiW}} && \text{//
 [^src-urbanfm]: [[source-urbanfm]]
 [^src-decody-iclr2027]: [[source-decody-iclr2027]]
 [^src-stid]: [[source-stid]]
+[^src-helix]: [[source-helix]]

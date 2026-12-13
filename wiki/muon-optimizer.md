@@ -7,8 +7,8 @@ tags:
  - orthogonalization
  - matrix-optimization
 created: 2026-04-30
-last_updated: 2026-10-27
-source_count: 3
+last_updated: 2026-12-13
+source_count: 4
 confidence: high
 status: active
 ---
@@ -298,8 +298,13 @@ DeepSeek-V4 系列把 Muon 用于除 embedding、prediction head、mHC 静态偏
 
 实现侧（§3.4.1）[^src-deepseek-v4-2606-19348]：dense 参数限制 ZeRO 并行度并用背包算法把参数矩阵分到各 rank、桶 padding 换 reduce-scatter 效率（开销 <10%）；MoE 参数按「全部专家 down→up→gate 投影展平」均分，不设并行度上限；同形参数合并后批量跑 Newton-Schulz；MoE 梯度以随机舍入量化到 BF16 同步（通信量减半），并用 all-to-all + FP32 局部和替代 tree/ring reduce-scatter 以避开低精度累加误差。
 
+## 跨槽位延伸：状态空间记忆更新的正交化
+
+[[source-muonssm|MuonSSM]]（ICML 2026）将 Muon 的「动量指数平均 + Newton–Schulz 近似正交化」从参数梯度优化器跨槽位搬到循环序列记忆更新上，对选择性状态空间模型每步的秩一记忆注入施加动量累积与单步五次多项式正交化，并通过分块仿射递推保持并行扫描复杂度[^src-muonssm]。
+
 ## 参考文献
 
 [^src-muon-optimizer]: [[source-muon-optimizer]]
 [^src-kexue-muon-analysis]: [[source-kexue-muon-analysis]]
 [^src-deepseek-v4-2606-19348]: [[source-deepseek-v4-2606-19348]]
+[^src-muonssm]: [[source-muonssm]]

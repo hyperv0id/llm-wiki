@@ -1,0 +1,1445 @@
+      MuonSSM: Orthogonalizing State Space Models for Sequence Modeling
+
+
+         Thai-Khanh Nguyen * 1 Ngoc-Bich-Uyen Vo * 2 Thieu N. Vo † 3 Tan M. Nguyen † 4 Cuong Pham † 2
+
+
+                          Abstract                                       et al., 2020). This has renewed interest in state space models
+      State space models (SSMs) have emerged as effi-                    (SSMs), which offer linear-time alternatives based on recur-
+      cient linear-time alternatives to attention for long-              rent or scan-based dynamics. Starting from S4 (Gu et al.,
+      sequence modeling. However, existing SSMs of-                      2021; 2020) and followed by architectures H3 (Fu et al.,
+      ten suffer from instability and memory degrada-                    2022), S5 (Smith et al., 2022), and Mamba (Gu & Dao,
+      tion over extended horizons due to poorly con-                     2024), modern SSMs combine strong performance with
+      ditioned first-order updates and unbalanced up-                    hardware-efficient selective scans, making them a promising
+      date geometry. We introduce MuonSSM, a gen-                        replacement for attention-based models on long sequences.
+      eral framework that stabilizes SSM training by                     Despite their efficiency, scan-friendly SSMs can degrade
+      explicitly conditioning the geometry of memory                     over long horizons and deep stacks: common input-
+      updates rather than the recurrent transition matrix.               dependent affine updates remain fundamentally first-order
+      MuonSSM augments SSMs with a momentum-                             and can suffer from poor long-range signal propagation
+      based pathway and a lightweight Newton–Schulz                      and optimization instability (Dao & Gu, 2024; Pascanu
+      transformation on low-rank input injections, yield-                et al., 2013). Recent variants mitigate this mainly via gat-
+      ing bounded and spectrally conditioned updates                     ing/normalization or input-dependent scaling (Liu et al.,
+      while preserving parallel scan complexity. Theory                  2024; Yang et al., 2024a;b), which helps control magni-
+      shows that MuonSSM improves gradient propa-                        tudes but does not introduce temporal inertia nor explicitly
+      gation, mitigates spectral amplification, and en-                  condition the geometry of accumulated updates.
+      riches memory representations over long hori-
+                                                                         In this work, we propose MuonSSM1 , a framework for sta-
+      zons. Extensive experiments across language, vi-
+                                                                         bilizing state space memory by augmenting SSMs with ex-
+      sion, and time-series benchmarks show consistent
+                                                                         plicit momentum in their update dynamics. Our core insight
+      gains in accuracy, robustness, and long-context
+                                                                         is that memory updates in SSMs can be viewed through an
+      performance when integrated into diverse SSM
+                                                                         online learning lens (Behrouz et al., 2025b; 2024): just as
+      backbones. These results establish geometric con-
+                                                                         momentum methods improve optimization by accumulating
+      ditioning of updates as a principled pathway to
+                                                                         gradient directions over time, introducing temporal inertia
+      stable, scalable sequence modeling.
+                                                                         into state updates can improve long-horizon information
+                                                                         propagation (Nguyen et al., 2020; Ma et al., 2022). Muon-
+1. Introduction                                                          SSM incorporates a lightweight momentum pathway to ac-
+Modeling sequences efficiently and reliably remains a cen-               cumulate update directions across timesteps, together with a
+tral challenge in modern machine learning. Transformer-                  parallelizable normalization of input-dependent updates to
+based architectures have achieved strong empirical suc-                  maintain well-conditioned memory evolution. Importantly,
+cess (Vaswani et al., 2017), but their quadratic complexity              these modifications preserve the affine structure required
+in sequence length limits scalability as contexts grow (Tay              for efficient parallel scans and do not increase asymptotic
+                                                                         computational complexity.
+  ∗
+     Equal contribution † Co-last authors 1 Faculty of Information       Contributions. Our contributions are threefold:
+Technology, Dainam University, Hanoi University of Science and
+Technology, Hanoi 10000, Vietnam 2 Faculty of Artificial Intel-          (i) We introduce MuonSSM, a family of SSMs that inte-
+ligence, Posts and Telecommunications Institute of Technology,           grate momentum-based second-order dynamics and implicit
+Hanoi 10000, Vietnam 3 Department of Computer Science, Uni-              spectral conditioning into scan-based recurrence;
+versity of Bath, Bath BA2 7AY, UK 4 Departments of Mathemat-
+                                                                            1
+ics, National University of Singapore, Singapore 119076, Singa-              The name MuonSSM reflects conceptual inspiration from the
+pore. Correspondence to: Tan M. Nguyen <tanmn@nus.edu.sg>,               Muon optimizer (Jordan et al., 2024), which demonstrated the
+Cuong Pham <cuongpv@ptit.edu.vn>.                                        practical effectiveness of geometric conditioning for stabilizing
+                                                                         optimization. Unlike Muon, which acts on parameter gradients,
+Proceedings of the 43 rd International Conference on Machine             MuonSSM applies this principle directly within state space mem-
+Learning, Seoul, South Korea. PMLR 306, 2026. Copyright 2026             ory updates.
+by the author(s).
+
+                                                                     1
+                           MuonSSM: Orthogonalizing State Space Models for Sequence Modeling
+
+              Table 1. Special cases of recent SSMs recovered from the general associative memory update in Eq. (1).
+
+ Model                                    αt         βt             η       Update Rule
+
+ Mamba (Gu & Dao, 2024)                   αt         1              0       St = αt St−1 + vt k⊤
+                                                                                               t
+
+ DeltaNet (Yang et al., 2024b)             1         βt             1       St = St−1 (I − βt kt k⊤              ⊤
+                                                                                                   t ) + β t vt kt
+
+                                                                            St = St−1 αt (I − βt kt k⊤               ⊤
+                                                                                                           
+ Gated DeltaNet (Yang et al., 2024a)      αt         βt             1                                   t ) + βt vt kt
+
+                                                    βt
+                                                                            St = St−1 I − 1+ββt kt ⊤ kt kt k⊤    + 1+ββt kt ⊤ kt vt k⊤
+                                                                                                               
+ LongHorn (Liu et al., 2024)               1     1+βt k⊤
+                                                                    1                                        t                       t
+                                                       t kt                                          t                     t
+
+
+
+
+(ii) We provide a theoretical analysis showing that                         induce:
+MuonSSM-style updates preserve parallelizability while
+improving gradient propagation; and                                           1. Spectral anisotropy: Singular values become highly
+(iii) We demonstrate empirically that MuonSSM variants                           non-uniform.
+consistently improve accuracy, robustness, and length gen-                    2. Gradient degradation: Vanishing gradients through
+eralization across a wide range of modalities and SSM back-                      Qt                                     ⊤
+                                                                                  n=T Dn where Dn = αn (Im − βn ηkn kn ).
+bones, including language, vision, and time-series tasks.
+Organization. We introduce the MuonSSM architecture in                        3. Memory interference: New updates can overwrite
+Section 2. Theoretical analysis regarding parallel associative                   previous information.
+structure and gradient propagation follows in Section 3, with
+                                                                            Current SSMs address these issues only indirectly through
+detailed proofs deferred to the appendix. Section 4 presents
+                                                                            scalar gating, normalization, or transition-matrix parameter-
+experimental evaluations across language, vision, and time-
+                                                                            ization, such as HiPPO-inspired and diagonal SSM param-
+series benchmarks, with additional empirical analysis in
+                                                                            eterizations (Gu et al., 2020; 2022b;a). In contrast, Muon-
+Section 5. Finally, Section 6 reviews related work, and
+                                                                            SSM explicitly conditions the geometry of input-dependent
+Section 7 concludes the paper.
+                                                                            memory updates while also introducing an additional mo-
+                                                                            mentum pathway for gradient propagation.
+2. Methodology: MuonSSM
+2.1. Background: State Space Models as Associative                          2.3. MuonSSM: Orthogonalizing State Space Models
+     Memory                                                                 To mitigate these limitations while preserving parallel scan
+Following recent works providing a unified view of SSMs as                  efficiency, we propose MuonSSM. The key idea is to aug-
+online associative memory mechanisms (Yang et al., 2024a;                   ment the memory dynamics with two simple components:
+Behrouz et al., 2025b), we adopt the framework where at                     a momentum pathway that accumulates update directions
+each timestep t, the model maintains a memory matrix St ∈                   across timesteps, and a lightweight Newton–Schulz (NS)
+Rd×m and receives a key-value pair (kt , vt ) ∈ Rm × Rd .                   normalization applied to each low-rank input injection.
+The memory state is updated as                                              These components condition memory updates while retain-
+                                                                            ing the affine structure required for efficient parallel scans.
+       St = St−1 αt (Im − βt ηkt k⊤
+                                              ⊤                            Theoretical justification is provided in Section 3.
+                                  t ) + βt vt kt ,            (1)
+where αt ∈ (0, 1] controls memory retention, βt > 0 deter-                  2.3.1. M OMENTUM -AUGMENTED DYNAMICS
+mines the update magnitude, η modulates recall correction,                  MuonSSM maintains an auxiliary momentum matrix Mt ∈
+and Im ∈ Rm×m is the identity matrix. This formulation                      Rd×m , updated as
+shows that recent SSM variants (Mamba, DeltaNet, Gated
+                                                                                    Mt = γMt−1 + NS τ βt vt kt⊤ ,
+                                                                                                                 
+DeltaNet, LongHorn) primarily differ in their choices of                                                                     (3)
+scalar gates αt , βt , and η (see Table 1).                                                                     ⊤
+                                                                                                                   
+                                                                                     St = St−1 αt (Im − βt ηkt kt ) + Mt ,   (4)
+2.2. Limitations of First-Order Updates
+                                                                            where γ ∈ (0, 1] is the momentum decay coefficient and
+All updates derived from Eq. (1) remain inherently first-                   τ > 0 scales the normalized update. The operator NS(·) is
+order. The change in memory is a rank-one modification:                     defined below.
+              ∆St ∝ (vt − αt ηSt−1 kt )k⊤
+                                        t ,                   (2)           2.3.2. S INGLE - ITERATION N EWTON –S CHULZ
+which is structurally confined to the span of the current key               Each input injection Xt = τ βt vt k⊤
+                                                                                                               t is a rank-1 matrix
+kt . Over long sequences, repeated rank-one updates can                     whose sole nonzero singular value σt = τ βt ∥vt ∥∥kt ∥
+
+                                                                        2
+                            MuonSSM: Orthogonalizing State Space Models for Sequence Modeling
+
+
+
+
+Figure 1. The MuonSSM architecture. At each timestep, the model forms a low-rank input injection τ βt vt k⊤
+                                                                                                          t , applies a lightweight
+Newton–Schulz normalization, accumulates the normalized update through a momentum state Mt , and updates the memory state St
+through an input-dependent transition. The output is computed as yt = St qt .
+
+
+varies arbitrarily across timesteps, producing spectrally un-         Proposition 3.1 (Block-Affine Recurrence). Define the aug-
+balanced updates if left unnormalized. We apply a single-             mented state by horizontally concatenating the memory and
+step Newton–Schulz iteration to each injection, which                 momentum matrices:
+bounds singular values, preserves rank, and keeps per-step
+                                                                                     Zt = St Mt ∈ Rd×2m .
+                                                                                                    
+cost minimal without requiring an explicit SVD.
+Definition 2.1 (Single-iteration Newton–Schulz (NS)). For             The coupled dynamics satisfy the linear recurrence:
+X ∈ Rd×m , define:
+                                           2                                          Zt = Zt−1 Φt + Ψt ,                    (7)
+         NS(X) = a + b X̃ X̃ ⊤ + c X̃ X̃ ⊤       X̃   (5)
+                                                                      where the transition matrix Φt ∈ R2m×2m and input Ψt ∈
+                        X                                             Rd×2m are defined as:
+        where X̃ =                                          (6)
+                   max(∥X∥F , δ)                                                                 
+                                                                                       Dt     0                    
+Here (a, b, c) = (3.4445, −4.7750, 2.0315) (Jordan et al.,                    Φt =                  , Ψt = Ut Ut          (8)
+                                                                                      γIm γIm
+2024), and δ > 0 is a small constant to prevent division by
+zero.                                                                 with Dt = αt (Im − βt ηkt k⊤                        ⊤
+                                                                                                 t ) and Ut = NS(τ βt vt kt ).
+The spectral properties of this operator and its backward-            Remark 3.2 (Parallel Training Efficiency). The block-affine
+pass Jacobian geometry, which differs structurally from               recurrence (7) enables parallel associative scans (Blel-
+Frobenius normalization and drives rank enrichment in Mt ,            loch, 1990) with operator (Φi , Ψi ) ⊕ (Φj , Ψj ) =
+are analyzed formally in Section 3.3.                                 (Φi Φj , Ψi Φj + Ψj ). This reduces the recurrent depth from
+                                                                      O(L) to O(log L) while keeping total work linear in L. The
+3. Theoretical Analysis                                               NS pre-computation in Step 1 of Algorithm 1 is local to
+We establish the key theoretical properties of MuonSSM:               each timestep and adds only a constant-factor overhead.
+parallelizability, gradient stability, spectral conditioning,         Algorithm 1 summarizes the full parallel training procedure
+and rank enrichment. Together, these properties explain               based on Proposition 3.1.
+how MuonSSM mitigates the limitations of first-order SSMs
+while preserving computational efficiency.                            3.2. Gradient Stability
+                                                                      We next examine how the augmented dynamics affect gra-
+3.1. Parallelizability                                                dient propagation through time. While standard SSMs suf-
+To enable parallel training, we cast the coupled memory               fer from repeated contraction induced by input-dependent
+and momentum updates (3)–(4) as a single block-affine                 transition matrices, the momentum pathway introduces an
+recurrence, which admits efficient parallel associative scans.        additional channel for gradient flow.
+
+                                                                  3
+                           MuonSSM: Orthogonalizing State Space Models for Sequence Modeling
+
+Proposition 3.3 (Gradient Propagation
+                                    in MuonSSM). Let               Beyond the forward-pass bound of Corollary 3.5, the NS
+the augmented state Zt = St Mt evolve according to                   operator exerts a structurally distinct backward geometry
+the affine recurrence                                                that drives rank enrichment beyond what Frobenius normal-
+                                                                   ization achieves.
+                                       Dt    0
+      Zt = Zt−1 Φt + Ψt ,     Φt =               .                   Proposition 3.6 (Backward Geometry of Newton–Schulz
+                                      γIm γIm
+                                                                     Normalization). Let X0 = uw⊤ ∈ Rd×m be rank-one
+Then the gradient of the loss L with respect to Zt−1 propa-          with ∥u∥2 = ∥w∥2 = 1. Denote by u⊥ and w⊥
+gates backwards via the transposed transition matrices:              any vectors orthogonal to u and w respectively, so that
+                             t
+                                                                     {uw⊤ , u⊥ w⊤ , uw⊥    ⊤
+                                                                                             , u⊥ w⊥ ⊤
+                                                                                                       } partitions Rd×m into four
+                  ∂L      ∂L Y ⊤                                     orthogonal subspaces of dimensions 1, d − 1, m − 1, and
+                       =       Φn ,
+                 ∂Zt−1   ∂ZT                                         (d − 1)(m − 1), respectively.
+                                     n=T
+                                                                     The Jacobian DGX0 of NS(X) (Definition 2.1) has the fol-
+which expands into the upper-triangular block form                   lowing eigenvalue families:
+                                          !             
+                    t         T   k+1
+                                                                                
+                  Y
+                         ⊤
+                            X     Y
+                                         ⊤         k−t+1                        0
+                                                                                               direction uw⊤
+ ∂L        ∂L         Dn             Dj (γIm )          
+       =        
+                  n=T        k=t  j=T
+                                                                          λ = a + b + c directions u⊥ w⊤ , uw⊥        ⊤      (10)
+∂Zt−1     ∂ZT                                                                                                 ⊤
+                                    (γIm )T −t+1                                   a            directions u⊥ w⊥
+                                                                                
+                      0
+                                                                     The total dimension of each family is 1, d + m − 2,
+with the convention that any empty product equals Im .
+                                                                     and (d − 1)(m − 1), respectively. For (a, b, c) =
+Remark 3.4 (Gradient Preservation via Scalar Momentum).              (3.4445, −4.7750, 2.0315), these evaluate to 0, a + b + c ≈
+When γ ≈ 1, the momentum pathway (γIm )T −t+1 in-                    0.701, a ≈ 3.4445.
+troduces a scalar
+              Qt eigenvalue close to unity into the Jaco-            In contrast, Frobenius normalization X 7→ X/∥X∥F has
+bian product n=T Φ⊤     n . Although the memory pathway              eigenvalue 0 in the radial direction uw⊤ and eigenvalue 1
+Qt       ⊤
+   n=T D n  may  contract due to input-dependent attenuation,        in every other direction.
+a non-vanishing gradient component is preserved through
+                                                                     Remark 3.7 (Implication for Rank Enrichment). Proposi-
+the momentum state Mt , mitigating exponential decay and
+                                                                     tion 3.6 shows that NS and Frobenius normalization have
+enabling stable long-range credit assignment.
+                                                                     different backward geometries. While both remove the
+We emphasize that this analysis assumes a linear recurrence;         radial direction uw⊤ , Frobenius normalization leaves all
+additional nonlinearities and deep stacking in practice intro-       tangent directions unchanged, whereas NS amplifies the
+duce interactions beyond the closed-form Jacobian of Propo-                                             ⊤
+                                                                     fully orthogonal subspace u⊥ w⊥      by a factor a ≈ 3.4445
+sition 3.3. Empirical support is provided in Appendix C and          and scales the mixed directions by a + b + c ≈ 0.701. Thus,
+Figure 7, where gradient norm heatmaps confirm substan-              NS biases the backward signal toward directions orthogonal
+tially more uniform long-range propagation.                          to the current rank-one write. When accumulated through
+                                                                     the momentum recurrence, this provides a mechanism for
+3.3. Spectral Conditioning and Newton–Schulz                         producing less collinear updates and increasing the effective
+     Geometry                                                        rank of Mt , consistent with the ablation results in Appendix
+Beyond gradient flow, stable training requires controlling           C.
+the spectral magnitude of memory updates. We analyze
+the NS operator in two complementary ways: its effect on             3.4. Rank Enrichment
+singular values in the forward pass, and its distinct Jacobian       Finally, we analyze how momentum accumulation af-
+geometry in the backward pass.                                       fects the representational capacity of the memory state.
+Corollary 3.5 (Spectral Conditioning of Updates). Let                While each individual update is rank-1, their exponentially
+ρ(σ) = aσ + bσ 3 + cσ 5 . Since ∥X̃∥F ≤ 1, all singu-                weighted accumulation leads to a progressively richer mem-
+lar values of X̃ lie in [0, 1], and the NS map sends each            ory structure.
+singular value σ to ρ(σ). Hence, for any input matrix X,             Proposition 3.8 (Rank Enrichment via Momentum Accu-
+                                                                     mulation). Assume M0 = 0. The momentum state at time t
+         σmax (NS(X)) ≤ sup |ρ(σ)| = 1 + εu .              (9)       admits the expansion
+                           σ∈[0,1]
+                                                                                         t
+For (a, b, c) = (3.4445, −4.7750, 2.0315), we have ρ(σ) ≥
+                                                                                         X
+                                                                                               γ t−s NS τ βs vs k⊤
+                                                                                                                   
+                                                                                  Mt =                           s .         (11)
+0 on [0, 1] and supσ∈[0,1] ρ(σ) ≈ 1.2. Moreover, since                                   s=1
+ρ(σ) > 0 for all σ > 0, NS preserves the rank of any
+                                                                     Consequently,
+nonzero input, and thus preserves the rank-one structure of
+each nonzero injection.                                                              rank(Mt ) ≤ min(t, d, m).               (12)
+
+                                                                 4
+                            MuonSSM: Orthogonalizing State Space Models for Sequence Modeling
+
+Moreover, this upper bound is attainable and generically              following capabilities. Crucially, the SFT stage is conducted
+tight: under non-degenerate updates (τ > 0, βs > 0, vs ̸=             with a maximum sequence length of 2048 tokens. This
+0, ks ̸= 0), the set of direction pairs {(vs , ks )}ts=1 for          constraint allows us to explicitly test the model’s ability
+which rank(Mt ) < min(t, d, m) has measure zero with                  to extrapolate to longer contexts during evaluation, assess-
+respect to the product surface measure on (S d−1 × S m−1 )t .         ing whether the spectral properties of MuonSSM facilitate
+While momentum accumulation allows the memory to reach                length generalization beyond the training horizon.
+a rank up to min(t, d, m), rank alone is insufficient to char-        Results. As summarized in Tables 2 and 3, MuonSSM
+acterize representational capacity. We therefore consider             demonstrates superior performance compared to standard
+the effective rank                                                    SSMs. On common-sense reasoning benchmarks derived
+                             P            2                          from the FineWeb-Edu pre-training, the model achieves
+                                i σi (Mt )                            lower perplexity, suggesting that spectrally balanced up-
+                reff (Mt ) = P            2
+                                             ,            (13)
+                                i σi (Mt )                            dates facilitate better knowledge compression. More impor-
+which measures how uniformly the singular values of Mt                tantly, in the Single Needle in Haystack (S-NIAH) evalu-
+are distributed. A higher effective rank indicates that the           ation, MuonSSM maintains high retrieval accuracy across
+momentum state uses more independent representational di-             PassKey (PK), Number (N), and UUID tasks up to context
+rections, reducing the risk that repeated rank-one writes col-        lengths of 8K tokens. This result is particularly significant
+lapse into a small subspace. Together with Proposition 3.6,           given that the instruction tuning was limited to 2048 to-
+this suggests that the backward geometry of NS can encour-            kens. Unlike baseline models which typically exhibit rapid
+age less collinear future writes, while momentum accumu-              performance degradation when extrapolating beyond their
+lation integrates these writes over time. This mechanism              training context window, MuonSSM mitigates long-range
+is consistent with the three-way ablation in Appendix C,              gradient attenuation by introducing a momentum pathway
+where replacing NS with Frobenius normalization reduces               and conditioning the geometry of input-dependent memory
+the effective rank and downstream accuracy.                           updates, thereby improving length generalization.
+We defer all proofs to Appendix A.
+                                                                      4.2. Vision Spatial Modeling and Robustness
+4. Experiments                                                        Setup. Following           the      MambaVision        frame-
+                                                                      work (Hatamizadeh & Kautz, 2025), we evaluate
+We present a comprehensive empirical evaluation of Muon-              MuonSSM as a drop-in replacement for visual state-space
+SSM across three distinct modalities: language, vision, and           modeling. The architecture employs a hierarchical design
+time series. Our primary objective is to assess whether the           where images are processed by a convolutional stem
+proposed memory-update mechanism translates into tangi-               followed by stacked SSM mixers. We replace the standard
+ble performance gains and improved robustness across di-              Mamba mixers with MuonSSM blocks while keeping the
+verse data distributions. We benchmark MuonSSM against                hybrid attention layers and patch embedding strategies
+representative state-of-the-art SSM baselines, including              invariant. We utilize Tiny model variants to strictly control
+Mamba, LongHorn, and Gated DeltaNet. To ensure a con-                 the computational budget. We assess performance on three
+trolled comparison, we maintain identical parameter counts,           standard tiers of visual understanding: image classification
+architectural hyperparameters, and training budgets across            on ImageNet-1K (IN-1K) (Deng et al., 2009), object
+all experiments, thereby isolating the effect of the Muon-            detection on MS COCO (Lin et al., 2015), and semantic
+SSM update mechanism. All experiments are conducted on                segmentation on ADE20K (Zhou et al., 2017). Furthermore,
+four NVIDIA H100 GPUs.                                                to strictly evaluate the resilience of learned representations
+                                                                      against distribution shifts and corruptions, we extend our
+4.1. Language Modeling and Long-Context Retrieval
+                                                                      evaluation to three challenging robustness benchmarks:
+Setup. We investigate the capability of MuonSSM to han-               ImageNet Corruption (IN-C) (Hendrycks & Dietterich,
+dle discrete sequential data requiring both common-sense              2019), ImageNet Rendition (IN-R) (Hendrycks et al.,
+reasoning and precise long-range information retrieval. We            2021a), and ImageNet Adversarial (IN-A) (Hendrycks et al.,
+adopt a 170M parameter configuration to conduct a con-                2021b). All experiments follow the same training schedules
+trolled study on algorithmic efficiency in the small-scale            and evaluation protocols as in prior MambaVision work.
+regime. All models are pre-trained from scratch on the
+FineWeb-Edu 10B dataset (Lozhkov et al., 2024), a high-               Results. Tables 4 and 5 summarize the results, where
+quality educational corpus chosen to evaluate the model’s             MuonSSM yields consistent improvements over the Mam-
+ability to acquire reasoning capabilities and linguistic struc-       baVision baseline across standard classification and dense
+ture efficiently under a controlled compute budget. Follow-           prediction tasks. Crucially, in the robustness evaluation,
+ing pre-training, we perform supervised fine-tuning on the            MuonSSM demonstrates a significant reduction in Mean
+Alpaca-52K dataset (Taori et al., 2023) to unlock instruction-        Corruption Error on IN-C and higher accuracy on IN-A and
+
+                                                                  5
+                                      MuonSSM: Orthogonalizing State Space Models for Sequence Modeling
+
+Table 2. Zero-shot performance on common sense reasoning and language modeling tasks. All models are pretrained on FineWeb-Edu10B
+tokens. We compare original SSM backbones with our Muon-integrated versions. ↓: Lower is better, ↑: Higher is better. Bold indicates
+the best result per architecture.
+
+                               Memory               Wiki.         LMB.          LMB.       PIQA        Hella.    Wino.     ARC-e     ARC-c     SIQA        BoolQ     Avg.
+    Architecture
+                              Algorithm             ppl ↓         ppl ↓         acc ↑      acc ↑       acc n ↑   acc ↑      acc ↑    acc n ↑   acc ↑       acc ↑     acc ↑
+                               Original             42.17         102.51        20.57        63.81     30.10     51.11      52.39     21.75    37.41       59.87     42.13
+    Mamba
+                            + Muon (Ours)           40.83          89.17        22.84        63.47     33.19     53.36      53.21     25.58    38.33       63.82     44.23
+                               Original             43.06          96.80        22.16        62.79     29.87     52.25      50.34     21.24    36.18       55.02     41.23
+    LongHorn
+                            + Muon (Ours)           41.71          80.98        24.00        62.02     32.85     54.38      51.17     25.12    37.15       59.44     43.27
+                               Original             39.58          97.92        21.36        62.45     30.02     51.30      51.85     21.42    36.90       55.23     41.32
+    Gated DeltaNet
+                            + Muon (Ours)           38.12          83.47        23.91        62.88     33.51     53.76      52.74     23.13    38.02       56.85     43.10
+
+
+Table 3. Needle-in-a-Haystack retrieval performance under vary-                                      4.3. Time-Series for Human Activity Recognition
+ing context lengths. We evaluate three variants: PassKey (PK),
+Number (N), and UUID. Higher values indicate better accuracy.                                        Table 6. Comparison of different architectures with Memory Algo-
+                                                                                                     rithm column added
+                 Memory        S-NIAH-PK             S-NIAH-N            S-NIAH-UUID
+Architecture
+                Algorithm     2K      4K     8K     2K      4K     8K    2K      4K     8K                             Memory       Accuracy   Precision    Recall    F1-score
+                                                                                                      Architecture
+                                                                                                                      Algorithm       (%)        (%)         (%)        (%)
+                 Original    29.3 16.4 8.8 18.6 14.3 4.1 48.6 32.9 25.0
+Mamba
+                 + Muon      32.1 20.5 15.8 22.4 19.1 10.2 53.8 38.2 31.5                                                           MuWiGes
+                 Original    67.9 52.1 20.0 70.7 55.7 35.6 46.4 30.7 19.3                                                Original    96.25      96.31        96.24     96.25
+LongHorn                                                                                              Mamba
+                 + Muon      66.7 55.9 39.3 75.1 71.4 36.8 52.9 37.9 28.6                                                + Muon      97.64      97.47        97.44     97.45
+                 Original    61.4 43.6 25.7 69.3 43.6 27.1 52.1 35.0 24.3                                                Original    97.23      97.44        97.27     97.35
+GatedDeltaNet                                                                                         LongHorn
+                 + Muon      63.2 48.9 44.5 74.1 57.8 29.4 58.3 42.6 33.1                                                + Muon      97.95      97.98        97.95     97.96
+                                                                                                                         Original    96.88      96.90        96.87     96.87
+IN-R. This enhanced resilience indicates that the spectral                                            GatedDeltaNet
+                                                                                                                         + Muon      97.73      97.75        97.72     97.73
+whitening effect of MuonSSM prevents the model from                                                                             UESTC-MMEA-CL
+overfitting to superficial high-frequency statistics or texture                                                          Original    87.74      88.38        89.46     88.91
+biases common in standard training. Instead, the optimiza-                                            Mamba
+                                                                                                                         + Muon      91.62      91.41        90.95     90.96
+tion dynamics encourage the learning of invariant features                                                               Original    89.06      89.88        89.44     89.43
+                                                                                                      LongHorn
+robust to distribution shifts, proving beneficial for out-of-                                                            + Muon      91.56      90.94        91.12     91.02
+distribution generalization.                                                                          GatedDeltaNet
+                                                                                                                         Original    86.09      87.20        86.16     85.92
+                                                                                                                         + Muon      87.97      88.35        87.82     87.81
+Table 4. Comparison of SSMs with and without the proposed Muon
+                                                                                                                                     MMAct
+framework. Bold indicates the best performance per architecture.
+                                                                                                                         Original    71.46      71.82        71.56     71.68
+                                                                                                      Mamba
+                 Memory             IN-1K           IN-R         IN-A           IN-C                                     + Muon      74.65      78.16        74.06     74.25
+Architecture
+                Algorithm Top-1 ↑ Top-5 ↑ Top-1 ↑ Top-1 ↑ Top-1 ↑ mCE ↓                                                  Original    72.47      75.68        74.12     73.76
+                                                                                                      LongHorn
+                                                                                                                         + Muon      74.40      79.25        76.47     76.43
+                 Original     81.08        95.32    42.35        20.57     12.31      112.84
+Mamba                                                                                                                    Original    66.39      73.23        68.28     67.75
+                 + Muon       81.19        95.36    42.61        20.50     12.57      112.52          GatedDeltaNet
+                                                                                                                         + Muon      66.61      74.11        69.09     68.73
+                 Original     81.63        95.82    45.44        23.76     13.12      111.68
+LongHorn
+                 + Muon       82.01        95.90    46.28        25.27     13.53      111.24
+                 Original     79.92        95.24    41.55        19.92     11.85      114.12         Setup. We adopt a simple architecture consisting of a
+GatedDeltaNet
+                 + Muon       80.31        95.35    42.18        20.47     12.33      113.56
+                                                                                                     Conv1D front-end for local feature extraction, followed by
+                                                                                                     stacked state space blocks and a classification head. Within
+Table 5. Downstream task performance on COCO2017 (Object
+Detection & Instance Segmentation) and ADE20K (Semantic Seg-                                         this architecture, standard SSM blocks are replaced with
+mentation). We compare the original backbones against our Muon-                                      MuonSSM blocks, while all other components remain un-
+integrated versions across different model scales.                                                   changed. This design ensures that any observed differences
+                                                                                                     can be attributed to the memory update dynamics intro-
+                Memory       Object Detection            Instance Seg.           Sem. Seg.
+Architecture                                                                                         duced by MuonSSM. We evaluate on three widely used
+                Algorithm APbox APbox  box
+                                  50 AP75 AP
+                                            mask
+                                                 APmask
+                                                   50   APmask
+                                                          75                       mIoU
+                                                                                                     benchmarks: MuWiGes (Nguyen et al., 2023) with 12 fine-
+                 Original    50.8   69.5     55.2    44.1        67.0    47.9      43.9
+Mamba                                                                                                grained hand gestures, UESTC-MMEA-CL (Xu et al., 2024)
+                 + Muon      51.1   69.9     55.4    44.3        67.4    48.2      45.2
+                 Original    50.6   69.3     55.3    44.0        66.7    47.6      44.2              with 32 daily activities, and MMAct (Kong et al., 2019) with
+LongHorn
+                 + Muon      51.0   69.8     55.4    44.1        67.1    47.6      45.7              37 complex actions with high sensor noise, covering diverse
+                 Original    49.5   68.1     53.8    43.4        67.2    46.8      41.2              levels of activity granularity and temporal complexity.
+GatedDeltaNet
+                 + Muon      50.1   68.8     54.5    43.8        67.8    47.3      41.8
+
+                                                                                                     Results. As shown in Table 6, MuonSSM outperforms
+                                                                                                     baselines on all three datasets, with the margin of im-
+
+                                                                                               6
+                            MuonSSM: Orthogonalizing State Space Models for Sequence Modeling
+
+provement widening as dataset complexity increases from
+MuWiGes to MMAct, which involve greater inter-class sim-
+ilarity and motion variability. Notably, these improvements
+arise despite the fact that the input sequences are not ex-
+tremely long, suggesting that MuonSSM benefits tempo-
+ral modeling by stabilizing update dynamics and reducing
+sensitivity to high-frequency noise, rather than solely by
+extending effective context length.
+                                                                            (a) Pre-training dynamics on FineWeb-Edu 10B tokens
+5. Empirical Analysis
+5.1. Spectral Conditioning and Stability
+Our core hypothesis is that standard first-order SSM up-
+dates suffer from spectral degradation over time, leading to
+ill-conditioned optimization landscapes. To verify this, we
+visualize the distribution of singular values of the state tran-
+sition matrix (dstate = 64) for a Mamba backbone trained
+on the Human Activity Recognition task.
+
+
+
+
+                                                                               (b) Training time per epoch vs. sequence length.
+                                                                       Figure 3. (a) MuonSSM accelerates convergence 1.3× faster,
+                                                                       achieves lower validation loss and perplexity compared to the
+                                                                       baseline. (b) The parallel trend lines indicate that MuonSSM
+                                                                       preserves the asymptotic linear complexity of the baseline, adding
+                                                                       only a constant-factor overhead due to the projection step.
+Figure 2. Singular value spectrum of the recurrent state ma-
+trix. Standard SSM updates (red) exhibit spectral collapse and         tory. This suggests that the geometry-aware updates allow
+a high condition number, while MuonSSM (green) maintains a             the optimizer to escape saddle points more efficiently and
+near-isometric, well-conditioned spectrum via Newton–Schulz nor-
+                                                                       navigate the loss landscape with greater stability, effectively
+malization.
+                                                                       accelerating convergence by approximately 1.3× in terms
+As shown in Figure 2, the baseline Mamba model (red)                   of training steps.
+exhibits a severe spectral collapse, where a few dominant              Computational Scalability. Integrating Newton–Schulz it-
+singular values absorb most of the energy, while the ma-               erations introduces additional matrix multiplications, which
+jority decay towards zero. This results in an extremely                may affect throughput. To assess this cost, we measure the
+high condition number (κ ≈ 2.2 × 106 ), indicating a brittle           training time per epoch across varying sequence lengths on
+optimization landscape prone to vanishing gradients. In                the MMAct dataset. As illustrated in Figure 3b, LongHorn
+contrast, applying MuonSSM with Newton–Schulz iteration                with Muon incurs a modest constant-factor overhead com-
+(green) effectively flattens the spectrum, pushing smaller             pared to the baseline LongHorn, while exhibiting a similar
+singular values towards unity. This reduces the condition              scaling trend as sequence length increases. This indicates
+number by approximately 18× (from κ ≈ 2.2 × 106 to                     that MuonSSM preserves the scan-compatible structure of
+κ ≈ 1.2 × 105 ). This empirical evidence confirms that our             the underlying SSM backbone: the recurrence can still be
+lightweight orthogonalization acts as an effective precon-             evaluated with O(log L) parallel depth and O(L) total work
+ditioner, maintaining a healthy effective rank throughout              over the sequence.
+training without the cost of exact SVD.                                Although the per-step computation is slightly higher, the
+                                                                       faster convergence rate means that MuonSSM can reach
+5.2. Optimization Dynamics and Computational
+                                                                       target performance targets in fewer total steps, making it a
+     Scalability
+                                                                       highly efficient strategy overall.
+Convergence Speed. Figure 3a compares the pre-training
+loss on FineWeb-Edu 10B for the baseline LongHorn and                  5.3. Capacity vs. Geometric Conditioning
+our MuonSSM. The results are striking, LongHorn with                   The augmented state Zt = [St Mt ] ∈ Rd×2m (Proposi-
+Muon not only achieves a lower final perplexity but also               tion 3.1) effectively doubles the memory dimension, raising
+demonstrates a significantly steeper initial learning trajec-          the question of whether the observed gains can be attributed
+
+                                                                   7
+                           MuonSSM: Orthogonalizing State Space Models for Sequence Modeling
+
+solely to increased capacity.                                       stance, it misidentifies a sketch of a Hammerhead Shark as
+To isolate this effect, we construct 2×dstate baselines for         a Great White Shark, likely due to texture ambiguity, and
+both LongHorn and Mamba by doubling the state dimension             mistakes a stylized Goldfish for an Old English Sheepdog.
+while keeping all other components unchanged. All models            Invariant Representation. MuonSSM (right) correctly
+are trained on MMAct over 5 independent runs. Table 7               classifies both instances. The activation maps show that
+reports accuracy, precision, recall, and F1 scores for these        MuonSSM focuses more precisely on the structural shape
+variants.                                                           of the distinct head of the hammerhead shark rather than
+Doubling dstate yields only modest improvements over the            background noise or texture. This suggests that the spectral
+base models (+0.41% for LongHorn, +1.05% for Mamba).                orthogonalization in MuonSSM encourages the learning of
+In contrast, Muon variants outperform their respective 2×           more disentangled and shape-invariant features, leading to
+baselines by a substantial margin (+1.52% and +2.13%),              the superior robustness observed in our main experiments.
+indicating that increased capacity alone is insufficient to
+explain the gains. These results support our hypothesis
+that the primary benefit of MuonSSM arises from improved
+optimization geometry, rather than from a simple expansion
+of the state dimension.
+
+5.4. Ablation Studies: Impact of Newton–Schulz
+     Iterations.
+A critical design choice in MuonSSM is the number of
+Newton–Schulz iterations. In Figure 4, we compare Mamba
+baselines against MuonSSM variants with different settings
+on the MMAct dataset: Momentum Only (No NS), Newton–
+Schulz one iteration, and Newton–Schulz five iterations.
+This suggests that enforcing strict via more iterations may
+be overly rigid, potentially hindering the model’s ability to
+capture necessary non-orthogonal correlations in the data.          Figure 5. GradCAM visualizations show that standard MambaV-
+                                                                    ision (left) is prone to texture bias and confusion under domain
+Based on these results, we adopt Newton–Schulz with one             shift. MuonSSM (right) demonstrates stronger shape bias, cor-
+iteration as the default setting, balancing performance with        rectly identifying the Goldfish and Hammerhead Shark by focus-
+computational efficiency.                                           ing on relevant structural features despite the artistic rendition.
+
+
+                                                                    6. Related Work
+                                                                    MuonSSM relates to prior work on state space sequence
+                                                                    models, associative memory mechanisms, momentum-
+                                                                    based recurrent dynamics, and orthogonalized updates. Un-
+                                                                    like approaches that modify the recurrent transition opera-
+                                                                    tor, MuonSSM conditions the geometry of input-dependent
+                                                                    memory updates while preserving scan-based parallel com-
+                                                                    putation.
+                                                                    State Space Models. SSMs have emerged as scalable alter-
+      Figure 4. Ablation of Iterations on MMAct dataset             natives to attention for long-sequence modeling, beginning
+                                                                    with structured models such as S4 (Gu et al., 2021) and ex-
+5.5. Robustness and Inductive Bias                                  tending to H3 (Fu et al., 2022), S5 (Smith et al., 2022), and
+Finally, we investigate what features MuonSSM learns com-           Mamba (Gu & Dao, 2024; Dao & Gu, 2024). Their foun-
+pared to standard models. We employ GradCAM (Gilden-                dations are closely related to HiPPO-based memory com-
+blat & contributors, 2021) to visualize the focus regions           pression (Gu et al., 2020; 2022b) and subsequent diagonal
+of MambaVision-Tiny models on the IN-R dataset, which               or parameterized SSM variants (Gu et al., 2022a). Related
+contains out-of-distribution examples like art, sketches, and       linear-time architectures combine recurrence with limited
+cartoons. Figure 5 reveals a striking difference in inductive       attention or alternative sequence mixing mechanisms, in-
+bias.                                                               cluding Mega (Ma et al., 2022), Griffin (De et al., 2024),
+Texture vs. Shape Bias. The baseline MambaVision (left)             Jamba (Lenz et al., 2025), RWKV (Peng et al., 2023), Ret-
+often misclassifies objects based on texture cues. For in-          Net (Sun et al., 2023), and Hyena (Poli et al., 2023). Across
+                                                                    these models, efficiency is typically achieved by structuring
+
+                                                                8
+                            MuonSSM: Orthogonalizing State Space Models for Sequence Modeling
+
+ Table 7. Comparison with doubled state-dimension baselines on MMAct (5 independent runs, mean ± std). Best results are in bold.
+
+Architecture                        Accuracy (%)               Precision (%)                Recall (%)                 F1 (%)
+LongHorn                            72.47 ± 0.19              75.68 ± 0.30                 74.12 ± 0.17             73.76 ± 0.24
+LongHorn 2×dstate                   72.88 ± 0.27              78.62 ± 0.34                 74.67 ± 0.25             74.90 ± 0.23
+MuonLongHorn (Ours)                 74.40 ± 0.21              79.25 ± 0.26                 76.47 ± 0.27             76.43 ± 0.36
+Mamba                               71.47 ± 0.25              71.82 ± 0.38                 71.56 ± 0.28             71.68 ± 0.33
+Mamba 2×dstate                      72.52 ± 0.22              76.98 ± 0.34                 73.80 ± 0.25             73.40 ± 0.18
+MuonMamba (Ours)                    74.65 ± 0.34              78.16 ± 0.29                 74.06 ± 0.41             74.25 ± 0.35
+
+
+
+the recurrence for parallel scan primitives (Blelloch, 1990).          large-scale training. MuonSSM differs from these optimizer-
+Recent work further connects SSMs, linear attention, and re-           level methods: it applies lightweight Newton–Schulz-style
+current computation through low-rank associative memory                conditioning directly to input-dependent low-rank memory
+updates (Katharopoulos et al., 2020; Orvieto et al., 2023;             injections inside scan-based SSMs, rather than orthogonal-
+Behrouz et al., 2025b). Several models interpret state up-             izing parameter gradients or imposing global constraints on
+dates as associative memory rules or online learning dynam-            the recurrent transition operator.
+ics (Yang et al., 2024b;a; Liu et al., 2024; Behrouz et al.,
+2025a; Ba et al., 2016; Ramsauer et al., 2020; Schlag et al.,          7. Concluding Remarks
+2021), but largely retain first-order update mechanisms. Be-           In this work, we presented MuonSSM, a family of SSMs
+yond this regime, LinOSS (Rusch & Rus, 2024) derives                   that stabilizes sequence modeling by conditioning memory
+stable second-order dynamics from forced harmonic oscilla-             updates rather than constraining recurrent transitions. Muon-
+tors, yielding a linear time-invariant formulation. In contrast,       SSM combines a momentum pathway with a lightweight
+MuonSSM targets selective, input-dependent SSMs, where                 single-step Newton–Schulz transformation on low-rank in-
+transitions vary across timesteps and stability is addressed           put injections, yielding bounded and better-conditioned up-
+through per-step spectral conditioning of low-rank memory              dates while preserving parallel scan complexity. Our anal-
+injections.                                                            ysis shows that this design provides an additional gradi-
+Momentum in Sequence Models. Momentum is a classi-                     ent pathway, controls spectral amplification, and encour-
+cal mechanism for stabilizing optimization and accelerating            ages richer memory representations. Experiments across
+convergence (Polyak, 1964). It has also been explored in               language, vision, and time-series tasks demonstrate con-
+recurrent architectures as a way to extend effective mem-              sistent gains across multiple SSM backbones. While our
+ory and improve stability (Nguyen et al., 2020; Ma et al.,             study focuses on moderate-scale models and fixed condi-
+2022; Teo & Nguyen, 2024). Related perspectives con-                   tioning hyperparameters, the results suggest that geometric
+nect recurrent computation with online optimization and                conditioning of update dynamics is a simple and effective
+test-time memory updates (Zinkevich, 2003; Behrouz et al.,             mechanism for stable sequence modeling. Future work will
+2025b; 2024). MuonSSM builds on these ideas by incor-                  explore larger-scale pretraining, hybrid attention–SSM ar-
+porating momentum directly into scan-compatible SSM up-                chitectures, and adaptive conditioning strategies.
+dates, yielding an additional pathway for information and
+gradient propagation without breaking the affine recurrence
+structure.
+Orthogonalization and Spectral Conditioning. Another
+line of work stabilizes recurrent or deep networks through
+spectral constraints, unitary or orthogonal parameterizations,
+and normalization-based control of singular values (Pas-
+canu et al., 2013; Arjovsky et al., 2016; Henaff et al., 2016;
+Vorontsov et al., 2017; Wisdom et al., 2016; Helfrich et al.,
+2018; Miyato et al., 2018). Exact orthogonalization is often
+costly, motivating lightweight alternatives based on Newton–
+Schulz iterations and related approximate normalization
+schemes (Song et al., 2022; Bernstein & Newhouse, 2024;
+Jordan et al., 2024).Recent optimizers such as Muon (Jor-
+dan et al., 2024) and Dion (Ahn et al., 2025) demonstrate
+the practical value of orthonormalized update directions for
+
+
+                                                                   9
+                           MuonSSM: Orthogonalizing State Space Models for Sequence Modeling
+
+Impact Statement                                                        Srinivasan, S., et al. Griffin: Mixing gated linear recur-
+This paper presents work whose goal is to advance the field             rences with local attention for efficient language models.
+of Machine Learning. There are many potential societal                  arXiv preprint arXiv:2402.19427, 2024.
+consequences of our work, none which we feel must be                  Deng, J., Dong, W., Socher, R., Li, L.-J., Li, K., and
+specifically highlighted here.                                          Fei-Fei, L. Imagenet: A large-scale hierarchical image
+                                                                        database. In 2009 IEEE Conference on Computer Vi-
+Acknowledgements                                                        sion and Pattern Recognition, pp. 248–255, 2009. doi:
+This research is supported by the National Research Founda-            10.1109/CVPR.2009.5206848.
+tion Singapore under the AI Singapore Programme (AISG
+Award No: AISG2-TC-2023-012-SGIL). This research is                   Fu, D. Y., Dao, T., Saab, K. K., Thomas, A. W., Rudra,
+also supported by the Ministry of Education, Singapore,                 A., and Ré, C. Hungry hungry hippos: Towards lan-
+under the Academic Research Fund Tier 1 (FY2023) (A-                    guage modeling with state space models. arXiv preprint
+8002040-00-00, A-8002039-00-00), the NUS Presidential                   arXiv:2212.14052, 2022.
+Young Professorship Award (A-0009807-01-00), the NUS                  Gildenblat, J. and contributors. Pytorch library for
+Artificial Intelligence Institute–Seed Funding (A-8003062-              cam methods. https://github.com/jacobgil/
+00-00), and the Cross Faculty Grant 2025, CFG25-012 (A-                 pytorch-grad-cam, 2021.
+8004460-00-00).
+                                                                      Gu, A. and Dao, T. Mamba: Linear-time sequence mod-
+References                                                              eling with selective state spaces. In First conference on
+Ahn, K., Xu, B., Abreu, N., Fan, Y., Magakyan, G., Sharma,              language modeling, 2024.
+  P., Zhan, Z., and Langford, J. Dion: Distributed orthonor-
+                                                                      Gu, A., Dao, T., Ermon, S., Rudra, A., and Ré, C. Hippo:
+  malized updates. arXiv preprint arXiv:2504.05295, 2025.
+                                                                        Recurrent memory with optimal polynomial projections.
+Arjovsky, M., Shah, A., and Bengio, Y. Unitary evolution               Advances in neural information processing systems, 33:
+  recurrent neural networks. In International conference               1474–1487, 2020.
+  on machine learning, pp. 1120–1128. PMLR, 2016.
+                                                                      Gu, A., Goel, K., and Ré, C. Efficiently modeling long
+Ba, J., Hinton, G. E., Mnih, V., Leibo, J. Z., and Ionescu, C.          sequences with structured state spaces. arXiv preprint
+  Using fast weights to attend to the recent past. Advances             arXiv:2111.00396, 2021.
+  in neural information processing systems, 29, 2016.
+                                                                      Gu, A., Goel, K., Gupta, A., and Ré, C. On the parameteri-
+Behrouz, A., Zhong, P., and Mirrokni, V. Titans: Learning to            zation and initialization of diagonal state space models.
+  memorize at test time. arXiv preprint arXiv:2501.00663,              Advances in neural information processing systems, 35:
+  2024.                                                                 35971–35983, 2022a.
+
+Behrouz, A., Razaviyayn, M., Zhong, P., and Mirrokni, V.              Gu, A., Johnson, I., Timalsina, A., Rudra, A., and Ré, C.
+  Nested learning: The illusion of deep learning architec-              How to train your hippo: State space models with gen-
+  tures. arXiv preprint arXiv:2512.24695, 2025a.                        eralized orthogonal basis projections. arXiv preprint
+                                                                        arXiv:2206.12037, 2022b.
+Behrouz, A., Razaviyayn, M., Zhong, P., and Mirrokni, V. S.
+  It’s all connected: A journey through test-time memoriza-           Hatamizadeh, A. and Kautz, J. MambaVision: A Hy-
+  tion, attentional bias, retention, and online optimization.           brid Mamba-Transformer Vision Backbone . In 2025
+  ArXiv, abs/2504.13173, 2025b.                                         IEEE/CVF Conference on Computer Vision and Pat-
+                                                                        tern Recognition (CVPR), pp. 25261–25270, Los Alami-
+Bernstein, J. and Newhouse, L. Old optimizer, new norm:                 tos, CA, USA, 2025. IEEE Computer Society. doi:
+  An anthology. arXiv preprint arXiv:2409.20325, 2024.                 10.1109/CVPR52734.2025.02352.
+Blelloch, G. E. Prefix sums and their applications. 1990.             Helfrich, K., Willmott, D., and Ye, Q. Orthogonal recurrent
+                                                                        neural networks with scaled cayley transform. In Interna-
+Dao, T. and Gu, A. Transformers are ssms: Generalized
+                                                                        tional Conference on Machine Learning, pp. 1969–1978.
+  models and efficient algorithms through structured state
+                                                                        PMLR, 2018.
+  space duality. arXiv preprint arXiv:2405.21060, 2024.
+                                                                      Henaff, M., Szlam, A., and LeCun, Y. Recurrent orthogonal
+De, S., Smith, S. L., Fernando, A., Botev, A., Cristian-
+                                                                        networks and long-memory tasks. In International Con-
+  Muraru, G., Gu, A., Haroun, R., Berrada, L., Chen, Y.,
+                                                                        ference on Machine Learning, pp. 2034–2042. PMLR,
+                                                                        2016.
+
+                                                                 10
+                           MuonSSM: Orthogonalizing State Space Models for Sequence Modeling
+
+Hendrycks, D. and Dietterich, T. Benchmarking neural                 Nguyen, H.-Q., Le, T.-H., Tran, T.-K., Tran, H.-N., Tran,
+  network robustness to common corruptions and pertur-                T.-H., Le, T.-L., Vu, H., Pham, C., Nguyen, T. P., and
+  bations. Proceedings of the International Conference on              Nguyen, H. T. Hand gesture recognition from wrist-worn
+  Learning Representations, 2019.                                      camera for human–machine interaction. IEEE Access, 11:
+                                                                       53262–53274, 2023.
+Hendrycks, D., Basart, S., Mu, N., Kadavath, S., Wang, F.,
+  Dorundo, E., Desai, R., Zhu, T., Parajuli, S., Guo, M.,            Nguyen, T., Baraniuk, R., Bertozzi, A., Osher, S., and Wang,
+  Song, D., Steinhardt, J., and Gilmer, J. The many faces              B. Momentumrnn: Integrating momentum into recurrent
+  of robustness: A critical analysis of out-of-distribution            neural networks. Advances in neural information process-
+  generalization. ICCV, 2021a.                                         ing systems, 33:1924–1936, 2020.
+Hendrycks, D., Zhao, K., Basart, S., Steinhardt, J., and             Orvieto, A., Smith, S. L., Gu, A., Fernando, A., Gulcehre,
+  Song, D. Natural adversarial examples. CVPR, 2021b.                  C., Pascanu, R., and De, S. Resurrecting recurrent neural
+                                                                       networks for long sequences. In International Conference
+Jordan, K., Jin, Y., Boza, V., You, J., Cesista, F., New-              on Machine Learning, pp. 26670–26698. PMLR, 2023.
+  house, L., and Bernstein, J. Muon: An optimizer for
+  hidden layers in neural networks, 2024. URL https:                 Pascanu, R., Mikolov, T., and Bengio, Y. On the difficulty
+  //kellerjordan.github.io/posts/muon/.                                of training recurrent neural networks. In International
+                                                                       conference on machine learning, pp. 1310–1318. Pmlr,
+Katharopoulos, A., Vyas, A., Pappas, N., and Fleuret, F.               2013.
+  Transformers are rnns: Fast autoregressive transformers
+  with linear attention. In International conference on ma-          Peng, B., Alcaide, E., Anthony, Q., Albalak, A., Arcadinho,
+  chine learning, pp. 5156–5165. PMLR, 2020.                           S., Biderman, S., Cao, H., Cheng, X., Chung, M., Grella,
+                                                                       M., et al. Rwkv: Reinventing rnns for the transformer era.
+Kong, Q., Wu, Z., Deng, Z., Klinkigt, M., Tong, B., and                arXiv preprint arXiv:2305.13048, 2023.
+  Murakami, T. Mmact: A large-scale dataset for cross
+  modal human action understanding. In Proceedings of                Poli, M., Massaroli, S., Nguyen, E., Fu, D. Y., Dao, T.,
+  the IEEE/CVF International Conference on Computer                    Baccus, S., Bengio, Y., Ermon, S., and Ré, C. Hyena
+ Vision, pp. 8658–8667, 2019.                                          hierarchy: Towards larger convolutional language models.
+                                                                       In International Conference on Machine Learning, pp.
+Lenz, B., Lieber, O., Arazi, A., Bergman, A., Manevich, A.,            28043–28078. PMLR, 2023.
+  Peleg, B., Aviram, B., Almagor, C., Fridman, C., Padnos,
+  D., et al. Jamba: Hybrid transformer-mamba language                Polyak, B. T. Some methods of speeding up the convergence
+  models. In The Thirteenth International Conference on                of iteration methods. Ussr computational mathematics
+  Learning Representations, 2025.                                      and mathematical physics, 4(5):1–17, 1964.
+Lin, T.-Y., Maire, M., Belongie, S., Bourdev, L., Girshick,          Ramsauer, H., Schäfl, B., Lehner, J., Seidl, P., Widrich,
+  R., Hays, J., Perona, P., Ramanan, D., Zitnick, C. L., and           M., Adler, T., Gruber, L., Holzleitner, M., Pavlović, M.,
+  Dollár, P. Microsoft coco: Common objects in context,               Sandve, G. K., et al. Hopfield networks is all you need.
+  2015.                                                                arXiv preprint arXiv:2008.02217, 2020.
+Liu, B., Wang, R., Wu, L., Feng, Y., Stone, P., and Liu,             Rusch, T. K. and Rus, D. Oscillatory state-space models.
+  Q. Longhorn: State space models are amortized online                 arXiv preprint arXiv:2410.03943, 2024.
+  learners. ArXiv, abs/2407.14207, 2024.
+                                                                     Schlag, I., Irie, K., and Schmidhuber, J. Linear transformers
+Lozhkov, A., Ben Allal, L., von Werra, L., and Wolf,                   are secretly fast weight programmers. In International
+  T. Fineweb-edu: the finest collection of educational                 conference on machine learning, pp. 9355–9366. PMLR,
+  content, 2024. URL https://huggingface.co/                           2021.
+  datasets/HuggingFaceFW/fineweb-edu.
+                                                                     Smith, J. T., Warrington, A., and Linderman, S. W. Sim-
+Ma, X., Zhou, C., Kong, X., He, J., Gui, L., Neubig, G., May,          plified state space layers for sequence modeling. arXiv
+ J., and Zettlemoyer, L. Mega: Moving average equipped                 preprint arXiv:2208.04933, 2022.
+ gated attention. arXiv preprint arXiv:2209.10655, 2022.
+                                                                     Song, Y., Sebe, N., and Wang, W. Fast differentiable matrix
+Miyato, T., Kataoka, T., Koyama, M., and Yoshida, Y. Spec-             square root. arXiv preprint arXiv:2201.08663, 2022.
+ tral normalization for generative adversarial networks.
+ arXiv preprint arXiv:1802.05957, 2018.                              Sun, Y., Dong, L., Huang, S., Ma, S., Xia, Y., Xue, J.,
+                                                                       Wang, J., and Wei, F. Retentive network: A successor to
+
+                                                                11
+                           MuonSSM: Orthogonalizing State Space Models for Sequence Modeling
+
+  transformer for large language models. arXiv preprint
+  arXiv:2307.08621, 2023.
+Taori, R., Gulrajani, I., Zhang, T., Dubois, Y., Li,
+  X., Guestrin, C., Liang, P., and Hashimoto, T. B.
+  Stanford alpaca: An instruction-following llama
+  model.      https://github.com/tatsu-lab/
+  stanford_alpaca, 2023.
+Tay, Y., Dehghani, M., Abnar, S., Shen, Y., Bahri, D., Pham,
+  P., Rao, J., Yang, L., Ruder, S., and Metzler, D. Long
+  range arena: A benchmark for efficient transformers.
+  arXiv preprint arXiv:2011.04006, 2020.
+Teo, R. S. and Nguyen, T. M. Momentumsmoe: Integrating
+  momentum into sparse mixture of experts. Advances
+  in Neural Information Processing Systems, 37:28965–
+  29000, 2024.
+Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones,
+  L., Gomez, A. N., Kaiser, Ł., and Polosukhin, I. At-
+  tention is all you need. Advances in neural information
+  processing systems, 30, 2017.
+Vorontsov, E., Trabelsi, C., Kadoury, S., and Pal, C. On
+  orthogonality and learning recurrent networks with long
+  term dependencies. In International Conference on Ma-
+  chine Learning, pp. 3570–3578. PMLR, 2017.
+Wisdom, S., Powers, T., Hershey, J., Le Roux, J., and At-
+ las, L. Full-capacity unitary recurrent neural networks.
+ Advances in neural information processing systems, 29,
+ 2016.
+Xu, L., Wu, Q., Pan, L., Meng, F., Li, H., He, C., Wang,
+  H., Cheng, S., and Dai, Y. Towards continual egocentric
+  activity recognition: A multi-modal egocentric activity
+  dataset for continual learning. IEEE Transactions on
+ Multimedia, 26:2430–2443, 2024. ISSN 1941-0077. doi:
+ 10.1109/tmm.2023.3295899.
+Yang, S., Kautz, J., and Hatamizadeh, A. Gated delta
+  networks: Improving mamba2 with delta rule. ArXiv,
+  abs/2412.06464, 2024a.
+Yang, S., Wang, B., Zhang, Y., Shen, Y., and Kim, Y. Par-
+  allelizing linear transformers with the delta rule over se-
+  quence length. ArXiv, abs/2406.06484, 2024b.
+Zhou, B., Zhao, H., Puig, X., Fidler, S., Barriuso, A., and
+  Torralba, A. Scene parsing through ade20k dataset. In
+  2017 IEEE Conference on Computer Vision and Pattern
+  Recognition (CVPR), pp. 5122–5130, 2017. doi: 10.1109/
+  CVPR.2017.544.
+Zinkevich, M. Online convex programming and generalized
+  infinitesimal gradient ascent. In Proceedings of the 20th
+  international conference on machine learning (icml-03),
+  pp. 928–936, 2003.
+
+                                                                12
+                           MuonSSM: Orthogonalizing State Space Models for Sequence Modeling
+
+Supplement to “MuonSSM: Orthogonalizing State Space Models for Sequence
+                             Modeling”
+Appendix A: Proofs of Theoretical Results
+In this appendix, we provide detailed proofs for all theoretical results stated in Section 3, along with additional lemmas and
+technical details.
+
+A.1. Proof of Proposition 3.1 and Remark 3.2: Parallelizability
+Proof. To establish the parallelizability of MuonSSM, we provide a two-part proof. First, we verify that the proposed
+block-affine recurrence exactly recovers the coupled memory and momentum dynamics. Second, we prove the associativity
+of the transition operator, which is the sufficient condition for applying parallel associative scans.
+                                                                                        
+1. Recovery of Coupled Dynamics. Given the augmented state Zt = St Mt , the block-affine recurrence Zt =
+Zt−1 Φt + Ψt can be expanded using the definitions of Φt and Ψt :
+                                                                           
+                                                               Dt 0                   
+                                     St Mt = St−1 Mt−1                        + Ut U t .                          (14)
+                                                                     γI γI
+
+Performing the block matrix multiplication yields the following two coupled equations:
+
+                                               St = St−1 Dt + γMt−1 + Ut ,                                               (15)
+                                              Mt = γMt−1 + Ut .                                                          (16)
+
+Substituting Eq. (16) into Eq. (15), we obtain:
+
+                                                     St = St−1 Dt + Mt .                                                 (17)
+
+This confirms that the block-affine formulation exactly matches the intended MuonSSM momentum-augmented memory
+update.
+
+2. Associativity and Parallel Complexity.     For a sequence of affine transformations ft (Z) = ZΦt + Ψt , the composition
+of two successive steps fj (fi (Z)) is:
+
+                                         fj (fi (Z)) = (ZΦi + Ψi )Φj + Ψj
+                                                      = Z(Φi Φj ) + (Ψi Φj + Ψj ).
+
+This composition defines the operator ⊕:
+
+                                      (Φi , Ψi ) ⊕ (Φj , Ψj ) = (Φi Φj , Ψi Φj + Ψj ).
+
+To show that ⊕ is associative, we consider three elements a, b, c where a = (Φ1 , Ψ1 ), b = (Φ2 , Ψ2 ), and c = (Φ3 , Ψ3 ).
+Evaluating (a ⊕ b) ⊕ c:
+
+                                   (a ⊕ b) ⊕ c = (Φ1 Φ2 , Ψ1 Φ2 + Ψ2 ) ⊕ (Φ3 , Ψ3 )
+                                                  = ((Φ1 Φ2 )Φ3 , (Ψ1 Φ2 + Ψ2 )Φ3 + Ψ3 )
+                                                  = (Φ1 Φ2 Φ3 , Ψ1 Φ2 Φ3 + Ψ2 Φ3 + Ψ3 ).
+
+Evaluating a ⊕ (b ⊕ c):
+
+                                a ⊕ (b ⊕ c) = (Φ1 , Ψ1 ) ⊕ (Φ2 Φ3 , Ψ2 Φ3 + Ψ3 )
+                                             = (Φ1 (Φ2 Φ3 ), Ψ1 (Φ2 Φ3 ) + (Ψ2 Φ3 + Ψ3 ))
+                                             = (Φ1 Φ2 Φ3 , Ψ1 Φ2 Φ3 + Ψ2 Φ3 + Ψ3 ).
+
+Since (a ⊕ b) ⊕ c = a ⊕ (b ⊕ c), the operator is associative. By the property of associative scans, any sequence of L elements
+can be reduced in O(log L) time using a binary tree structure. Given that the Newton–Schulz step for Ut is local to each
+timestep, the entire sequence Z1:L is computable in O(log L) parallel depth.
+
+                                                              13
+                           MuonSSM: Orthogonalizing State Space Models for Sequence Modeling
+
+A.2. Proof of Proposition 3.3: Gradient Stability
+Proof. The result is derived by applying the chain rule to the backpropagation through time dynamics. Given the state
+evolution in row-vector convention Zt = Zt−1 Φt + Ψt , we evaluate the gradient of the total loss L with respect to the
+state at time t − 1. Following the standard convention, the gradient relates to the final state at time T via the product of
+transposed transition matrices:
+
+                                                        t
+                                                                           !               T
+                                                                                                      !⊤
+                                   ∂L      ∂L           Y        ∂Zn              ∂L       Y
+                                        =                                      =                 Φn        ,                         (18)
+                                  ∂Zt−1   ∂ZT                   ∂Zn−1            ∂ZT       n=t
+                                                       n=T
+                                                                                       |       {z      }
+                                                                                            ⊤
+                                                                                           J(t−1)→T
+
+       ∂Zn
+where ∂Zn−1
+            = Φ⊤
+               n . Recalling the block structure from A.1, the transposed matrix is:
+
+                                                                  ⊤  ⊤            
+                                                       Dn        0     Dn          γI
+                                            Φ⊤
+                                             n =                     =                 .
+                                                        γI       γI     0          γI
+                                                                                                                    
+              ⊤                                                                  ⊤                              A B
+The product J(t−1)→T involves multiplying these upper-triangular matrices. Let J(t−1)→T =                             , where the blocks
+                                                                                                                 0 C
+are determined by induction over the sequence length T − t + 1:
+                                                                                                                        Qt     ⊤
+1. Diagonal Blocks: The top-left block A accumulates the sequence of memory transitions: A =                              n=T Dn .   The
+                                                                  Qt
+bottom-right block C represents the persistent momentum decay: C = n=T γI = (γI)T −t+1 .
+
+2. Off-diagonal Momentum Block: The block B captures the cross-propagation from the momentum pathway into the
+memory state. Expanding the product, the top-right block accumulates terms where each momentum injection γI at step k
+is subsequently transformed by the memory transitions D⊤j . This yields:
+                                                                          
+                                                   T
+                                                   X            k+1
+                                                                Y
+                                             B=                      D⊤
+                                                                       j
+                                                                          (γI)k−t+1 .
+                                                      k=t       j=T
+
+
+As γ → 1, the bottom-right block C approaches the identity matrix, ensuring that a non-vanishing component of the
+          ∂L
+gradient ∂M T
+               is preserved and propagated back to Mt−1 , regardless of the contractive nature of the memory transitions Dn .
+                                      ⊤
+Substituting these blocks back into J(t−1)→T  completes the proof.
+
+A.3. Proof of Corollary 3.5: Spectral Conditioning
+Proof. 1. Spectral Transformation. Let X̃ = X/ max(∥X∥F , δ), so ∥X̃∥F ≤ 1. By the standard inequality ∥ · ∥2 ≤ ∥ · ∥F ,
+all singular values of X̃ satisfy σi ∈ [0, 1]. Let X̃ = U ΣV ⊤ be the SVD. Since X̃ X̃⊤ = U Σ2 U⊤ , the NS update satisfies:
+
+                            NS(X) = a + b X̃ X̃⊤ + c (X̃ X̃⊤ )2 X̃ = U (aΣ + bΣ3 + cΣ5 ) V ⊤ ,
+                                                                 
+                                                                         |        {z       }
+                                                                                            = ρ(Σ)
+
+
+where ρ(σ) = aσ + bσ 3 + cσ 5 is applied entry-wise. Thus σmax (NS(X)) = maxi ρ(σi ) ≤ supσ∈[0,1] ρ(σ), and it suffices
+to analyze ρ on [0, 1].
+2. Global Extremum on [0, 1]. The derivative is:
+
+                                        ρ′ (σ) = 3.4445 − 14.325 σ 2 + 10.1575 σ 4 .
+
+Setting ρ′ (σ) = 0 and substituting u = σ 2 yields:
+
+             10.1575 u2 − 14.325 u + 3.4445 = 0,                 ∆ = 14.3252 − 4(10.1575)(3.4445) ≈ 65.26 > 0.
+
+The two roots are:                                   √
+                                            14.325 ± 65.26
+                                     u1,2 =                ≈ {0.3075, 1.1028}.
+                                              2 × 10.1575
+
+                                                                      14
+                           MuonSSM: Orthogonalizing State Space Models for Sequence Modeling
+                                                                                √
+Only u1 ≈ 0.3075 lies in [0, 1], giving the unique interior critical point σ ∗ = u1 ≈ 0.5545. Since ρ′′ (σ ∗ ) = −28.65 σ ∗ +
+40.63 (σ ∗ )3 ≈ −8.9593 < 0, this is a local maximum. Evaluating ρ at all candidates:
+                           ρ(0) = 0,
+                         ρ(σ ∗ ) = 3.4445(0.5545) − 4.7750(0.5545)3 + 2.0315(0.5545)5 ≈ 1.2,
+                           ρ(1) = 3.4445 − 4.7750 + 2.0315 = 0.701
+Therefore:
+                                                     sup ρ(σ) = ρ(σ ∗ ) ≈ 1.2,
+                                                σ∈[0,1]
+
+which gives σmax (NS(X)) ≲ 1.2 = 1 + εu
+3. Preservation of rank-1 structure. Factoring ρ(σ) = σ · q(σ 2 ) where q(u) = cu2 + bu + a. The discriminant of q:
+
+                 ∆q = b2 − 4ac = (4.7750)2 − 4(3.4445)(2.0315) = 22.801 − 27.985 = −5.189 < 0.
+Since ∆q < 0 and c > 0, we have q(u) > 0 for all u ∈ R. Therefore:
+
+                                             ρ(σ) > 0 ∀ σ > 0,           ρ(0) = 0.
+It follows that rank(NS(X)) = rank( e
+                                   X) = rank(X), preserving rank-1 structure.
+
+
+A.4. Proof of Proposition 3.6: Backward Geometry of Newton–Schulz Normalization
+Proof. We prove the result for the normalized Newton–Schulz map in Definition 2.1, viewed as a function of the raw input
+X. Since ∥X0 ∥F = 1, and in practice δ < 1, the normalization is locally given by X
+                                                                                  e = X/∥X∥F around X0 .
+Write
+                                G(X) = P ( e
+                                           X) e
+                                              X,     P (Z) = aId + bZZ⊤ + c(ZZ⊤ )2 .
+Let X0 = uw⊤ with ∥u∥2 = ∥w∥2 = 1.
+
+1. Differential of the Frobenius normalization. For a perturbation H ∈ Rd×m , the differential of e
+                                                                                                  X = X/∥X∥F at X0
+is
+                                   X[H] = H − ⟨X0 , H⟩F X0 = H − (u⊤ Hw)uw⊤ .
+                                  de                                                                           (19)
+Define
+                                   αH := u⊤ Hw,                   X[H] = H − αH uw⊤ .
+                                                            K := d e
+Then
+                                                 u⊤ Kw = αH − αH = 0.
+
+2. Differential of the polynomial part.     At X0 = uw⊤ , we have
+                                          X  e ⊤ = uu⊤ ,
+                                          e 0X                      (X  e ⊤ )2 = uu⊤ .
+                                                                     e 0X
+                                               0                          0
+
+Thus
+                                                  e 0 ) = aId + (b + c)uu⊤ .
+                                               P (X
+Let
+                                                           A=X
+                                                             eXe ⊤.
+The differential of A at X
+                         e 0 in the direction K is
+
+                                              dA[K] = Kwu⊤ + u(Kw)⊤ .
+Using u⊤ Kw = 0, the differential of A2 is
+                                          d(A2 )[K] = dA[K]uu⊤ + uu⊤ dA[K]
+                                                        = Kwu⊤ + u(Kw)⊤ .
+Therefore,
+                                          dP [K] = (b + c) Kwu⊤ + u(Kw)⊤ .
+                                                                        
+
+
+                                                               15
+                          MuonSSM: Orthogonalizing State Space Models for Sequence Modeling
+
+3. Full Jacobian.   By the product rule,
+                        DGX0 [H] = dP [K] X
+                                          e 0 + P (X
+                                                   e 0 )K
+                                   = (b + c) Kwu⊤ + u(Kw)⊤ uw⊤ + aK + (b + c)uu⊤ K.
+                                                          
+                                                                                                                      (20)
+Since
+                                                (Kw)⊤ u = u⊤ Kw = 0,
+the term u(Kw)⊤ uw⊤ vanishes. Hence
+                                  DGX0 [H] = (b + c)Kww⊤ + aK + (b + c)uu⊤ K.                                         (21)
+                              ⊤
+Substituting K = H − αH uw into Eq. (21) gives
+                     DGX0 [H] = aH + (b + c)Hww⊤ + (b + c)uu⊤ H − a + 2(b + c) αH uw⊤ .
+                                                                              
+                                                                                                                      (22)
+4. Eigenvalue families. We evaluate Eq. (22) on the four orthogonal subspaces induced by u and w.
+Radial direction. Let H = uw⊤ . Then αH = 1, Hww⊤ = H, and uu⊤ H = H. Therefore,
+                                                                               
+                            DGX0 [H] = a + (b + c) + (b + c) − a − 2(b + c) H = 0.
+Thus uw⊤ has eigenvalue 0.
+Directions u⊥ w⊤ . Let H = pw⊤ with p ⊥ u. Then αH = 0, Hww⊤ = H, and uu⊤ H = 0. Hence
+                                               DGX0 [H] = (a + b + c)H.
+Thus these directions have eigenvalue a + b + c.
+              ⊤
+Directions uw⊥  . Let H = uq⊤ with q ⊥ w. Then αH = 0, Hww⊤ = 0, and uu⊤ H = H. Hence
+                                               DGX0 [H] = (a + b + c)H.
+Thus these directions also have eigenvalue a + b + c.
+                ⊤
+Directions u⊥ w⊥  . Let H = pq⊤ with p ⊥ u and q ⊥ w. Then αH = 0, Hww⊤ = 0, and uu⊤ H = 0. Hence
+                                                    DGX0 [H] = aH.
+Thus these directions have eigenvalue a.
+The dimensions of the three eigenvalue families are respectively 1, (d − 1) + (m − 1) = d + m − 2, and (d − 1)(m − 1),
+matching the statement of the proposition.
+Finally, for Frobenius normalization, Eq. (19) shows that the radial direction uw⊤ is mapped to zero, while every direction
+orthogonal to uw⊤ is unchanged. Therefore its eigenvalues are 0 in the radial direction and 1 on all tangent directions.
+
+A.5. Proof of Proposition 3.8: Rank Enrichment
+Proof. We prove each part separately.
+1. Momentum Expansion.        Expanding the recurrence
+                                             Mt = γMt−1 + NS(τ βt vt k⊤
+                                                                      t )
+
+with initial condition M0 = 0 gives
+                             M1 = NS(τ β1 v1 k⊤
+                                              1 ),
+
+                             M2 = γM1 + NS(τ β2 v2 k⊤
+                                                    2)
+
+                                  = γNS(τ β1 v1 k⊤                 ⊤
+                                                 1 ) + NS(τ β2 v2 k2 ),
+
+                             M3 = γM2 + NS(τ β3 v3 k⊤
+                                                    3)
+
+                                  = γ 2 NS(τ β1 v1 k⊤                  ⊤                 ⊤
+                                                    1 ) + γNS(τ β2 v2 k2 ) + NS(τ β3 v3 k3 ).
+
+Continuing this expansion, or equivalently by induction, we obtain
+                                                    t
+                                                    X
+                                             Mt =         γ t−s NS(τ βs vs k⊤
+                                                                            s ).
+                                                    s=1
+
+This proves Eq. (11).
+
+                                                             16
+                           MuonSSM: Orthogonalizing State Space Models for Sequence Modeling
+
+2. Rank Upper Bound.        Each input injection
+                                                            Xs = τ βs vs k⊤
+                                                                          s
+
+has rank at most one. Moreover, the Newton–Schulz map in Definition 2.1 acts on the singular values of Xs while preserving
+its singular directions. Hence                          
+                                          rank NS(Xs ) ≤ rank(Xs ) ≤ 1.
+Using the sub-additivity of matrix rank,
+                                                           t
+                                                           X                        
+                                         rank(Mt ) ≤             rank NS(τ βs vs k⊤
+                                                                                  s ) ≤ t.
+                                                           s=1
+
+Since Mt ∈ Rd×m , its rank is also bounded by min(d, m). Therefore,
+
+                                                    rank(Mt ) ≤ min(t, d, m).
+
+This proves Eq. (12).
+
+3. Direction-Preserving Form of NS on Rank-1 Inputs. We next make explicit how the Newton–Schulz operator acts on
+each rank-1 update. Under the non-degeneracy assumptions
+
+                                        τ > 0,          βs > 0,            vs ̸= 0,         ks ̸= 0,
+
+define
+                                                           vs                        ks
+                                                 v̂s =           ,          k̂s =          ,
+                                                          ∥vs ∥2                    ∥ks ∥2
+and
+                                                       τ βs ∥vs ∥2 ∥ks ∥2
+                                            σ̂s =                               ∈ (0, 1].
+                                                    max(τ βs ∥vs ∥2 ∥ks ∥2 , δ)
+Then the normalized input satisfies
+                                                            e s = σ̂s v̂s k̂⊤ .
+                                                            X               s
+
+Since this matrix is rank-1, we have
+                                                                                   2
+                                       e  e ⊤ = σ̂ 2 v̂s v̂⊤ ,
+                                       Xs X                                  X⊤
+                                                                           Xs e
+                                                                           e             = σ̂s4 v̂s v̂s⊤ .
+                                            s     s        s                    s
+
+
+Substituting these identities into Definition 2.1 gives
+
+                                      NS(Xs ) = aId + bσ̂s2 v̂s v̂s⊤ + cσ̂s4 v̂s v̂s⊤ σ̂s v̂s k̂⊤
+                                                                                     
+                                                                                                s
+
+                                              = aσ̂s + bσ̂s3 + cσ̂s5 v̂s k̂⊤
+                                                                     
+                                                                             s
+
+                                                 = ρ(σ̂s )v̂s k̂⊤
+                                                                s ,
+
+where
+                                                      ρ(σ) = aσ + bσ 3 + cσ 5 .
+For the coefficients used in Definition 2.1, we have ρ(σ) > 0 for all σ > 0. Therefore, each non-degenerate NS-normalized
+update is a positive scalar multiple of the same rank-1 direction v̂s k̂⊤
+                                                                        s .
+Consequently, the momentum state can be written as
+                                                t
+                                                X
+                                        Mt =          λs v̂s k̂⊤
+                                                               s ,         λs := γ t−s ρ(σ̂s ) > 0.                   (23)
+                                                s=1
+
+
+
+
+                                                                      17
+                            MuonSSM: Orthogonalizing State Space Models for Sequence Modeling
+
+4. Attainability of the Upper Bound.         Let
+                                                            r = min(t, d, m).
+We construct one explicit configuration for which rank(Mt ) = r. Choose v̂1 , . . . , v̂r to be orthonormal vectors in Rd and
+k̂1 , . . . , k̂r to be orthonormal vectors in Rm . If t > r, choose the remaining directions as
+
+                                         v̂s = v̂1 ,         k̂s = k̂1 ,       s = r + 1, . . . , t.
+
+Then Eq. (23) becomes
+                                                                           r
+                                                                           X
+                                                   Mt = µ1 v̂1 k̂⊤
+                                                                 1 +             λs v̂s k̂⊤
+                                                                                          s ,
+                                                                           s=2
+
+where
+                                                                       t
+                                                                       X
+                                                        µ1 = λ1 +             λs > 0.
+                                                                      s=r+1
+
+Equivalently,
+                                                             Mt = AΛ′ B⊤ ,
+where
+                                 A = [v̂1 , . . . , v̂r ] ∈ Rd×r ,         B = [k̂1 , . . . , k̂r ] ∈ Rm×r ,
+and
+                                                       Λ′ = diag(µ1 , λ2 , . . . , λr ).
+The matrices A and B have full column rank r, and Λ′ is invertible. Hence
+
+                                      rank(Mt ) = rank(AΛ′ B⊤ ) = r = min(t, d, m).
+
+Therefore, the upper bound is attainable.
+
+5. Generic Tightness. It remains to show that the rank-deficient case is non-generic. For fixed positive coefficients
+λ1 , . . . , λt , the entries of
+                                                     X t
+                                               Mt =      λs v̂s k̂⊤
+                                                                  s
+                                                                     s=1
+
+are polynomial functions of the direction coordinates {(v̂s )i , (k̂s )j }s,i,j . The condition
+
+                                                              rank(Mt ) < r
+
+is equivalent to the simultaneous vanishing of all r × r minors of Mt . Each such minor is a polynomial in the direction
+coordinates.
+The construction in Paragraph 4 shows that at least one r × r minor is not identically zero. Hence the set of direction pairs
+for which all r × r minors vanish is a proper algebraic subset of
+
+                                                            (S d−1 × S m−1 )t .
+
+Such a proper algebraic subset has measure zero with respect to the product surface measure on the direction space.
+Therefore, under non-degenerate updates, the set of direction pairs {(vs , ks )}ts=1 for which
+
+                                                       rank(Mt ) < min(t, d, m)
+
+has measure zero. This proves that the upper bound is generically tight.
+
+Appendix B: Training Details
+In this appendix, we provide the parallel training algorithm for MuonSSM, followed by comprehensive details regarding the
+model architectures, training hyperparameters, and optimization settings used in our experiments across language, vision,
+and time-series modalities. All experiments were conducted on a single NVIDIA H100 GPU.
+
+                                                                      18
+                          MuonSSM: Orthogonalizing State Space Models for Sequence Modeling
+
+Algorithm 1 MuonSSM: Parallel Mode (Training)
+  Input: K ∈ RL×m , V ∈ RL×d , Q ∈ RL×m
+  Gates: α, β ∈ RL
+  Params: δ, γ, τ, η
+  // 1. Parallel Pre-computation
+  for t = 1 to L in parallel do
+     Xt ← τ βt vt k⊤ t
+     Ut ← NS(Xt )
+     Dt ← αt (Im − βt ηkt k⊤    t )
+  end for
+  // 2. Construct Associative Operators
+  for t = 1 to L in parallel  do
+               Dt 0m×m
+     Φt ←                       ∈ R2m×2m
+              γIm     γI
+                        m
+     Ψt ← Ut Ut ∈ Rd×2m
+  end for
+  // 3. Parallel Associative Scan
+  {Zt }L                             L
+        t=1 ← Scan({(Φt , Ψt )}t=1 , ⊕)
+                                            2
+
+  // 4. Extract Memory States
+  S1:L ← [Z1 [:, : m], . . . , ZL [:, : m]]
+  // 5. Compute Outputs
+  for t = 1 to L in parallel do
+     yt ← St qt
+  end for
+  Return {yt }L  t=1
+
+
+B.1. Parallel Training Algorithm
+Algorithm 1 provides the parallel training procedure for MuonSSM. The key observation is that the coupled memory–
+momentum dynamics can be written as a block-affine recurrence, allowing the sequence to be evaluated using an associative
+scan. The Newton–Schulz normalization is applied locally at each timestep and therefore does not affect the asymptotic
+scan complexity.
+
+B.2. Language Modeling
+We base our language modeling experiments on the Gated DeltaNet architecture, replacing the standard Delta layers with
+our proposed MuonSSM blocks. The model configuration follows a standard small-scale setting (170M parameters) suitable
+for rigorous ablation. The specific architectural parameters are detailed in Table 8.
+Models are pre-trained on the FineWeb-Edu 10B token dataset using a causal language modeling objective. We utilize
+the AdamW optimizer with a cosine learning rate decay schedule. To ensure stability, we employ gradient clipping and a
+warmup period. The full training configuration is provided in Table 9.
+
+B.3. Vision Spatial Modeling
+For visual representation learning, we adopt the training and evaluation protocols from MambaVision. We evaluate
+MuonSSM on three downstream tasks: Image Classification (ImageNet-1K), Object Detection (COCO), and Semantic
+Segmentation (ADE20K). We use the Tiny variant of the hierarchical architecture, replacing the spatial SSM mixers with
+MuonSSM layers. For object detection, we utilize the Mask R-CNN framework. For semantic segmentation, we employ the
+UperNet framework. Table 10 summarizes the specific hyperparameters used for each task.
+
+B.4. Time-Series: Human Activity Recognition
+We evaluate MuonSSM on the Multi-Modal Activity (MMA) benchmarks. The experimental setup strictly controls for data
+preprocessing and model size to isolate algorithmic improvements.
+Data Preprocessing. Raw inertial signals (tri-axial accelerometer and gyroscope) are resampled and segmented into
+fixed-length windows of L = 512 with a 50% overlap. Each channel is standardized to zero mean and unit variance using
+training set statistics. The resulting segments are formatted as tensors X ∈ RB×L×6 , where B denotes the batch size.
+
+                                                           19
+                            MuonSSM: Orthogonalizing State Space Models for Sequence Modeling
+
+Table 8. Language model architecture configuration based on         Table 9. Language model training hyperparameters for pre-training
+Gated DeltaNet specifications.                                      on FineWeb-Edu 10B.
+
+   Hyperparameter                        Value                              Hyperparameter                      Value
+   Layers (N )                             10                               Data & Batching
+   Heads (H)                               12                               Total Tokens                   10B (1 × 1010 )
+   Model Dimension (D)                    672                               Global Batch Size              512 sequences
+   Intermediate Dimension                 6144                              Sequence Length                     4096
+   Context Length                         4096
+   Vocab Size                            32000                              Optimization (AdamW)
+                                                                            Peak Learning Rate                1 × 10−3
+   Local Window Size                   2048                                 Min Learning Rate                 1 × 10−4
+   MuonSSM per Layer                     1                                  Weight Decay                         0.1
+   Rotary Percentage                1.0 (100%)                              Betas (β1 , β2 )                 (0.9, 0.95)
+   Normalization             FusedRMSNorm (ϵ = 1e − 5)                      Gradient Clipping                    1.0
+   MLP Type                        LLaMA MLP                                Warmup Tokens                 100M (1% of total)
+   Precision                        bf16-mixed
+       Table 10. Vision Training Hyperparameters. Settings for Classification, Object Detection, and Semantic Segmentation.
+
+                       Parameter                 Classification     Object Detection       Semantic Seg.
+                       Dataset                   ImageNet-1K           MS COCO               ADE20K
+                       Framework                       -              Mask R-CNN              UperNet
+                       Optimizer                    LAMB                AdamW                 AdamW
+                       Learning Rate (LR)         5e-3 / 1e-4             1e-4                 5e-5
+                       Weight Decay                  0.05                 0.05                 0.01
+                       Stochastic Depth               0.2                  0.2                  0.3
+                       Batch Size                    256                    8                    8
+                       Training Duration          310 epochs           36 epochs             160K iters
+
+Model Configuration. The backbone consists of a lightweight Conv1D front-end (kernel size 3, stride 1) for local feature
+extraction, followed by N = 2 stacked MuonSSM layers with a hidden dimension dmodel = 128. A global average pooling
+layer and a compact linear classification head produce the final predictions. Dropout with p = 0.1 is applied after the
+encoder and before the classification head.
+Training Setup. All models are trained end-to-end using categorical cross-entropy loss. We use the Adam optimizer with
+the following schedule: Initial Learning Rate: 1 × 10−3 , Weight Decay: 1 × 10−4 , Scheduler: Cosine annealing without
+restarts, Batch Size 16, Epochs: 50 with Early Stopping, patience = 10, Gradient Clipping: Global norm set to 1.0 to stabilize
+training dynamics.
+
+B.5. Sensitivity Analysis and Robustness
+To evaluate the robustness of MuonSSM and its sensitivity to hyperparameter choices, we performed a comprehensive
+post-hoc analysis over two key parameters: the momentum coefficient γ ∈ {0.0, 0.5, 0.8, 0.9, 0.95, 0.99} and the input
+scaling factor τ ∈ {0.4, 0.5, 0.6, 0.8, 1.0, 1.2}.
+Model Selection Protocol. We emphasize that primary model selection was conducted strictly using validation sets. The
+results presented in Figure 6 serve as a post-hoc sensitivity analysis to demonstrate the stability of MuonSSM across diverse
+data distributions.
+Results and Discussion. As illustrated in the heatmaps, MuonSSM exhibits consistent performance gains over the baseline
+across a wide, principled range of hyperparameters. Specifically, within the recommended range of γ ∈ [0.8, 0.99] and
+τ ∈ [0.6, 0.8, 1.0] (12 configurations), the standard deviation in test accuracy remains minimal (e.g., ±0.27% for MuWiGes,
+±0.63% for UESTC-MMEA-CL, and ±0.72% for MMAct).
+Table 11 provides a quantitative summary of these 12 configurations compared to the standard LongHorn baseline:
+This stability is theoretically grounded in our use of Newton–Schulz iteration, which bounds the singular values of updates
+(σmax ≤ 1), preventing uncontrolled amplification regardless of the specific scaling factor τ . These results suggest that
+MuonSSM can be reliably deployed with a default configuration (e.g., γ = 0.9, τ = 0.6) without the need for extensive
+per-dataset tuning.
+
+
+
+                                                               20
+                           MuonSSM: Orthogonalizing State Space Models for Sequence Modeling
+
+
+
+
+Figure 6. Post-hoc sensitivity analysis: Heatmap showing test accuracy (%) across different combinations of momentum tau (τ ) and
+momentum gamma (γ) parameters.
+
+                    Dataset                Baseline   Min (in range)    Max (in range)     % configs ≥ Base
+                    MuWiGes                 97.23          97.05             97.95             67% (8/12)
+                    UESTC-MMEA-CL           89.06          89.22             91.56           100% (12/12)
+                    MMAct                   72.47          71.55             74.40            83% (10/12)
+                      Table 11. Quantitative robustness summary across the principled hyperparameter range.
+
+
+Appendix C: Additional Empirical Analyses
+C.1. Empirical Evidence for NS-Induced Rank Enrichment
+Remark 3.7 suggests that the backward geometry of Newton–Schulz (NS) normalization biases the learning signal toward
+directions less aligned with the current rank-one write. When accumulated through the momentum recurrence, these less
+collinear writes are expected to increase the effective rank of the momentum state Mt . We empirically examine this
+mechanism using two complementary diagnostics.
+
+1. Three-way normalization ablation. We compare three variants of the same backbone on MMAct under the same
+training setup: momentum alone, momentum with Frobenius normalization, and momentum with NS normalization. For
+each variant, we measure validation accuracy and the effective rank
+                                                              P            2
+                                                              (  σi (Mt ))
+                                                 reff (Mt ) = Pi 2           .                                              (24)
+                                                                i σi (Mt )
+
+A higher effective rank indicates that the singular values of Mt are more evenly distributed, and hence that the momentum
+state uses more independent representational directions.
+Frobenius normalization provides only a small improvement over momentum alone, increasing the effective rank from
+12.98 to 13.34. In contrast, NS increases the effective rank to 16.62 and improves validation accuracy by 2.14 percentage
+points over Frobenius normalization. This suggests that NS contributes more than magnitude normalization: its backward
+geometry encourages less redundant update directions when accumulated in Mt .
+
+2. Rank truncation intervention. We further test whether the additional rank is functionally useful. After training a deep
+MuonSSM model, we apply SVD to the internal SSM representations and retain only the top-k singular components at
+inference time, while keeping all model parameters fixed. The results show a clear accuracy drop in the low-rank regime,
+indicating that the additional singular directions preserved by MuonSSM contribute to downstream prediction.
+
+Interpretation. Together, these diagnostics support the mechanism described in Remark 3.7. Momentum accumulation
+can increase the nominal rank by summing rank-one writes, but repeated writes may still remain highly collinear. Frobenius
+normalization controls the scale of each write, whereas NS changes the backward geometry by emphasizing directions
+orthogonal to the current write. Empirically, this leads to higher effective rank and better downstream accuracy, consistent
+with the proposed rank-enrichment mechanism.
+
+
+
+
+                                                               21
+                            MuonSSM: Orthogonalizing State Space Models for Sequence Modeling
+
+Table 12. Three-way ablation isolating the role of NS in rank enrichment on MMAct. NS yields both higher effective rank and better
+validation accuracy than momentum alone and momentum with Frobenius normalization.
+
+                             Variant                              Val. Acc. ↑      Effective Rank ↑
+                             Momentum only                      72.04 ± 0.58        12.98 ± 0.81
+                             Momentum + Frobenius               72.53 ± 0.82        13.34 ± 0.43
+                             Momentum + Newton–Schulz           74.67 ± 0.46        16.62 ± 0.57
+
+
+
+
+Figure 7. Gradient norm heatmaps over timesteps and training iterations. Each value is ∥∂L/∂hn ∥2 . Compared with Mamba,
+MuonMamba shows more uniform gradient propagation across long contexts, supporting the structural gradient-preservation mechanism
+in Proposition 3.3.
+
+C.2. Gradient Propagation Heatmaps
+Proposition 3.3 shows that the momentum pathway provides an additional route for gradient propagation through the
+(γIm )T −t+1 block. Since practical models include nonlinearities, gating, normalization, and deep stacking, we complement
+this linear analysis with an empirical gradient-propagation diagnostic.
+We compare Mamba and MuonMamba under the same language modeling setup with sequence length 2048 over approxi-
+mately 60K training iterations. At selected iterations, we record the gradient norm with respect to the hidden state at each
+timestep:
+                                                               ∂L
+                                                     g(n) =            .
+                                                               ∂hn 2
+Figure 7 visualizes these values as heatmaps over timesteps and training iterations.
+Vanilla Mamba exhibits a clear gradient decay pattern, with much smaller gradient norms for earlier tokens. In contrast,
+MuonMamba maintains a more uniform gradient profile across the sequence. This supports the interpretation that the
+momentum pathway mitigates long-range gradient attenuation in realistic nonlinear training, although it does not constitute
+a strict non-vanishing gradient guarantee.
+
+
+
+
+                                                               22
+

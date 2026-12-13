@@ -8,8 +8,8 @@ tags:
   - survey
   - classification-framework
 created: 2026-08-29
-last_updated: 2026-09-09
-source_count: 5
+last_updated: 2026-12-13
+source_count: 6
 confidence: medium
 status: active
 ---
@@ -60,6 +60,7 @@ Wang & Du 等人的 MTSI 综述（arXiv:2402.04059v3）提出一个双视角分�
 - [[fgti|FGTI]]：生成式-扩散类（综述 Table 1 的 FGTI 行标注 generative + 架构 Diffusion, Attention；综述正文 Sec 4.4 Diffusion-based Models 亦讨论之）；原文口径为高频/主频双频域条件 + 条件扩散插补（NeurIPS 2024，详见 [[fgti]]）。引用为双向：FGTI 原文同时引用了该综述——其参考文献 [48] 即 arXiv:2402.04059，用于"预测模型可改造用于插补"的论断（FGTI raw PDF 参考文献已核实）[^src-fgti]。
 - [[nuwats|NuwaTS]]：大模型-PFM 类；综述将其概括为"复用预训练语言模型做时序插补，用专用嵌入与对比学习处理跨域缺失模式"。
 - [[timesnet|TimesNet]]：预测式-CNN 类；综述归因于其 FFT 将 1D 序列重组为 2D 格式以适配 CNN 处理。
+- [[source-helix|HELIX]]（ICML 2026，综述发表后工作，按其视角归为预测式-Attention 类）：将逐特征可学习身份嵌入与值、正弦时间编码及掩码拼接，配合并行时间/特征注意力与跨维交叉注意力；不建模插补不确定性[^src-helix]。
 
 综述发表于 2024 年前后，未覆盖其后的流匹配插补路线（如 [[loft|LOFT]]、[[giflow|GiFlow]]、[[tg-msfm|TG-MSFM]]）；按其不确定性视角，这些方法属于生成式一类，但这是 wiki 的分析性外推，非综述原文论断。后继论文引用情况：[[fence|FENCE]]（AAAI 2026）参考文献含该综述（arXiv:2402.04059，raw PDF 已核实）[^src-fence]；[[loft|LOFT]]（KDD 2026）是否引用该综述未在仓库内核实（raw/ 无 LOFT PDF）。
 
@@ -76,3 +77,4 @@ Wang & Du 等人的 MTSI 综述（arXiv:2402.04059v3）提出一个双视角分�
 [^src-mtsci]: [[source-mtsci]]
 [^src-lcr]: [[source-lcr]]
 [^src-fgti]: [[source-fgti]]
+[^src-helix]: [[source-helix]]

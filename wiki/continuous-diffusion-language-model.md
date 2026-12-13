@@ -7,8 +7,8 @@ tags:
   - flow-matching
   - continuous-generation
 created: 2026-05-13
-last_updated: 2026-05-30
-source_count: 1
+last_updated: 2026-12-13
+source_count: 2
 confidence: medium
 status: active
 ---
@@ -19,7 +19,7 @@ status: active
 
 ## 与离散 DLM 的区别
 
-离散 DLM（如 MDLM、Duo）直接在离散 token 空间中定义扩散过程（absorbing state、uniform transition 等）。连续 DLM 则借助连续空间来绕开离散扩散的数学复杂性[^src-elf-embedded-language-flows]。
+离散 DLM（如 MDLM、Duo）直接在离散 token 空间中定义扩散过程（absorbing state、uniform transition 等）。[[source-llada|LLaDA]] 进一步将吸收态 [[masked-diffusion-language-model|掩码扩散语言模型]] 从小规模扩展到 8B 从零预训练与指令微调，能力对齐 LLaMA3 8B[^src-llada]。连续 DLM 则借助连续空间来绕开离散扩散的数学复杂性[^src-elf-embedded-language-flows]。
 
 ## 发展脉络
 
@@ -64,3 +64,4 @@ ELF 论文提供了对连续 DLM 设计空间的系统 survey（附录 Tab.2）�
 5. **独立 decoder**：是否需要额外训练 decoder
 
 [^src-elf-embedded-language-flows]: [[source-elf-embedded-language-flows]]
+[^src-llada]: [[source-llada]]

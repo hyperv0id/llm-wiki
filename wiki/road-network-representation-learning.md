@@ -8,7 +8,7 @@ tags:
   - intelligent-transportation
 created: 2026-06-08
 last_updated: 2026-12-13
-source_count: 4
+source_count: 6
 confidence: high
 status: active
 ---
@@ -49,9 +49,11 @@ GT (2020), Graphormer (2021), and NodeFormer (2022) apply global attention to gr
 
 Many [[traffic-forecasting|traffic forecasting]] models ([[dcrnn|DCRNN]], [[stgcn|STGCN]], [[gwnet|GWNet]]) use GNNs to encode spatial structure. Road network representation learning can be seen as a **pre-training or general-purpose spatial encoding** step that could benefit spatial-temporal forecasting pipelines[^src-hifinet].
 
-与产出可复用路段向量的路线相比，近年轨迹预训练模型对路网语义取舍分成三条路径：[[source-trajmamba|TrajMamba]]（NeurIPS 2025）仅在预训练期用路段与 POI 文本作对比对齐教师，将语义压入轨迹表征而不输出独立路段向量[^src-trajmamba]；[[source-trajcogn|TrajCogn]]（arXiv 2024）直接用路段编号索引查表与一维卷积替代图结构编码，换城需重建词表[^src-trajcogn]；[[source-unitraj|UniTraj]]（NeurIPS 2025）则完全剥离路网与 POI 先验，仅保留经纬度与时间戳以换取跨城市零样本迁移[^src-unitraj]。
+与产出可复用路段向量的路线相比，近年轨迹预训练模型对路网语义取舍分成三条路径：[[source-trajmamba|TrajMamba]]（NeurIPS 2025）仅在预训练期用路段与 POI 文本作对比对齐教师，将语义压入轨迹表征而不输出独立路段向量[^src-trajmamba]；[[source-trajcogn|TrajCogn]]（arXiv 2024）直接用路段编号索引查表与一维卷积替代图结构编码，换城需重建词表[^src-trajcogn]；[[source-unitraj|UniTraj]]（NeurIPS 2025）则完全剥离路网与 POI 先验，仅保留经纬度与时间戳以换取跨城市零样本迁移[^src-unitraj]。在轨迹补全与生成中，[[source-plmtrajrec|PLMTrajRec]]（NeurIPS 2025）同样仅对随机初始化路段嵌入按距离指数核加权作局部上下文[^src-plmtrajrec]；而 [[source-diff-rntraj|Diff-RNTraj]]（TKDE 已录用）则直接把预训练路段嵌入表当作扩散张量的通道与余弦检索码本，上游路段表征质量直接决定生成轨迹的路网合法性上限[^src-diff-rntraj]。
 
 [^src-hifinet]: [[source-hifinet]]
 [^src-trajmamba]: [[source-trajmamba]]
 [^src-trajcogn]: [[source-trajcogn]]
 [^src-unitraj]: [[source-unitraj]]
+[^src-plmtrajrec]: [[source-plmtrajrec]]
+[^src-diff-rntraj]: [[source-diff-rntraj]]

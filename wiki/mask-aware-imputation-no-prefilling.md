@@ -7,8 +7,8 @@ tags:
   - mask-aware
   - inductive-bias
 created: 2026-06-08
-last_updated: 2026-06-08
-source_count: 1
+last_updated: 2026-12-13
+source_count: 2
 confidence: medium
 status: active
 ---
@@ -36,6 +36,8 @@ status: active
 
 - [[maginet]] — 首个明确论证'预填充有害'并用可学习缺失嵌入移除预填充的时空填补方法（arXiv 2024）
 - [[grin]] / [[pristi]] / [[csdi]] — 采用预填充的对照方法
+- [[source-helix|HELIX]] — 跨槽位正交：仍对缺失值槽位做零填充，但把缺失掩码与逐特征身份向量拼接进 token 以稳定注意力打分[^src-helix]
 
 [^src-maginet]: [[source-maginet]]
+[^src-helix]: [[source-helix]]
 

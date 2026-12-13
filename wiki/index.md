@@ -125,6 +125,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[source-demystify-mamba-linear-attention-2024]] — Demystify Mamba in Vision: A Linear Attention Perspective (NeurIPS 2024)
 - [[source-detr]] — DETR: End-to-End Object Detection with Transformers（Carion et al., Facebook AI, arXiv:2005.12872v3，venue 未在 PDF 内核实），direct set prediction + Hungarian 二部匹配损失 + Transformer encoder-decoder + learned object queries 并行解码，COCO AP 42.0 与强化 Faster R-CNN 相当、APL 优 APS 弱，panoptic PQ 45.1（R101, COCO val）
 - [[source-devlin-2019-bert]] — BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding，encoder-only 双向 Transformer + MLM（15%，80/10/10）+ NSP，BASE 12/768/110M、LARGE 24/1024/340M，GLUE 平均 79.6/82.1、SQuAD 1.1 test F1 93.2、SQuAD 2.0 83.1（Devlin et al., Google AI Language, NAACL 2019, arXiv:1810.04805v2；PDF raw/bert-1810-04805.pdf）
+- [[source-diff-rntraj]] — Diff-RNTraj：路网约束轨迹（路段编号 + 移动比例）的端到端扩散生成，预训练路段嵌入 + 连续 DDPM + 余弦检索解码 + 转移图空间连通性惩罚（TKDE 已录用）
 - [[source-diffputer]] — DiffPuter: Empowering Diffusion Models for Missing Data Imputation, EM 交替式扩散插补（M 步扩散密度估计 / E 步前向-反向混合条件采样），9 个表格数据集 MCAR 30% 相对最强基线平均提升 6.94% MAE / 4.78% RMSE（ICLR 2025）
 - [[source-diffstg]] — DiffSTG: probabilistic spatio-temporal graph forecasting with diffusion models (AAAI 2023)
 - [[source-diffusion-traffic-flow-inference]] — DP-TFI: Diffusion Probabilistic Modeling for Fine-Grained Urban Traffic Flow Inference (ICASSP 2023), DPA 扩散增强 + RDU relaxed structural constraint, TaxiBJ 四时段 RMSE/MAE/MAPE 全最优
@@ -204,6 +205,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[source-gu-dao-2023-mamba]] — Mamba: Linear-Time Sequence Modeling with Selective State Spaces，选择机制（$\Delta/B/C$ 输入函数化）+ 硬件感知 scan + H3/MLP 合一块；1.3B 内首个匹配 Transformer++ 的无注意力架构，Mamba-2.8B 下游平均 63.3 vs Pythia-2.8B 59.1（Gu & Dao, arXiv:2312.00752v2；PDF raw/mamba-2312-00752.pdf）
 - [[source-guo-imputation-evaluation]] — Guo et al., A Survey and Benchmarking of Spatial-Temporal Traffic Data Imputation Models（arXiv:2412.04733v2，PDF 内核实；v1 题名 An Experimental Evaluation of Imputation Models for Spatial-Temporal Traffic Data 见 FENCE 参考文献著录），practice-oriented 缺失模式四分类 + 模型双分类 + 11 模型 × 4 交通数据集 × 20 缺失场景统一评测管线，评测复现口径结论与模型选择建议
 - [[source-gwnet]] — GWNet: Graph WaveNet, adaptive adjacency matrix + dilated causal convolution for STG traffic forecasting (IJCAI 2019)
+- [[source-helix]] — HELIX：逐特征可学习身份嵌入拼接观测值/正弦 PE/掩码注入注意力兼容先验，配并行时间/特征注意力与跨维交叉注意力用于多变量时序填补（ICML 2026）
 - [[source-henry-2020-qk-norm]] — Query-Key Normalization for Transformers（Henry et al., Findings of EMNLP 2020）：沿 head 维 ℓ2 归一 Q、K 使打分为余弦相似度，再乘可学习标量 $g$，5 个低资源 NMT 方向平均 +0.928 BLEU
 - [[source-hephestus]] — HEPHAESTUS: Hierarchical Periodic Heterogeneous Adaptive Spatio-Temporal Unified System for Traffic Forecasting (ICLR 2026 under review)
 - [[source-heterogeneous-moe-routing]] — TODO
@@ -237,6 +239,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[source-lepikhin-2020-gshard]] — GShard: Scaling Giant Models with Conditional Computation and Automatic Sharding，position-wise top-2 稀疏 MoE + 组级辅助均衡损失 + 随机路由 + SPMD 自动分片，600B 翻译模型 2048 TPU v3 四天，X→英语 44.3 BLEU / +13.5 vs 单语基线、22.4 core years 对 dense 235.5（Lepikhin et al., Google, ICLR 2021, arXiv:2006.16668；PDF raw/gshard-2006-16668.pdf）
 - [[source-lets-group]] — Let's Group: A Plug-and-Play SubGraph Learning Method for Memory-Efficient Spatio-Temporal Graph Modeling, SGPM 记忆向量锚点 top-K 子图划分 + SGFAM 跨子图特征平均聚合，O(N²)O(N+K²)，平均 GPU 内存最高降 56.4%（作者报告），IJCAI-25 官方 proceedings（Weng et al., pp. 3471–3479）
 - [[source-lightweight-mixed-graph-unrolling]] — Lightweight & Interpretable Transformer via Mixed Graph Algorithm Unrolling for Traffic Forecast, ADMM 展开混合图优化为轻量级类 Transformer，ICML 2026
+- [[source-llada]] — LLaDA：以随机遮挡比例吸收态掩码 + 双向 Transformer 掩码预测 + 重掩码迭代反演替代自回归，2.3T token 从零训至 8B 与 LLaMA3 8B 同档并破除反转诅咒（arXiv 2025）
 - [[source-loft]] — LOFT: Low-Rank Prior-Induced Consistency Flow Matching for Efficient Traffic Imputation, 低秩先验 + 速度一致性 + 不确定性矫正，2 NFE 推理 (KDD 2026)
 - [[source-loft-llm]] — LoFT-LLM: Low-Frequency Time-Series Forecasting with LLMs, PLFM 低频监督 + 残差学习 + LLM 语义校准三阶段流水线 (KDD 2026)
 - [[source-logtrans]] — LogTrans: convolutional self-attention + LogSparse Transformer (NeurIPS 2019)
@@ -277,6 +280,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[source-multimodal-ts-survey]] — Multi-modal Time Series Analysis: A Tutorial and Survey, unified cross-modal interaction framework (fusion/alignment/transference), 40+ methods catalog, Terra/Time-MMD benchmarks, arXiv 2025
 - [[source-multispans]] — MultiSPANS: 多尺度时空 Transformer，结构熵最小化导出编码树做多层注意力掩码 + 层级相关分数，MFCL 多滤波卷积支持长窗口低成本注入，PEMSD4/8（WSDM 2024）
 - [[source-muon-optimizer]] — Muon: An optimizer for hidden layers in neural networks (Jordan, 2024)
+- [[source-muonssm]] — MuonSSM：将动量指数平均与单步 Newton–Schulz 近似正交化迁入 SSM 秩一记忆写入，并用分块仿射递推保持并行 scan 复杂度（ICML 2026）
 - [[source-nbeatsx]] — NBEATSx: neural basis expansion with exogenous variables for electricity price forecasting (Olivares et al., IJF 2022 / arXiv:2104.05522)
 - [[source-ncsn]] — NCSN: Generative Modeling by Estimating Gradients of the Data Distribution (Song & Ermon, 2020)
 - [[source-neural-ode]] — Neural ODE: Neural Ordinary Differential Equations (Chen et al., NeurIPS 2018)
@@ -302,6 +306,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[source-pih]] — PIH: 变分信息瓶颈门控加噪（IBF）+ Mamba 长程滤波与分块短序列 Transformer（HTM）外推最大有效窗口 MEW；$L=1024$ 降显存耗时至 PatchTST 的 $1/2\text{–}1/3$ 但对 PatchTST 的 MEW 扩张温和且短窗 $L=96$ 落后，正文消融仅给图示无量化表（核心切片未见明确会议标识，仅 checklist 为 AAAI 模板）
 - [[source-pipe]] — PIPE: Physics-Informed Position Encoding for satellite image-time series alignment in typhoon forecasting (NeurIPS 2025)
 - [[source-pir]] — PIR: Improving Time Series Forecasting via Instance-aware Post-hoc Revision，模型无关预测后识别-修订框架，误差估计识别失败实例 + 局部/全局上下文修订（NeurIPS 2025）
+- [[source-plmtrajrec]] — PLMTrajRec：冻结 BERT + LoRA 与双提示（自然语言采样间隔提示 + 区域过车流量时空卷积提示）做路网内稀疏轨迹补全，未知间隔衰减显著更小（NeurIPS 2025）
 - [[source-pn-train]] — PN-Train: perturbation-based pattern neuron detector + optimizer for urban time series forecasting, identifies and fine-tunes <10% neurons to boost low-frequency pattern accuracy, ICLR 2025
 - [[source-position-interpolation-2306-15595]] — Position Interpolation (PI)：把 RoPE 位置下标按 $s=L'/L$ 压回预训练区间扩窗，LLaMA 7B/13B 经 Pile 1000 步微调把 2048 扩到 32768、33B 到 16384、65B 到 8192，passkey 有效窗口 200 步后达标（Meta，arXiv:2306.15595v2）
 - [[source-posttime]] — PostTime：以冻结 TimesFM-2.5 为先验锚点，经仅预测期轨迹筛选 + 0/5 难例回退 `CoT-SFT` 与 `GRPO` ImpRatio 将文本预测后修订内化入 4B LLM 权重；主增益源自 Stage-1 SFT 配方、RL 仅微调 OOD 0.772→0.746，11 变量 OOD 上与 Gemini-3.1-Pro ENS（0.742）同级（NeurIPS 2026）
@@ -1256,6 +1261,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[manifold-anchor-regularization]] — MAR，通过审美教师 KL 惩罚锚定生成过程在高品质流形的正则化方法 (arXiv 2026)
 - [[manifold-constrained-hyper-connections]] — 将 Hyper-Connections 的残差映射投影到 Birkhoff 多面体以恢复恒等映射稳定性
 - [[masked-autoregressive-model]] — MAR，广义自回归：随机顺序 + MAE 式双向注意力 + 每步预测 token 子集（next set-of-tokens），MAR-H 943M FID 1.55（NeurIPS 2024）
+- [[masked-diffusion-language-model]] — 掩码扩散语言模型（LLaDA）：随机比例吸收态遮挡 + 双向并行预测 + $1/t$ 加权似然上界与按时间表重掩码反演采样
 - [[masked-diffusion-pre-training]] — task-oriented spatio-temporal masking + diffusion for multi-task mobile traffic forecasting (UoMo, KDD 2025)
 - [[meanflow]] — MeanFlow，预测区间平均速度的少步生成框架：MeanFlow Identity（JVP 全导数修正）+ CFG 内建目标场，ImageNet-256 从头训练 1-NFE FID 3.43（作者报告）(arXiv 2025)
 - [[median-of-means-ensemble]] — MoM estimator for aggregating probabilistic samples into point predictions
@@ -1496,5 +1502,6 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[trace-as-state-positioning]] — Trace as State 与 Re2、CoRe、State over Tokens、ReContext 的原始论文对照；避免跨设置排名
 - [[trace-as-state-reproduction]] — 模型版本、完整已公开提示、评分、36 行 token 统计、增量成本核算与公开材料缺口
 - [[traffic-forecasting-architecture-trends]] — 交通预测架构趋势：图卷积TransformerSSM基础模型生成式检索增强效率LLM 融合九时代演化 + 六条跨时代趋势
+- [[trajectory-representation-and-generation]] — 轨迹表征、恢复与生成路线对照：地域先验取舍、骨干原语与采样间隔处置的三轴对照分析（UniTraj / TrajMamba / TrajCogn / PLMTrajRec / Diff-RNTraj）
 - [[tsfm-covariate-adaptation-comparison]] — TSFM 协变量适配方法全景对比：CoRA vs UniCA vs DiTS vs ChronosX vs AdaPTS vs Gen-P-Tuning 六种路线的系统比较
 - [[urbandit-paper-river]] — TODO

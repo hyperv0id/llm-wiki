@@ -8,8 +8,8 @@ tags:
   - low-rank
   - kdd-2024
 created: 2026-05-11
-last_updated: 2026-08-29
-source_count: 8
+last_updated: 2026-12-13
+source_count: 9
 confidence: medium
 status: active
 ---
@@ -181,7 +181,7 @@ Guo、Wei 等人的统一评测（11 模型 × 4 个交通数据集 × 20 个缺
 - [[traffic-missing-patterns]] — 评测所用缺失模式四分类（SRTR/SRTC/SCTR/SCTC）
 - [[generative-time-series-forecasting]] — 生成式时序预测
 
-[[stamimputer|STAMImputer]] (arXiv 2025) 在论文中将 ImputeFormer 选为主要 SOTA 基线，并继承其低秩诱导思想到 [[lrsgat|LrSGAT]] 空间专家中，但用显式节点采样替代纯可学习 embedding agents[^src-stamimputer]。
+[[stamimputer|STAMImputer]] (arXiv 2025) 在论文中将 ImputeFormer 选为主要 SOTA 基线，并继承其低秩诱导思想到 [[lrsgat|LrSGAT]] 空间专家中，但用显式节点采样替代纯可学习 embedding agents[^src-stamimputer]。此外，[[source-helix|HELIX]]（ICML 2026）同样为每个变量引入可学习静态身份向量，但将其与零填充值、正弦位置编码及掩码拼接为单点 token，使其在跨特征注意力打分中充当与取值无关的常量兼容偏置[^src-helix]。
 
 [^src-2312-01728]: [[source-2312-01728]]
 [^src-mts-imputation-survey]: [[source-mts-imputation-survey]]
@@ -191,3 +191,4 @@ Guo、Wei 等人的统一评测（11 模型 × 4 个交通数据集 × 20 个缺
 [^src-loft]: [[source-loft]]
 [^src-stamimputer]: [[source-stamimputer]]
 [^src-guo-imputation-evaluation]: [[source-guo-imputation-evaluation]]
+[^src-helix]: [[source-helix]]

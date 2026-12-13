@@ -7,8 +7,8 @@ tags:
   - vae
   - score-based
 created: 2026-04-28
-last_updated: 2026-11-24
-source_count: 31
+last_updated: 2026-12-13
+source_count: 33
 confidence: high
 status: active
 ---
@@ -115,6 +115,7 @@ Cold Diffusion（Bansal et al., 2022）把前向过程从高斯加噪换成任�
 
 - **时序退化**：[[dyffusion|DYffusion]] 用时间插值作为前向、时序外推作为反向，把扩散步与物理时间步直接耦合；[[cold-sampling|Cold Sampling]] 是 DDIM 在广义框架上的推广，等价于用 Euler 法求解隐式动力系统的 ODE[^src-dyffusion]。[[armd|ARMD]] 更进一步，以"演化—去演化"取代"加噪—去噪"，用[[sliding-window-diffusion|滑动窗口]]产生的确定性中间态替代白高斯噪声，使采样过程本身即预测过程[^src-armd]。
 - **确定性桥**：扩散桥把前向过程的终点钉在确定性目标而非纯高斯噪声，[[brownian-bridge-diffusion|布朗桥扩散]]是代表；[[s2dbm|S²DBM]] 据此把后验方差缩为 0，得到无噪声确定性采样，用于时间序列点预测[^src-s2dbm]。
+- **离散混合与吸收态掩码扩散**：面向混合离散-连续结构数据，[[source-diff-rntraj|Diff-RNTraj]] 将离散路段先映射为预训练嵌入并与连续比例拼成张量跑标准连续 DDPM，采样端经余弦检索还原类别[^src-diff-rntraj]；而在纯离散文本上，[[masked-diffusion-language-model|LLaDA]] 直接以 `[MASK]` 为吸收态定义随机比例掩码前向过程与按时间表重掩码反向过程，将掩码扩散扩展至 8B 语言模型预训练[^src-llada]。
 
 ## 前向过程的归纳偏置塑造
 
@@ -227,3 +228,5 @@ Falck 等人（Microsoft Research, 2025）从 SNR 角度给出另一种频域解
 [^src-swift]: [[source-swift]]
 [^src-tadiff]: [[source-tadiff]]
 [^src-volarm]: [[source-volarm]]
+[^src-diff-rntraj]: [[source-diff-rntraj]]
+[^src-llada]: [[source-llada]]
