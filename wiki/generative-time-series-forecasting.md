@@ -8,7 +8,7 @@ tags:
   - flow-matching
   - diffusion-models
 created: 2026-05-03
-last_updated: 2026-12-13
+last_updated: 2026-12-14
 source_count: 24
 confidence: high
 status: active
@@ -43,9 +43,9 @@ status: active
 
 **[[specstg|SpecSTG]]** (arXiv 2024) 是首个在图谱域执行扩散过程的概率时空图预测框架。核心创新是将扩散过程转移到图傅里叶域——生成未来时间序列的傅里叶表示而非原始序列，使得空间依赖关系自然融入扩散基中。通过 [[fast-spectral-graph-convolution|Fast Spectral GC]] 将图卷积复杂度从 $O(N^2)$ 降至 $O(N)$，训练速度达 [[d3vae|GCRDD]] 的 3.33 倍，点估计最高提升 8%[^src-2401-08119-specstg]。
 
-**[[ustd|USTD]]** (SIGSPATIAL 2024) 首次统一时空预测和插值到扩散框架。核心贡献：预训练编码器（GWNet backbone + 75% masking + 80% graph sampling）与任务特定 gated attention denoisers（TGA/SGA）的解耦两阶段训练，打破了此前"diffusion STG 打不过 deterministic baseline"的共识。4 数据集 × 16 baselines，CRPS 最高降低 12%，推理比 CSDI 快 ~47%。
+**[[ustd|USTD]]** (SIGSPATIAL 2024) 首次统一时空预测和插值到扩散框架。核心贡献：预训练编码器（GWNet backbone + 75% masking + 80% graph sampling）与任务特定 gated attention denoisers（TGA/SGA）的解耦两阶段训练，打破了此前"扩散时空图模型不及确定性基线"的共识。4 数据集 × 16 baselines，CRPS 最高降低 12%，推理比 CSDI 快 ~47%。
 
-**[[dyffusion|DYffusion]]** (NeurIPS 2023) 是首个将扩散模型的退化和重建过程完全替换为时序插值和预测的框架，不使用高斯噪声[^src-dyffusion]。通过两阶段训练（插值器 $\mathcal{I}_\phi$ → 冻结 → 预测器 $F_\theta$）和 Cold Sampling 推理，实现了常数级训练内存和 $<50$ 步扩散推理。在 SST、Navier-Stokes 和 Spring Mesh 物理系统上全面超越 Dropout/DDPM/MCVD 基线[^src-dyffusion]。
+**[[dyffusion|DYffusion]]** (NeurIPS 2023) 是首个将扩散模型的退化和重建过程完全替换为时序插值和预测的框架，不使用高斯噪声[^src-dyffusion]。通过两阶段训练（插值器 $\mathcal{I}_\phi$ → 冻结 → 预测器 $F_\theta$）和 Cold Sampling 推理，实现了常数级训练内存和 $<50$ 步扩散推理。在 SST、Navier-Stokes 和 Spring Mesh 物理系统上显著优于 Dropout/DDPM/MCVD 基线[^src-dyffusion]。
 
 **[[middir|MiDDiR]]** (ICLR 2026 under review) 提出混合通道依赖扩散模型，核心创新包括 CD 编码 + CI 去噪的混合策略和推理时检索引导[^src-middir]。CD 编码器捕获跨通道信息后，CI 去噪降低联合分布的建模复杂度；检索引导通过训练集相似样本分析性偏置得分估计，改善低密度区域采样。7 数据集 SOTA，CRPS 超越 NsDiff 约 21.9%，参数效率对通道数不敏感。[^src-middir]
 
@@ -55,7 +55,7 @@ status: active
 
 **[[flowts|FlowTS]]** (arXiv 2025) 是首个将 rectified flow 用于时间序列生成的 ODE 模型，通过直线概率路径替代迭代式扩散，30 步采样即 SOTA[^src-flowts]。无条件模型可无缝适应条件预测，Context-FID Stocks 0.019 (vs 此前最优 0.067)，Solar 预测 MSE 213 降低 43.2%[^src-flowts]。详见 [[rectified-flow-for-time-series|Rectified Flow for TS]]、[[adaptive-sampling-flow-matching|Adaptive Sampling]]。
 
-**[[tsflow|TSFlow]]** (ICLR 2025) 是首个将条件流匹配 (CFM) 应用于时间序列预测的模型，由 TU Munich 提出[^src-tsflow]。核心创新包括：使用高斯过程先验 (SE/OU/PE 三种核函数) 替代各向同性高斯先验以对齐时序结构、通过 mini-batch 最优传输耦合拉直概率路径、以及提出条件先验采样 (CPS) + 引导实现无条件模型的条件化预测。在 8 个真实数据集上 SOTA（6/8 CRPS 最优），以更少 NFE 全面超越扩散基线 [[csdi|CSDI]]、SSSD、[[tsdiff|TSDiff]] 和 Biloš et al. (2023)[^src-tsflow]。架构使用 DiffWave+S4（3 个残差块，~176k 参数），Euler ODE 32 步采样。
+**[[tsflow|TSFlow]]** (ICLR 2025) 是首个将条件流匹配 (CFM) 应用于时间序列预测的模型，由 TU Munich 提出[^src-tsflow]。核心创新包括：使用高斯过程先验 (SE/OU/PE 三种核函数) 替代各向同性高斯先验以对齐时序结构、通过 mini-batch 最优传输耦合拉直概率路径、以及提出条件先验采样 (CPS) + 引导实现无条件模型的条件化预测。在 8 个真实数据集上 SOTA（6/8 CRPS 最优），以更少 NFE 显著优于扩散基线 [[csdi|CSDI]]、SSSD、[[tsdiff|TSDiff]] 和 Biloš et al. (2023)[^src-tsflow]。架构使用 DiffWave+S4（3 个残差块，~176k 参数），Euler ODE 32 步采样。
 
 **[[freqflow-ts|FrèqFlow/SpectFlow]]** (NeurIPS 2025) 首次将条件流匹配引入频域进行确定性 MTS 预测。通过复值线性层在频域中插值频谱，配合流匹配头进行残差学习，仅 89k 参数即达到 SOTA。采用 ODE 单次确定性采样，推理速度远超扩散方法[^src-2511-16426]。
 
@@ -71,11 +71,7 @@ status: active
 
 ### 状态空间 / 深度 SSM 方法
 
-**[[deepstate|DeepState]]** (NeurIPS 2018) 用全局共享 LSTM 从协变量映射出每条序列的线性高斯 [[kalman-filter|SSM]] 参数，以 Kalman 滤波计算边际似然与多步预测后验；目标值不直接作网络输入，从而在可解释季节/趋势结构、小样本效率与跨序列联合学习之间折中，并对照同期 [[deepar|DeepAR]] 与经典 ETS/ARIMA[^src-deepstate]。它是 [[deep-state-space-model|深度状态空间模型]] 在概率预测中的早期工业代表，也是后续 [[k2vae|K²VAE]]（Koopman 线性化 + 神经 Kalman）路线的前驱对照。
-
-### VAE 方法
-
-**[[k2vae|K²VAE]]** (ICML 2025 Spotlight) 是 VAE 路线 + 一步生成的代表，把概率预测重构为在 Koopman 测量空间中对线性动力系统的过程不确定性建模：KoopmanNet 线性化 + KalmanNet 精炼并输出协方差作为变分后验。短期 CRPS 较 CSDI 降低 7.3%，长期 CRPS 较 PatchTST 提升 20.9%，且因 VAE 一步生成而显存最低、推理最快——克服了扩散/流模型在长期预测下崩溃且低效的问题[^src-k2vae]。
+**[[deepstate|DeepState]]** (NeurIPS 2018) 用全局共享 LSTM 从协变量映射出每条序列的线性高斯 [[kalman-filter|SSM]] 参数，以 Kalman 滤波计算边际似然与多步预测后验；目标值不直接作网络输入，从而在可解释季节/趋势结构、小样本效率与跨序列联合学习之间折中，并对照同期 [[deepar|DeepAR]] 与经典 ETS/ARIMA[^src-deepstate]。它是 [[deep-state-space-model|深度状态空间模型]] 在概率预测中的早期工业代表，也是后续 [[k2vae|K²VAE]] 测量空间线性化加神经滤波路线的前驱对照。
 
 ### 一致性模型方法
 
@@ -85,8 +81,14 @@ status: active
 
 **[[climatear|ClimateAR]]** (ICML 2026) 是首个将视觉自回归（VAR）[^src-2404-02905-var]引入概率气候预测的模型。通过 VQ + 分段码本对齐 CMIP6-ERA5 跨域异构数据，以混合尺度条件控制（intra-scale mix token + hybrid-scale prompt）在自回归 token 预测中同时捕获尺度内与跨尺度气候交互。在 1–10 月 lead time 上平均 ACC 提升 37.56% vs Pangu/[[graphcast|GraphCast]]/ClimaX，ENSO 概率预测校准优良[^src-climatear]。
 
+### 路线演进与采样步数取舍
+
+围绕「长程概率分布误差累积」与「多步采样开销」，生成式预测沿三条正交设计轴分化：建模空间（原始序列 vs 频域/图谱域 vs 线性测量空间）、解码步数（多步去噪/ODE vs 一步蒸馏/一致性/VAE）以及不确定性承载方式（隐式采样路径 vs 显式滤波协方差）[^src-probts][^src-k2vae]。相较自回归/多步扩散基线（[[timegrad|TimeGrad]]、[[csdi|CSDI]]），以 [[k2vae|K²VAE]] 为代表的一步变分路径改以多层感知机将多变量块映入线性测量空间、融合单步伪逆与全局可学习转移矩阵，再由仅编码器 Transformer 将历史重构残差转为控制序列送入可学习线性高斯卡尔曼滤波，以递推过程协方差直接定义一步重参数化高斯后验——在短程使 CRPS 较 CSDI 降约 7.3%、长程使 CRPS 较带高斯头的点预测基线 PatchTST 降约 20.9% 且峰值显存仅 0.094 GB，代价在于受限于测量空间线性化与线性卡尔曼更新假设及逐点独立（对角方差，论文称 isotropic）高斯输出分布形式，且在短程高维集 Electricity-S 上次于 CSDI、在 Traffic-S（NMAE）上次于 TimeGrad[^src-k2vae]。
+
 ### 方法对比
 
+| 模型 | 生成范式 | 条件 / 输入模态 | 零样本 | 输出形式 | 关键空间 / 特征 |
+|---|---|---|---|---|---|
 | **ClimateAR** | **VAR (离散 Token 预测)** | **多变量网格数据** | **✓ (零样本 CMIP6→ERA5)** | **概率分布 (集合)** | **多尺度 VQ Token + 混合条件** |
 | SpecSTG | Diffusion (谱域) | 仅数值 | ✗ | 概率分布 + 点估计 | **谱域** |
 | **FrèqFlow** | **Flow Matching (频域)** | **仅数值** | **✗** | **点估计（确定性）** | **频域** |
@@ -102,6 +104,7 @@ status: active
 | **MANF** | **Normalizing Flow (RealNVP)** | **仅数值** | **✗** | **概率分布** | **原始域 + 多尺度注意力 NAR** |
 | **DeepAR** | **AR-RNN + 参数化似然** | **数值协变量** | **✗** | **概率分布 (MC 轨迹)** | **全局共享 LSTM + 高斯/负二项 + 尺度缩放** |
 | **DeepState** | **Linear SSM + RNN params** | **数值协变量** | **✗** | **概率分布** | **Kalman 解析 + 季节潜状态** |
+| **[[k2vae\|K²VAE]]** | **VAE（一步重参数化）** | **仅数值** | **✗** | **概率分布（高斯）** | **测量空间线性化 + 残差 Kalman 过程协方差** |
 
 ## 优势
 
@@ -118,13 +121,14 @@ status: active
 
 ## 相关工作
 
-- [[s2dbm]] — S²DBM，布朗桥扩散桥模型，s=0 时退化为无噪声确定性生成器以做点对点预测、s=1 时做概率预测（arXiv 2024）[^src-s2dbm]
+- [[s2dbm]] — S²DBM，布朗桥扩散桥模型，$s=0$ 时退化为无噪声确定性生成器以做点对点预测、$s=1$ 时做概率预测（arXiv 2024）[^src-s2dbm]
 - [[deepstate]] — DeepState，RNN 参数化线性 SSM + Kalman（NeurIPS 2018）[^src-deepstate]
 - [[deep-state-space-model]] — 深度状态空间模型概念
 - 非生成式对照：分布参数化路线不做数据生成过程，直接估计分布参数或协方差结构。[[ripcn|RIPCN]]（KDD 2026）用 [[road-impedance|道路阻抗]]驱动的 [[spatiotemporal-principal-component|主成分网络]] 预测未来流量的时空主成分，单次前向构造样本，在 PTFF 基准上报告优于扩散基线且推理快一个数量级——其论文将生成式方法的多步采样列为主要效率短板（CSDI/PriSTI/DiffSTG 推理数百秒 vs RIPCN 16.77s）[^src-ripcn]。[[source-stup|STUP]]（ESWA 2024）则用双流时空高斯网络直接预测均值与方差，结合误差下界约束免去采样开销[^src-stup]；[[source-when-to-trust-memory|REMIND]]（arXiv 2026）在分布漂移下用检索相似度与目标离散度门控「校准记忆先验」与「偏差残差」两支高斯分布，输出分层高斯混合[^src-when-to-trust-memory]。而在异步带标记事件流上，[[source-ifnmtpp|IFNMTPP]]（ICLR 2025 投稿）用单调神经网络直接拟合合并后的尾部积分，在不预设闭式分布的前提下实现单次前向求标记概率与逆变换采样[^src-ifnmtpp]。
 
 ## 相关页面
 
+- [[k2vae|K²VAE]] — **同槽位互斥（一步线性化滤波 VAE vs 多步扩散/流匹配）**：详见上文路线演进取舍与对照表。
 - [[aurora]] — 流匹配生成式预测模型
 - [[specstg]] — 谱域扩散时空图预测模型
 - [[simdiff]] — 扩散式生成预测模型

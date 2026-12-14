@@ -9,8 +9,8 @@ tags:
   - foundation-model
   - neurips-2024
 created: 2026-07-13
-last_updated: 2026-11-24
-source_count: 2
+last_updated: 2026-12-14
+source_count: 3
 confidence: medium
 status: active
 ---
@@ -33,7 +33,7 @@ status: active
 | 模块 | 内容 |
 |------|------|
 | Data | 短程：Exchange/Solar/Electricity/Traffic/Wikipedia；长程：ETT/Electricity/Traffic/Weather/Exchange/ILI 等；统一切分与预处理[^src-probts] |
-| 数据特征 | 趋势 $F_T$、季节 $F_S$（STL 分解）、[[non-gaussianity|非高斯性]]（窗口内 JS(经验分布 ‖ 拟合高斯)）[^src-probts] |
+| 数据特征 | 趋势 $F_T$、季节 $F_S$（STL 分解）、[[non-gaussianity|非高斯性]]（窗口内经验分布与拟合高斯间的 $\mathrm{JS}$ 散度）[^src-probts] |
 | Model | 编码器 $f_\phi$ + 预测头 $p_\theta$；AR：逐步 $h_t=f_\phi(x_{t-1},c_t,h_{t-1})$；NAR：一次生成 $h_{t+1:t+T}$[^src-probts] |
 | 分布估计 | 点头 / 预定义似然头（Gaussian、Student-t、混合等）/ 神经生成模块（RealNVP、MAF、Diffusion）[^src-probts] |
 | 归一化 | [[instance-normalization|RevIN]]（长程点预测线常见）vs 均值缩放（短程概率线常见）[^src-probts] |
@@ -50,22 +50,19 @@ status: active
 
 - 长程定制架构的优势在短程、高非高斯性场景显著收缩[^src-probts]。
 - 既有概率方法在长程分布预测上整体不足：AR 误差累积，NAR 扩散显存/效率受限[^src-probts]。
-- AR 在强季节性上可反超 NAR 点预测模型；RevIN 常缓解长程 AR 误差累积，但短程概率线更依赖均值缩放[^src-probts]。
+- AR 在强季节性上可胜过 NAR 点预测模型；RevIN 常缓解长程 AR 误差累积，但短程概率线更依赖均值缩放[^src-probts]。
 - TSFM 复现同样的 AR 长程劣势与复杂分布建模短板；领域专用概率模型（如 CSDI）在高非高斯性上仍不可被预定义分布头轻易替代[^src-probts]。
-
-## 与后续基准的关系
-
-- **瓶颈接力 $\Delta$（→ [[fev-bench]]）**：ProbTS 打通了无协变量场景下短程分布与长程点预测的对齐[^src-probts]；[[fev-bench]] 则进一步将评测瓶颈推至 7 域 96 唯一集（100 项任务）的现实外生协变量（46 项含 known/past dynamic 与 static 协变量）与 35 项多变量任务，并以 9 分位 SQL 几何平均技能分、$B=1000$ 任务级配对 Bootstrap 95% 置信区间及自报泄露分数插补补齐了统计显著性与泄露控制[^src-fev-bench]。
 
 ## 相关页面
 
-- [[source-probts]] — 源摘要
-- [[fev-bench]] — 面向协变量、多变量与统计显著性检验的后续零样本预测基准（瓶颈接力 $\Delta$）
-- [[ar-vs-nar-decoding]] — 解码方案轴
-- [[non-gaussianity]] — 分布复杂度指标
-- [[instance-normalization]] — RevIN
-- [[generative-time-series-forecasting]] — 生成式预测范式
-- [[deepar]] / [[timegrad]] / [[csdi]] / [[patchtst]] / [[timesfm]] / [[chronos]]
+- [[source-probts]] — 论文源摘要：基准动机、评测管线设计与主要经验发现。
+- [[fev-bench]] — **瓶颈接力 $\Delta$**：ProbTS 打通了无协变量场景下短程分布与长程点预测的对齐[^src-probts]；[[fev-bench]] 则将评测推向 7 域 96 唯一集（100 项任务）的现实外生协变量（46 项）与多变量任务（35 项），并补齐 9 分位 SQL 技能分、任务级配对 Bootstrap 95% 置信区间与泄露控制[^src-fev-bench]。
+- [[k2vae|K²VAE]] — **瓶颈接力 $\Delta$**：针对 ProbTS 揭示的「长程窗口下多步扩散/流模型误差累积且显存受限」瓶颈[^src-probts]，K²VAE 以测量空间混合 Koopman 线性化结合神经网络卡尔曼滤波生成单步变分后验，短程 CRPS 较 CSDI 降约 7.3%、长程较 PatchTST 降约 20.9% 并维持 0.094 GB 级峰值显存（短程高维集 Electricity-S 与 Traffic-S 仍略逊 CSDI/TimeGrad）[^src-k2vae]。
+- [[ar-vs-nar-decoding]] — 核心解码对比维度：自回归逐步累积误差与非自回归一步生成间的权衡。
+- [[non-gaussianity]] — 核心分布统计维度：刻画窗口非高斯偏离程度以解释不同概率头分化表现。
+- [[instance-normalization]] — 归一化策略对照：长程点预测常用的 RevIN 与短程概率模型常用的均值缩放对比。
+- [[generative-time-series-forecasting]] — 所属问题类：概率预测模型的生成范式谱系与多步/单步演进背景。
 
 [^src-probts]: [[source-probts]]
 [^src-fev-bench]: [[source-fev-bench]]
+[^src-k2vae]: [[source-k2vae]]

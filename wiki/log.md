@@ -5034,3 +5034,10 @@ Tier 1 机制级升级入库（ICLR 2026，arXiv:2511.02137v2，补存 raw/doflo
 创建的页面：无（存量页面升级，补存 raw/doflow.txt）
 更新的页面：[[source-doflow]]（按轻量骨架重写）, [[doflow]]（英文旧页升级为中文 Tier 1 分阶段数据流与三行判词，保留 TADiff 对照）, [[index]]
 ingest 报告：[[ingest-reports/2026-12-14-doflow|WHY 报告]]
+
+
+## [2026-12-14] ingest | K²VAE: A Koopman-Kalman Enhanced Variational AutoEncoder for Probabilistic Time Series Forecasting
+Tier 1 机制级升级入库（ICML 2025 Spotlight，arXiv:2505.23017v3，补存 raw/k2vae.txt 并按现行规范重写旧页）。针对长程概率预测中的强非线性与多步采样误差累积及算力瓶颈，先将多变量分块词元经 MLP 提升至测量空间并以「one-step eDMD 局部伪逆 + 全局可学习矩阵」做有偏线性外推，再用仅编码器 Transformer 提取历史线性重构残差作为控制序列驱动可学习线性高斯卡尔曼滤波，以矩阵对称化与 Joseph 稳定形式输出过程协方差定义变分后验，最后单步重参数化解码为逐点独立高斯分布；ProbTS 基准上短程 CRPS/NMAE 较扩散基线 CSDI 降约 7.3%/14.5%、长程 9 个数据集均居首（较带高斯头 PatchTST 降约 20.9%/19.9%）且在所测 7 个生成基线中显存最低，缺口为短程 Electricity-S 与 Traffic-S（NMAE）次于 CSDI 或 TimeGrad、ETTm1-L 与 Koopa 处标准误重叠区间、Electricity-L 上 KalmanNet 贡献高于 KoopmanNet 且效率对比未纳点预测模型。
+创建的页面：无（存量页面升级，补存 raw/k2vae.txt）
+更新的页面：[[source-k2vae]]（按轻量骨架重写）, [[k2vae]]（升级为中文 Tier 1 四阶段数据流与三行判词，保留 VolaRM/SLiDE 对照）, [[probts]]（补瓶颈接力 Δ 并去重，source_count 2→3）, [[koopman-linearization-for-forecasting]]（对齐 v3 记号与 SLiDE 槽位口径并清备注）, [[generative-time-series-forecasting]]（移除单篇段改按正交轴入矩阵并修表头）, [[index]]
+ingest 报告：[[ingest-reports/2026-12-14-k2vae|WHY 报告]]

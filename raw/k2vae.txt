@@ -1,0 +1,1597 @@
+                                                 K 2 VAE: A Koopman-Kalman Enhanced Variational AutoEncoder for
+                                                                Probabilistic Time Series Forecasting
+
+
+                                                       Xingjian Wu * 1 Xiangfei Qiu * 1 Hongfan Gao 1 Jilin Hu 1 Bin Yang 1 Chenjuan Guo 1
+
+
+                                                                  Abstract                                               0.6
+
+                                               Probabilistic Time Series Forecasting (PTSF)
+                                                                                                                         0.5
+arXiv:2505.23017v3 [cs.LG] 26 Jul 2025
+
+
+
+
+                                               plays a crucial role in decision-making across vari-
+                                               ous fields, including economics, energy, and trans-
+
+
+
+
+                                                                                                                  CRPS
+                                               portation. Most existing methods excell at short-                         0.4
+
+                                               term forecasting, while overlooking the hurdles
+                                               of Long-term Probabilistic Time Series Forecast-                          0.3
+                                               ing (LPTSF). As the forecast horizon extends, the
+                                               inherent nonlinear dynamics have a significant ad-                        0.2
+                                               verse effect on prediction accuracy, and make gen-                              12      24       48     96        192   336     720
+                                                                                                                                              Forecasting Horizon
+                                               erative models inefficient by increasing the cost of
+                                                                                                                                    FITS              PatchTST          iTransformer
+                                               each iteration. To overcome these limitations, we                                    GRU MAF           TimeGrad          CSDI
+                                               introduce K 2 VAE, an efficient VAE-based gener-
+                                               ative model that leverages a KoopmanNet to trans-
+                                                                                                                Figure 1. We compare three native probabilistic forecasting mod-
+                                               form nonlinear time series into a linear dynamical               els including GRU MAF, TimeGrad, and CSDI with three point
+                                               system, and devises a KalmanNet to refine predic-                forecasting models equipped with distributional heads including
+                                               tions and model uncertainty in such linear system,               FITS, PatchTST, and iTransformer on ETTh1. Longer forecast-
+                                               which reduces error accumulation in long-term                    ing horizons lead to rapid collapse of the CRPS metric (lower is
+                                               forecasting. Extensive experiments demonstrate                   better) on probabilistic forecasting models, even worse than point
+                                               that K 2 VAE outperforms state-of-the-art methods                forecasting models.
+                                               in both short- and long-term PTSF, providing a
+                                               more efficient and accurate solution.
+                                                                                                                provides significant support for decision-making in various
+                                                                                                                fields such as economics (Sezer et al., 2020; Huang et al.,
+                                         1. Introduction                                                        2022b), traffic (Wu et al., 2024b; 2025d; Pan et al., 2023a;
+                                                                                                                Cirstea et al., 2022b; Fang et al., 2021; Yang et al., 2021;
+                                         In recent years, time series analysis has seen remarkable              2022), energy (Wang et al., 2024d; Guo et al., 2015; Sun
+                                         progress, with key tasks such as anomaly detection (Wang               et al., 2022), and AIOps (Lin et al., 2024a; Campos et al.,
+                                         et al., 2023; Liu & Paparrizos, 2024; Miao et al., 2025;               2022; Chen et al., 2023; Pan et al., 2023c; Lin et al., 2025).
+                                         Hu et al., 2024; Wu et al., 2025c), classification (Yao et al.,        In these practical applications, an urgent need is to extend
+                                         2024; Campos et al., 2023), and imputation (Gao et al., 2025;          the prediction time to the distant future, known as Long-
+                                         Wang et al., 2024a;c; Yu et al., 2025a), among others (Wang            term Probabilistic Time Series Forecasting (LPTSF), which
+                                         et al., 2024b; Miao et al., 2024a; Liu et al., 2025a; Huang            is highly meaningful for long-term planning and early warn-
+                                         et al., 2023; Yao et al., 2023), gaining attention. Among              ing. Most existing methods excell at short-term problem
+                                         these, Probabilistic Time Series Forecasting (PTSF) is a               settings, such as predicting up to 48 steps or fewer (Rasul
+                                         crucial and widely studied task. By quantifying the stochas-           et al., 2021a; Kollovieh et al., 2023; Rasul et al., 2021b),
+                                         tic temporal evolutions of multiple continuous variables, it           while directly applying these methods to long-term forecast-
+                                           *                                                                    ing tasks often results in poor performance–see Figure 1.
+                                             Equal contribution 1 School of Data Science and Engineering,
+                                         East China Normal University, Shanghai, China. Correspondence          However, probabilistic forecasting faces numerous chal-
+                                         to: Bin Yang <byang@dase.ecnu.edu.cn>.                                 lenges in long-term forecasting tasks. First, the inherent
+                                         Proceedings of the 42 nd International Conference on Machine           nonlinearity of time series challenges probabilistic mod-
+                                         Learning, Vancouver, Canada. PMLR 267, 2025. Copyright 2025            els in modeling dynamic evolution. Due to factors such as
+                                         by the author(s).                                                      non-stationarity and complex interdependencies between
+
+                                                                                                            1
+               A Koopman-Kalman Enhanced Variational AutoEncoder for Probabilistic Time Series Forecasting
+
+variables, time series typically exhibit nonlinear characteris-         function with clear semantics. Compared to diffusion-based
+tics, complicating the construction of probabilistic models.            models or flow-based models with longer generation pro-
+Specifically, the nonlinearity makes it difficult for these             cesses, which cause more computational consumption and
+models to derive a simple equation that precisely describes             memory overhead, K 2 VAE adopts a VAE-based structure
+the state transition process. As a result, the uncertainties            composed of lightweight but effective KoopmanNet and
+within the models are also hard to quantify, particularly               KalmanNet, which contributes to fast one-step generation
+in long-term forecasting tasks. Second, as the forecasting              and lower memory occupation. The contributions are sum-
+horizon extends, the accuracy and efficiency become major               marized as follows:
+bottlenecks. Longer foreacasting horizons lead to more in-
+tricate target distributions, which causes remarkable error             • To address PTSF, we propose an efficient framework
+accumulation. It also makes the diffusion-based (Kollovieh                called K 2 VAE. It transforms nonlinear time series into
+et al., 2023; Rasul et al., 2021a) or flow-based models (Rasul            a linear dynamical system. Through predicting and re-
+et al., 2021b) difficult to find a clear probabilistic transition         fining the process uncertainty of the system, K 2 VAE
+path and inefficient to perform each iteration, which results             demonstrates strong generative capability and excells in
+in more computational consumption but worse performance.                  both the short- and long-term probabilistic forecasting.
+Since the nonlinearity in time series leads to the dynamic
+                                                                        • To distengle the complex nonlinearity in the time series,
+evolution of complex patterns, probabilistic models struggle
+                                                                          we design a KoopmanNet to fully exploit the underlying
+to effectively capture these changes and accurately model
+                                                                          linear dynamical characteristics in the space of measure-
+their evolution. To tackle this thorny issue, Koopman The-
+                                                                          ment function, simplify the modeling, and thus contribut-
+ory (Koopman, 1931) provides a linearization approach
+                                                                          ing to high model efficiency.
+to transform the nonlinear time series into the space of
+measurement function, which is a theoretically infinite-                • To mitigate the error accumulation in LPTSF, we devise
+dimeansional space characterizing all measurements of the                 a KalmanNet to model, and refine the prediction and
+dynamical system at each moment, and the transition pro-                  uncertainty iteratively.
+cess of these measurements can be captured by a linear
+Koopman Operator (Lan & Mezić, 2013). On the other hand,               • Comprehensive experiments on both short- and long-
+in order to accurately and efficiently model the process un-              term PTSF show that K 2 VAE outperforms state-
+certainty and mitigate the error accumulation phenomenon                  of-the-art baselines.     Additionally, all datasets
+in long-term forecasting, the Kalman Filter (Welch, 1995)                 and code are avaliable at https://github.com/
+provides a solution, which fuses observations from multiple               decisionintelligence/K2VAE.
+sensors to extract the Kalman gains, to refine the prediction
+and process uncertainty. This inspires us to transform the
+probabilistic time series forecasting into modeling the pro-
+                                                                        2. Preliminaries
+cess uncertainty of a linear dynamical system in the space              Koopman Theory. Koopman Theory (Koopman, 1931;
+of the measurement function.                                            Lan & Mezić, 2013) is a widely used mathematical tool for
+                                                                        dynamic system analysis, providing a way to linearize the
+In this study, we propose K 2 VAE, a generative probabilistic           nonlinear systems. For nonlinear system xk+1 = f (xk ),
+forecasting model tailored for LPTSF–see Figure 2. First, to            where xk denotes system state and f is a nonlinear function,
+handle the nonlinearity and capture the underlying dynamics             it assumes that the system’s state can be mapped into the
+                                                                        space of measurement function ψ, where it can be modeled
+in time series, we patchify the time series into tokens and             by an infinite-dimensional linear Koopman Operator K:
+model them through the KoopmanNet. The KoopmanNet
+provides a way to simulate the Koopman Theory, which                                 ψ(xk+1 ) = ψ(f (xk )) = K ◦ ψ(xk )          (1)
+transforms the nonlinear time series into latent measure-
+ments, and fit the Koopman Operator to construct a “biased”             Koopman Theory helps understand the underlying dynamics
+linear dynamical system easy to describe and model. Sec-                of complex nonlinear systems and serves as a powerful tool
+ond, to achieve accurate long-term forecasting performance,             to linearize them for ease of process.
+we design a KalmanNet in a data-driven manner based on                  Kalman Filter. Kalman Filter (Welch, 1995; Simon, 2001)
+the principle of Kalman Filter. Through integrating the resid-          is a recursive algorithm used for estimating the state of a
+ual nonlinear information as control inputs, while treating             linear dynamic system. It works in two steps: first, it pre-
+the biased linear dynamical system as the observation, the              dicts the current state xk and uncertainty covariance matrix
+KalmanNet predicts and updates to model and refine the                  Pk based on the system’s state transition equation; then, it
+uncertainty with Kalman gain. This effectively mitigates the            updates the estimation by incorporating the difference be-
+error accumulation of the linear system and helps construct             tween the measurement and prediction, known as Kalman
+the variational distribution in the space of the measurement            gain Kk . The Kalman Filter effectively fuses information
+
+                                                                    2
+               A Koopman-Kalman Enhanced Variational AutoEncoder for Probabilistic Time Series Forecasting
+
+       Nonlinear System                  Biased Linear System                   Quantitative Uncertainty                        Quantitative Uncertainty           Legend
+     Patch                                                                                                                         Over the Horizon
+                                                                                                                                                           Time Series
+                            KoopmanNet                              KalmanNet                                         Decoder
+                                                                                                                                                           Variable-fused
+
+
+
+
+                                          ...
+
+
+
+
+                                                                                    ...
+                                                                                                                                                           Representation
+
+                                                                                                                                                           Prediction
+
+     Context   Target Horizon             Context
+                                                                    t
+                                                    Predicted Horizon               Context
+                                                                                                              t
+                                                                                              Predicted Horizon                    Context    Horizon      Confidenc Interval
+
+
+
+Figure 2. The data flow of K 2 VAE. It models time series through the KoopmanNet, which constructs a biased linear system. Then the
+linear system is refined through the KalmanNet while the uncertainty is modeled. Finally, the target distributions over the horzion are
+predicted through the Decoder.
+
+
+from multiple sensors to enhance estimation accuracy while                           objective, which means the series generated by the Koop-
+modeling the uncertainty of the system.                                              man Operator is biased. We then design the KalmanNet to
+                                                                                     refine such biased linear system and model the uncertainty
+VAE for Probabilistic Time Series Forecasting. PTSF can
+                                                                                     by outputting the covariance matrix of multi-dimensional
+be treated as a conditional generative task, i.e., generating
+                                                                                     state vector, which assigns the variational posterior distri-
+forecasting horizon Ŷ = [x̂T +1 , x̂T +2 , · · · , x̂L ] ∈ RN ×L
+                                                                                     bution Q(Z|X) in the space of measurement function with
+given context series X = [x1 , x2 , · · · , xT ] ∈ RN ×T , where
+                                                                                     clear semantics. The Decoder works as the inverse measure-
+N denotes the number of variables, T denotes the context
+                                                                                     ment function ψ −1 to map the samples from Q(Z|X) to the
+length, and L denotes the forecasting horizon. The objec-
+                                                                                     original space, which also serves as the decoder of VAE and
+tive is to model the conditional distribution P(Y |X) and
+                                                                                     models the target distribution P(Y |Z, X) of the forecasting
+sample from it to obtain Ŷ . When using Variational Au-
+                                                                                     horizon.
+toEncoder (Higgins et al., 2017; Pu et al., 2016), the log-
+likehood objective is optimized through the Evidence Lower
+                                                                                     3.1.1. I NPUT T OKEN E MBEDDING
+Bound (2) which is obtained by Jensen Inequality:
+                                                                                    Since Triformer (Cirstea et al., 2022a) first proposes the
+   LELBO =                                                                          Patching technique, existing works (Nie et al., 2023; Wu
+    − E[log P(Y |Z, X)] + DKL (Q(Z|X)||P(Z|X))                            (2)       et al., 2025c) demonstrate that considering a patch as the
+                                                                                    “token” retains most semantic information and helps estab-
+In our proposed K 2 VAE, we meticulously construct the                              lish meaningful state transition procedure for autoregres-
+variational distribution Q(Z|X), aligning it with the uncer-                        sive models. Our proposed K 2 VAE also works like an
+tainty of the dynamical system. This endows the latent space                        autoregressive dynamic system to model the state transi-
+in K 2 VAE with clear semantics, enhancing its generative                           tion procedure. Different from those Channel-Independent
+capabilities in PTSF.                                                               models which divides patches for each channel and projects
+                                                                                    them independently, we consider multivariate patches as
+3. Methodology                                                                      tokens to implicitly model the cross-variable interaction
+                                                                                    during state transition. We divide the context series X =
+3.1. K 2 VAE Architecture                                                           [x1 , x2 , · · · , xT ] ∈ RN ×T into non-overlapping patches:
+                                                                                                                                      N ×s×n
+As demonstrated in Figure 3, K 2 VAE consists of four                                              X P = xP        P            P
+                                                                                                                                 
+                                                                                                              1 , x2 , · · · , xn ∈ R        ,  (3)
+main components: Input Token Embedding, KoopmanNet,
+KalmanNet, and Decoder. The KoopmanNet and Kalman-                                  where s = T /n denotes the patch size, n denotes the patch
+                                                                                                        N ×s
+Net consitute the Encoder of K 2 VAE. To facilitate compre-                         number, and xPi ∈ R       denotes a patch. Then X P are
+hension, we present the Data Flow–see Figure 2.                                     embeded into high-dimensional hidden space:
+                                                                                                                  ′
+Overall, K 2 VAE employs a meticulously designed pipeline                                               X P = Projection(Flatten(X P )),                                        (4)
+to model the time series at the perspective of dynamic sys-
+                                                                                    where patches are first flattened into R(N ×s)×n and then
+tem. First, the Input Token Embedding module patchifys the                                                           ′
+                                                                                    mapped into embeddings X P ∈ Rd×n through a linear
+time series into tokens. Then the KoopmanNet projects them
+                                                                                    projection to fuse the variable information.
+into the space of measurement function, where the inherent
+nonlinearity and intricate joint distribution between vari-
+                                                                                     3.1.2. K 2 VAE E NCODER
+ables are reconsidered for ease. Sequentially, the Koopman
+Operator is fitted and iterates over the first token to delineate                    Linearizing with the KoopmanNet. Since there ex-
+a linear system. Obviously, the perfect measurement func-                            ists variable-wise periodic misalignment or temporal non-
+tion which constructs an absolute linear system is the ideal                         stationarity in realistic multivariate time series, yielding
+
+                                                                                3
+                    A Koopman-Kalman Enhanced Variational AutoEncoder for Probabilistic Time Series Forecasting
+
+                                                                                       Iterative part of         Output of
+       Legend        k    Iterate k Times   Element-wise Plus       Resample
+                                                                                       KalmanNet                 KalmanNet
+
+      Input Token             KoopmanNet                                                                        KalmanNet
+      Embedding                                       eDMD
+                                                                                   Observation
+       Time Series
+                                                    Learnable
+                                                                                     Model                                              Decoder
+
+                               Measurement              Koopman                        Process
+        Patching                                                                                                      Updator
+                                 Function               Operator                       Model
+       Embedding
+                                                           Residual                              Integrator
+
+
+Figure 3. The architecture of K 2 VAE. Input Token Embedding Module patchifys the time series into tokens and applies Embedding.
+Encoder Module consists of KoopmanNet and KalmanNet, transforming the tokens into linear system in the space of measurement
+function, refining it and modeling the process uncertainty as the variational distribution. After resampling from the variational distribution,
+Decoder module constructs the likehood distribution about the forecasting horizon.
+
+
+non-linearity, K 2 VAE applies Koopman Theory (Koopman,                          Modeling the Uncertainty with the KalmanNet. Since
+1931) to construct the measurement function to project the                       we adopt a data-driven paradigm to model the measure-
+system states into measurements which can be modeled as                          ment function ψ and Koopman Operator K, it exists bias
+                                                                                                                        ∗
+a linear system. Practically, we use a learnable MLP-based                       between the generated X̂ C and X P during optimization,
+network to serve as the measurement function ψ:                                  known as a biased linear system. Inspired by Kalman Fil-
+             ∗         ′
+                              h ∗                   i                            ter (Welch, 1995; Simon, 2001) which is born to refine
+                                     P∗          P∗
+         X P = ψ(X P ) = xP    1 , x2 , · · · , xn    , (5)                      such biased linear sytem, we devise a KalmanNet to model
+            ∗
+                                                                                 and refine the uncertainty adaptively, aligning it with the
+where X P ∈ Rd×n denotes the projected tokens in the                             variational distribution Q(Z|X) in the latent measurement
+measurement space. To capture the transition rule, we utilize                    space. Specifically, we first fully reuse the nonlinear resid-
+the one-step eDMD (Schmid, 2010; Liu et al., 2023) over                          ual through the Integrator based on an Encoder-Only Vanilla
+    ∗
+X P to efficiently find the best fitted Kloc :                                   Transformer (Vaswani et al., 2017):
+                      h ∗                      i                                                                          ∗
+              P∗               P∗           P∗
+            Xback   = xP 1 , x2 , · · · , xn−1 ,          (6)                                              X Res = X P − X̂ C ,                      (12)
+                                                                                                               Res
+                                                                                      U = Integrator(X               ) = [u1 , u2 , · · · , um ] ,   (13)
+                 ∗
+                       h    ∗
+                                               i
+                               P∗           P∗
+             XfPore = xP  2 , x3 , · · · , xn    ,        (7)
+                                       ∗
+                         Kloc = XfPore (Xback
+                                         P    ∗
+                                              )† ,                     (8)       where U ∈ Rd×m denotes the output integrated by the Inte-
+                                                                                 grator. We then construct the Process Model of KalmanNet,
+                ∗
+           P
+where (Xback  )† denotes the Moore-Penrose inverse of                            which describes the state transition process:
+  P∗
+Xback . Kloc effectively captures the local transition rule
+in the space of current measurement function. However,                                               zk = Azk−1 + Buk + wk ,                         (14)
+                                                                                                                        ∗
+when ψ is underfitted, the low quality of the space may                                                         z0 = xP
+                                                                                                                      n ,                            (15)
+cause numerical instability or guide the model to converge
+in a wrong direction. To mitigate this issue and capture                         where A ∈ Rd×d is the state transition matrix, B ∈ Rd×d
+the global-shared dynamics, we introduce a learnable part                        is the control input matrix, and wk ∼ N (0, Q) is the pro-
+Kglo . Then we delineate the system through the Koopman                          cess noise and Q is its covariance matrix. Sequentially, we
+Operator K = Kloc + Kglo :                                                       construct the Observation Model:
+
+                X̂ C = x̂C      C             C                                                              ok = Hzk + vk ,                         (16)
+                                               
+                          1 , x̂2 , · · · , x̂n ,       (9)
+               X̂ H = x̂H       H             H
+                                               
+                          1 , x̂2 , · · · , x̂m ,      (10)                      where H ∈ Rd×d is the observation matrix and we treat the
+                                   ∗                            ∗
+          x̂C
+            i = (K)
+                   i−1 P
+                      x1 , x̂H
+                             i = (K)
+                                     i+n−1 P
+                                          x1 ,                        (11)       prediction X̂ H as the prior observation in Update Step (20).
+                                                                                 vk ∼ N (0, R) is the observation noise and R is its co-
+where X̂ C ∈ Rd×n denotes the reconstruction context gen-                        variance matrix. Our goal is to reuse the information from
+erated by Koopman Operator K ∈ Rd×d and X̂ H ∈ Rd×m                              the nonlinear residual, and integrate it into the linear sys-
+is the predicted horizon, m = L/s means that predicting                          tem constructed by KoopmanNet, thus obtaining a more
+L steps in the original space is equivalent to predicting m                      accurate linear system and modeling the uncertainty. In the
+steps in the space of measurement function.                                      KalmanNet, all the matrices are learnable. Additionally, we
+
+                                                                             4
+              A Koopman-Kalman Enhanced Variational AutoEncoder for Probabilistic Time Series Forecasting
+
+initialize the covariance matrices Q and R as identity matri-        so that the P(Y |Z) = N (µ, σ) is modeled. We also map
+ces and use lower triangular matrices LQ and LR to keep              back the Koopman reconstruction X̂ C from the measure-
+the positive definiteness: Q = LQ LTQ and R = LR LTR .               ment space to optimize the LRec (27), which helps measure-
+                                                                     ment function ψ to build a linear system.
+Then we conduct the Prediction Step and Update Step itera-
+tively, the Prediction Step can be formulated as:
+                                                                     3.1.4. OVERALL L EARNING O BJECTIVE
+                   ẑk = Azk−1 + Buk ,                   (17)        The overall learning objective is weightsumed by LELBO
+                  P̂k = APk−1 AT + Q,                    (18)        and LRec :
+
+where ẑk is the predicted state and P̂k is the predicted co-            LELBO = −E[log P(Y |Z, X)]+
+variance matrix of the process uncertainty. Then the Update                                   DKL (Q(Z|X)||P(Z|X)),           (26)
+Step measures the weight between observation and predic-                    LRec = ||X − X Rec ||22 ,                         (27)
+tion through Kalman gain Kk to refine the system:
+                                                                     where the LELBO ensures the fundmental mechanism of
+             Kk = P̂k H T (H P̂k H T + R)−1 ,            (19)        K 2 VAE. The prior distribution is P(Z|X) = N (0, I),
+                zk = ẑk + Kk (x̂H                                   where we hope the linear system in measurement space
+                                 k − H ẑk ),            (20)
+                                                                     converge to a stable state. LRec facilitates the linearization
+                   Pk = (I − Kk H)P̂k ,                  (21)        of the measurement space.
+where zk and Pk is the refined state vector and covari-
+ance matrix. We then obtain the refined predictions Z =              3.2. Theoretical Analysis
+[z1 , z2 , · · · , zm ] and covariance matrices of each token        3.2.1. T HE S TABILITY OF K ALMAN N ET
+P = [P1 , P2 , · · · , Pm ], which describes the temporal pro-
+cess uncertainty in the dynamical system. We show that               Since the proposed KalmanNet works in a data-driven man-
+the process also obeys the basic assumptions of Koopman              ner, the floating-point operation error may cause the co-
+Theory in Section 3.2. To fully utilize the ability of the           variance matrix P losing positive definiteness, which often
+Integrator, we make a skip connection:                               occurs in the step (21). To mitigate this, we utilize a numer-
+                                                                     ically stable form for this step.
+                         Z′ = Z + U                      (22)        Theorem 3.1. The positive-definiteness of covariance ma-
+During the training process, the model leverages the Integra-        trix Pk during the update step Pk = (I − Kk Hk )P̂k can be
+tor to integrate nonlinear information and gradually adjust          retained through a numerically stable form:
+the topological structure of the measurement space. Op-                                      1
+                                                                                         Pk =  (Pk + PTk ),             (28)
+timized by LRec (27), the deviation of the linear system                                     2
+constructed by the KoopmanNet gradually decreases, caus-               Pdual
+                                                                        k    = (I − Kk Hk )P̂k (I − Kk Hk )T + Kk Rk KkT ,
+ing U → 0. This facilitates a linear dynamical system in                                                                (29)
+the measurement space and gradually reduces dependence
+on the Integrator.                                                   where (28) ensures the symmetry, (29) stabilizes the positive-
+                                                                     definiteness by decomposing the formula into the sum of
+3.1.3. K 2 VAE D ECODER                                              two positive definite terms, which better ensures positive
+                                                                     definiteness during floating operation.
+After obtaining the prediction Z ′ , and the covariance ma-
+trix P of process uncertainty, the variational distribution is
+                                                                     3.2.2. T HE C ONVERGENCE OF K 2 VAE
+formulated as Q(Z|X) = N (Z ′ , P). During training, we
+conduct reparameterization sampling from it to keep the              Since K 2 VAE models a linear dynamical system in the
+ensure the propagation of the gradient. Finally, we utilize          measurement space where the Koopman Operator serves as
+the Decoder to map the samples back to the original space            the state transition equation, we hope that the convergence
+and model the P(Y |Z) with an isotropic Gaussian distribu-           state of the KalmanNet does not violate the assumptions of
+tion. Specifically, the Decoder consists of two same MLP             Koopman Theory. In K 2 VAE, we meticulously design the
+structures as the inverse of the Koopman Encoder ψ, we               KalmanNet by making it gradually converge to the Koop-
+formalize them as ψµ−1 and ψσ−1 :                                    man Operator in the forecasting horizon.
+                                                                     Theorem 3.2. When U → 0, the state transition equation
+             Z sample = Resample(Q(Z|X)),                (23)
+                                                                     of the KalmanNet in K 2 VAE gradually converges to the
+         µ = ψµ−1 (Z sample ), σ = ψσ−1 (Z sample ),     (24)        Koopman Operator.
+                    X   Rec
+                              = ψµ−1 (X̂ C ),            (25)        We provide the proof of Theorem 3.1–3.2 in Appendix A.
+
+                                                                 5
+                A Koopman-Kalman Enhanced Variational AutoEncoder for Probabilistic Time Series Forecasting
+
+
+                                                  Table 1. Statistical information of the datasets.
+        Horizon            Dataset        #var.     range       freq.      timesteps Description
+                      ETTh1/h2-L            7         R+         H                17,420     Electricity transformer temperature per hour
+                      ETTm1/m2-L            7         R+       15min              69,680     Electricity transformer temperature every 15 min
+                      Electricity-L       321         R+         H                26,304     Electricity consumption (Kwh)
+        Long-term       Traffic-L         862        (0,1)       H                17,544     Road occupancy rates
+                       Exchange-L           8         R+      Busi. Day            7,588     Daily exchange rates of 8 countries
+                         ILI-L              7        (0,1)       W                   966     Ratio of patients seen with influenza-like illness
+                        Weather-L          21         R+       10min              52,696     Local climatological data
+                      ETTh1/h2-S           7          R+         H                17,420     Electricity transformer temperature per hour
+                      ETTm1/m2-S           7          R+       15min              69,680     Electricity transformer temperature every 15 min
+                       Exchange-S          8          R+      Busi. Day            6,071     Daily exchange rates of 8 countries
+        Short-term
+                         Solar-S          137         R+         H                 7,009     Solar power production records
+                      Electricity-S       370         R+         H                 5,833     Electricity consumption
+                        Traffic-S         963        (0,1)       H                 4,001     Road occupancy rates
+
+
+Table 2. Comparison on short-term probabilistic forecasting scenarios across eight real-world datasets. Lower CRPS or NMAE values
+indicate better predictions. The means and standard errors are based on 5 independent runs of retraining and evaluation. Red: the best,
+Blue: the 2nd best.
+      Model       Metric    Exchange-S       Solar-S         Electricity-S       Traffic-S     ETTh1-S       ETTh2-S       ETTm1-S       ETTm2-S
+                  CRPS      0.012±0.002    0.516±0.011       0.068±0.003     0.298±0.022      0.320±0.017   0.212±0.012   0.193±0.005   0.199±0.003
+       FITS
+                  NMAE      0.017±0.003    0.701±0.014       0.092±0.004     0.392±0.028      0.423±0.033   0.278±0.009   0.249±0.007   0.260±0.011
+                  CRPS      0.052±0.016    0.491±0.008       0.063±0.003     0.278±0.018      0.314±0.022   0.207±0.006   0.234±0.011   0.212±0.018
+     PatchTST
+                  NMAE      0.069±0.013    0.663±0.010       0.085±0.006     0.363±0.023      0.407±0.030   0.260±0.009   0.271±0.009   0.257±0.011
+                  CRPS      0.059±0.018    0.504±0.012       0.066±0.004     0.244±0.011      0.317±0.020   0.219±0.008   0.254±0.012   0.201±0.018
+   iTransformer
+                  NMAE      0.081±0.022    0.695±0.017       0.087±0.006     0.319±0.019      0.408±0.028   0.276±0.017   0.291±0.017   0.242±0.009
+                  CRPS      0.012±0.001    0.545±0.016       0.085±0.014     0.253±0.018      0.326±0.013   0.211±0.019   0.288±0.022   0.220±0.015
+      Koopa
+                  NMAE      0.015±0.002    0.742±0.022       0.112±0.019     0.330±0.019      0.423±0.017   0.266±0.022   0.329±0.026   0.278±0.022
+                  CRPS      0.077±0.019    0.568±0.015       0.111±0.013     0.189±0.009      0.304±0.016   0.204±0.006   0.209±0.013   0.124±0.008
+      TSDiff
+                  NMAE      0.096±0.024    0.635±0.012       0.115±0.018     0.206±0.011      0.400±0.025   0.272±0.015   0.276±0.008   0.162±0.008
+                  CRPS      0.011±0.002    0.769±0.029       0.071±0.009     0.143±0.008      0.324±0.019   0.216±0.015   0.198±0.015   0.303±0.024
+     D3 VAE
+                  NMAE      0.012±0.002    0.998±0.049       0.092±0.013     0.178±0.013      0.410±0.016   0.267±0.018   0.250±0.018   0.378±0.031
+                  CRPS      0.019±0.006    0.530±0.008       0.062±0.003     0.168±0.008      0.398±0.034   0.309±0.023   0.455±0.029   0.276±0.014
+    GRU NVP
+                  NMAE      0.024±0.007    0.670±0.011       0.081±0.006     0.209±0.013      0.477±0.040   0.375±0.024   0.584±0.047   0.349±0.028
+                  CRPS      0.012±0.003    0.486±0.007       0.056±0.002     0.144±0.022      0.258±0.013   0.160±0.008   0.151±0.009   0.146±0.011
+    GRU MAF
+                  NMAE      0.016±0.002    0.603±0.009       0.073±0.004     0.182±0.029      0.326±0.016   0.208±0.003   0.198±0.004   0.193±0.008
+                  CRPS      0.012±0.001    0.442±0.011       0.054±0.002     0.133±0.004      0.309±0.009   0.200±0.012   0.139±0.005   0.180±0.010
+    Trans MAF
+                  NMAE      0.016±0.001    0.577±0.014       0.071±0.003     0.160±0.006      0.400±0.011   0.256±0.009   0.162±0.006   0.224±0.009
+                  CRPS      0.009±0.001    0.465±0.016       0.057±0.002     0.130±0.005      0.273±0.007   0.184±0.006   0.186±0.003   0.148±0.004
+     TimeGrad
+                  NMAE      0.012±0.002    0.609±0.015       0.073±0.004     0.155±0.007      0.356±0.013   0.224±0.014   0.246±0.007   0.189±0.006
+                  CRPS      0.009±0.001    0.392±0.006       0.051±0.001     0.147±0.014      0.262±0.012   0.133±0.006   0.140±0.012   0.144±0.018
+       CSDI
+                  NMAE      0.013±0.001    0.533±0.007       0.066±0.001     0.175±0.013      0.339±0.009   0.161±0.013   0.169±0.021   0.181±0.024
+                  CRPS      0.009±0.001    0.367±0.005       0.053±0.002     0.129±0.004      0.256±0.008   0.128±0.006   0.135±0.008   0.122±0.008
+     K 2 VAE
+                  NMAE      0.009±0.001    0.480±0.008       0.068±0.002     0.157±0.007      0.312±0.008   0.140±0.007   0.152±0.007   0.146±0.009
+
+
+
+4. Experiments                                                                   sive benchmark used to evaluate probabilistic forecasting
+                                                                                 tasks. Specifically, we use the datasets ETTh1-S, ETTh2-S,
+In this section, we provide empirical results to show the                        ETTm1-S, ETTm2-S, Electricity-S, Solar-S, Traffic-S, and
+strong performance of K 2 VAE against state-of-art baselines                     Exchange-S for short-term forecasting, of which the con-
+on both short- and long-term probabilistic forecasting tasks.                    text length T is equivalent to forecasting horizon L with
+We also analyze the model efficiency and the key parameters                      T = L = 30 for Exchange-S and T = L = 24 for the oth-
+of K 2 VAE as the proof of architectural superiority.                            ers. For long-term forecasting, we use the datasets ETTh1-
+                                                                                 L, ETTh2-L, ETTm1-L, ETTm2-L, Electricity-L, Traffic-L,
+4.1. Experimental Setup                                                          Exchange-L, Weather-L, and ILI-L with forecasting horizon
+Datasets. We conduct experiments on 8 datasets of short-                         L ∈ {24, 36, 48, 60} for ILI-L and L ∈ {96, 192, 336, 720}
+term forecasting and 9 datasets of long-term forecasting                         for the others. Note that we fix the context length of all the
+based on ProbTS (Zhang et al., 2024a), a comprehen-                              models with T = 36 for ILI-L and T = 96 for the others to
+
+
+                                                                             6
+                A Koopman-Kalman Enhanced Variational AutoEncoder for Probabilistic Time Series Forecasting
+
+
+Table 3. Comparison on long-term probabilistic forecasting (forecasting horizon L=720) scenarios across nine real-world datasets. Lower
+CRPS or NMAE values indicate better predictions. The means and standard errors are based on 5 independent runs of retraining
+and evaluation. Red: the best, Blue: the 2nd best. The full results of all four horizons 96, 192, 336, 720 are listed in Table 9, 10 in
+Appendix C.5.
+      Model       Metric     ETTm1-L       ETTm2-L        ETTh1-L       ETTh2-L       Electricity-L    Traffic-L    Weather-L     Exchange-L      ILI-L
+                   CRPS 0.305±0.024 0.449±0.034 0.348±0.025 0.314±0.022 0.115±0.024                   0.374±0.004   0.267±0.003   0.074±0.011   0.211±0.011
+      FITS
+                   NMAE 0.406±0.072 0.540±0.052 0.468±0.012 0.401±0.022 0.149±0.012                   0.453±0.022   0.317±0.021   0.097±0.011   0.245±0.017
+                   CRPS 0.304±0.029 0.229±0.036 0.323±0.020 0.304±0.018 0.127±0.015                   0.214±0.001   0.142±0.005   0.097±0.007   0.233±0.019
+     PatchTST
+                   NMAE 0.382±0.066 0.288±0.034 0.428±0.024 0.371±0.021 0.164±0.024                   0.253±0.012   0.152±0.029   0.126±0.001   0.287±0.023
+                   CRPS 0.455±0.021 0.311±0.024 0.350±0.019 0.542±0.015 0.109±0.044                   0.284±0.004   0.133±0.004   0.087±0.023   0.222±0.020
+   iTransformer
+                   NMAE 0.490±0.038 0.385±0.042 0.449±0.022 0.667±0.012 0.140±0.009                   0.361±0.030   0.147±0.019   0.113±0.015   0.278±0.017
+                   CRPS 0.295±0.027 0.233±0.025 0.318±0.009 0.293±0.026 0.113±0.018                   0.358±0.022   0.140±0.007   0.091±0.012   0.228±0.022
+       Koopa
+                   NMAE 0.377±0.037 0.290±0.033 0.412±0.008 0.286±0.042 0.149±0.025                   0.432±0.032   0.162±0.009   0.116±0.022   0.288±0.031
+                   CRPS 0.478±0.027 0.344±0.046 0.516±0.027 0.406±0.056 0.478±0.005                   0.391±0.002   0.152±0.003   0.082±0.010   0.263±0.022
+      TSDiff
+                   NMAE 0.622±0.045 0.416±0.065 0.657±0.017 0.482±0.022 0.622±0.142                   0.478±0.006   0.141±0.026   0.142±0.009   0.272±0.020
+                   CRPS 0.546±0.036 0.561±0.273 0.502±0.039 0.539±0.090 0.114±0.013                   0.211±0.004   0.110±0.004   0.079±0.009   0.307±0.005
+    GRU NVP
+                   NMAE 0.707±0.050 0.749±0.385 0.643±0.046 0.688±0.161 0.144±0.017                   0.264±0.006   0.135±0.008   0.103±0.009   0.333±0.005
+                   CRPS 0.536±0.033 0.272±0.029 0.393±0.043 0.990±0.023 0.106±0.007                        -        0.122±0.006   0.160±0.019   0.172±0.034
+    GRU MAF
+                   NMAE 0.711±0.081 0.355±0.048 0.496±0.019 1.092±0.019 0.136±0.098                        -        0.149±0.034   0.182±0.010   0.216±0.014
+                   CRPS 0.688±0.043 0.355±0.043 0.363±0.053 0.327±0.033                    -               -        0.113±0.004   0.148±0.017   0.155±0.018
+    Trans MAF
+                   NMAE 0.822±0.034 0.475±0.029 0.455±0.025 0.412±0.020                    -               -        0.148±0.040   0.191±0.006   0.183±0.019
+                   CRPS 0.621±0.037 0.470±0.054 0.523±0.027 0.445±0.016 0.108±0.003                   0.220±0.002   0.113±0.011   0.099±0.015   0.295±0.083
+     TimeGrad
+                   NMAE 0.793±0.034 0.561±0.044 0.672±0.015 0.550±0.018 0.134±0.004                   0.263±0.001   0.136±0.020   0.113±0.016   0.325±0.068
+                   CRPS 0.448±0.038 0.239±0.035 0.528±0.012 0.302±0.040                    -               -        0.087±0.003   0.143±0.020   0.283±0.012
+       CSDI
+                   NMAE 0.578±0.051 0.306±0.040 0.657±0.014 0.382±0.030                    -               -        0.102±0.005   0.173±0.020   0.299±0.013
+                   CRPS 0.294±0.026 0.221±0.023 0.314±0.011 0.280±0.014 0.057±0.005                   0.200±0.001   0.084±0.003   0.069±0.005   0.142±0.008
+      K 2 VAE
+                   NMAE 0.373±0.032 0.275±0.035 0.396±0.012 0.278±0.020 0.117±0.019                   0.248±0.010   0.099±0.009   0.084±0.017   0.167±0.007
+   Due to the excessive time and memory consumption, some results are unavailable and denoted as -.
+
+
+
+ensure a fair comparison. Details are shown in Table 1.                           best baseline, CSDI. In long-term scenarios, it surpasses
+                                  2                                               PatchTST with improvements of 20.9% and 19.9%.
+Baselines. We compare K VAE with 11 strong baselines,
+including 4 point forecasting models: FITS (Xu et al., 2024),                     2) K 2 VAE shows significant advantage on nonstationary
+PatchTST (Nie et al., 2023), iTransformer (Liu et al., 2024),                     time seris datasets such as Exchange-S and Exchange-L.
+and Koopa (Liu et al., 2023), as well as 7 generative mod-                        There exists distribution drift phenomenon in these datasets,
+els: TSDiff (Kollovieh et al., 2023), D3 VAE (Li et al.,                          which causes non-linearity and hinders the prediction and
+2022), GRU NVP, GRU MAF, Trans MAF (Rasul et al.,                                 uncertainty modeling. Though diffusion-based and flow-
+2021b), TimeGrad (Rasul et al., 2021a), and CSDI (Tashiro                         based models are theoretically capable of fitting any distribu-
+et al., 2021), in both short-term and long-term probabilis-                       tions, they struggle to construct explict probability transition
+tic forecasting scenarios. The point forecasting models are                       paths to reach such complex destinations. While K 2 VAE
+equipped with gaussian heads to predict the distributions.                        simplifys this difficulty through modeling the time series in
+Detailed descriptions of these models can be found in Ap-                         a linear dynamical system, where the uncertainty is more
+pendix C.2.                                                                       explicit and easier to be modeled.
+Evaluation Metrics. We use two commonly-used metrics                              3) K 2 VAE also shows stable and strong performance with
+CPRS (Continuous Ranked Probability Score) and NMAE                               respect to the varying forecasting horizons–see Table 9 and
+(Normalized Mean Absolute Error) to evaluate the proba-                           Table 10 in Appendix C.5. The performance of most base-
+bilistic forecasts. Detailed descriptions of these metrics can                    lines drops significantly as the forecasting horizon extends,
+be found in Appendix C.3.                                                         while K 2 VAE maintains superiority. One potential reason is
+                                                                                  that K 2 VAE utilizes the KoopmanNet to effectively handle
+4.2. Main Results                                                                 the inherent nonlinearity in long-term forecasting. Another
+                                                                                  reason is that the KalmanNet mitigates the error accumula-
+Comprehensive probabilistic forecasting results are listed in                     tion by integrating diverse information.
+Table 2 and Table 3 with the best in red and the second in
+blue. We have the following observations:
+                                                                                  4.3. Ablation Studies
+1) K 2 VAE outperforms state-of-the-art baselines, show-
+                                                                                  4.3.1. VARIANTS OF KOOPMAN O PERATOR
+ing notable improvements in predictive performance. In
+short-term scenarios, it achieves a 7.3% reduction in CRPS                        We design the local Koopman Operator Kloc obtained by
+and 14.5% reduction in NMAE compared to the second-                               one-step eDMD and a learnable part Kglo . As one-step
+
+
+                                                                              7
+                  A Koopman-Kalman Enhanced Variational AutoEncoder for Probabilistic Time Series Forecasting
+
+eDMD estimates the Kloc through matrix calculation, which
+                                                                                        Table 5. Comparison on different connections in KalmanNet.
+relys on the local quality of the space of measurement func-
+                                                                                        Lower values indicate better performance. Red: the best. L:
+tion. Once the initilization leads to an ill-conditioned topo-                          the forecasting horizon. The full results can be found in Table 13
+logical structure, the one-step eDMD suffers from the nu-                               in Appendix C.6.
+merical calculation error or guides the model to converge in                                 Connections
+                                                                                                                 Metrics
+                                                                                                                           Electricity-L    ETTm1-L      Exchange-S       Solar-S
+                                                                                            in KalmanNet                    (L = 720)       (L = 720)      (L = 30)      (L = 24)
+a wrong direction, which often occurs in long-term proba-                                                        CRPS      0.082±0.011     0.359±0.024   0.015±0.002   0.398±0.005
+                                                                                            w/o Integrator
+bilistic forecasting scenarios and hinders the performance.                                                      NMAE      0.188±0.028     0.442±0.029   0.022±0.001   0.531±0.010
+                                                                                                                 CRPS       0.063±0.007    0.315±0.016   0.011±0.001   0.388±0.006
+To enhance the robustness, we adopt a global learnable                                    w/o skip connection
+                                                                                                                 NMAE       0.131±0.015    0.402±0.030   0.013±0.004   0.511±0.008
+part Kglo to mitigate this phenomenon while capturing the                                  w/o control input
+                                                                                                                 CRPS       0.069±0.005    0.322±0.017   0.013±0.006   0.423±0.005
+                                                                                                                 NMAE       0.142±0.018    0.418±0.022   0.017±0.003   0.560±0.009
+global-shared dynamics. As shown in Table 4, mixed Koop-
+                                                                                                                 CRPS       0.057±0.005    0.294±0.026   0.009±0.001   0.367±0.005
+man Operator K = Kloc + Kglo demonstrates better per-                                           Mixed
+                                                                                                                 NMAE       0.117±0.019    0.373±0.032   0.009±0.001   0.480±0.008
+formance on both short- and long-term tasks while pro-
+viding roubustness to avoid calculation error if Kloc fails.
+Complete experimental results are provided in Table 12 in                               input” gives too little support for KalmanNet to adaptively
+Appendix C.6.                                                                           refine the prediction and process uncertainty. Complete ex-
+                                                                                        perimental results are provided in Table 13 in Appendix C.5.
+
+Table 4. Comparison on different Koopman Operators. Lower val-                          4.3.3. A BLATIONS OF KOOPMAN N ET & K ALMAN N ET
+ues indicate better performance. Red: the best. L: the forecasting
+horizon. The full results can be found in Table 12 in Appendix C.6.                     As the most important modules, the KoopmanNet and
+  Koopman                Electricity-L   ETTm1-L       Exchange-S       Solar-S         KalmanNet jointly contribute to state-of-the-art perfor-
+               Metrics
+  Operator                (L = 720)      (L = 720)       (L = 30)      (L = 24)         mance of K 2 VAE. To evaluate their impactment, we con-
+               CRPS            -             -         0.012±0.002   0.450±0.012
+    Kloc
+               NMAE            -             -         0.014±0.002   0.566±0.015        duct ablation studies and the results are shown in Table 6.
+               CRPS       0.065±0.007    0.311±0.024   0.011±0.001   0.374±0.004
+    Kglo
+               NMAE       0.130±0.024    0.395±0.027   0.013±0.001   0.488±0.008
+                                                                                        It is observed that both the KoopmanNet and KalmanNet
+                CRPS       0.057±0.005 0.294±0.026 0.009±0.001 0.367±0.005
+                                                                                        show indispensability in probabilistic forecasting. Since
+ Kloc + Kglo
+               NMAE 0.117±0.019 0.373±0.032 0.009±0.001 0.480±0.008                     the KoopmanNet ensures the linearization of the modeling,
+ Due to the numerical instability, some results are unavailable and denoted as -.       it shows greater impact in forecasting performance. An-
+                                                                                        other reason is that KalmanNet does not excell at non-linear
+                                                                                        modeling because it is based on the linear kalman filter.
+4.3.2. C ONNECTIONS IN K ALMAN N ET
+We adopt an Integrator to assist the KalmanNet for faster                               Table 6. Ablations on KoopmanNet and KalmanNet. Lower values
+convergence, which potentially helps tune the topological                               indicate better performance. Red: the best. L: the forecasting
+structure of the space of measurement function into the lin-                            horizon. The full results can be found in Table 14 in Appendix C.6.
+ear dynamical system. Specifically, the Integrator integrates                                  Variants         Metrics
+                                                                                                                           Electricity-L    ETTm1-L      Exchange-S       Solar-S
+                                                                                                                            (L = 720)       (L = 720)      (L = 30)      (L = 24)
+the non-linear residual into the control input of KalmanNet,                                                    CRPS       0.074±0.009     0.443±0.034   0.014±0.002   0.385±0.008
+                                                                                           w/o KoopmanNet
+which is proved not to affect the prior of Koopman Theory                                                       NMAE       0.162±0.015     0.601±0.058   0.016±0.001   0.528±0.014
+                                                                                                                CRPS       0.089±0.011     0.398±0.038   0.011±0.001   0.375±0.005
+in Section 3.2. We also make a skip connection between                                     w/o KalmanNet
+                                                                                                                NMAE       0.192±0.023     0.539±0.044   0.012±0.001   0.499±0.009
+Integrator and the KalmanNet for the final prediction, this                                                     CRPS       0.057±0.005     0.294±0.026   0.009±0.001   0.367±0.005
+                                                                                               K 2 VAE
+constraints Integrator predicting residuals from residuals.                                                     NMAE       0.117±0.019     0.373±0.032   0.009±0.001   0.480±0.008
+
+Since the space of the measurement space is optimized to
+converge to a linear system, the Integrator serves as an as-
+sistant and gradually stop helping the model. We showcase                               4.4. Model Efficiency
+the different variants in Table 5, to which only some of the
+                                                                                        We evaluate the model efficiency from three aspects: prob-
+features mentioned above are applied.
+                                                                                        abilistic forecasting performance (CRPS), inference time
+We observe that our adopted Mixed variant outperforms                                   (sec/sample), and max gpu memory (GB). Figure 4 show-
+others, because it provides gains for the KalmanNet, which                              cases a common scenario on Electricity-L (96-96), which re-
+integrates non-linear information for adaption, and provides                            flects the overall relative relationships on above-mentioned
+constraints for the Integrator, which makes full use of it                              three aspects. K 2 VAE achieves best forecasting perfor-
+without destroying the assumptions of Koopman Theory.                                   mance while occupying the minimum gpu memory and hav-
+The variant “w/o skip connection” completely depends on                                 ing the fastest inference speed. One reason is that K 2 VAE
+the linear fitting ability of the KalmanNet, which is hard to                           applies KoopmanNet and KalmanNet, composed of sev-
+disentangle the nonlinear components in the early stages of                             eral lightweight MLPs or linear layers, to efficiently build
+training, thus potentially hindering the modeling of process                            the variational distribution as process uncertainty, thus en-
+uncertainty. On the other hand, the variant “w/o control                                hancing generation capability of K 2 VAE. Another reason
+
+                                                                                    8
+                        A Koopman-Kalman Enhanced Variational AutoEncoder for Probabilistic Time Series Forecasting
+
+        0.4
+                                                                                          memory occupation, and better performance.
+
+       0.31           TSDiff 0.255GB                                                      5.2. VAE for Time Series
+                                                                                          Variational Autoencoders (VAEs) (Kingma & Welling,
+CRPS
+
+
+
+
+       0.22                                                     CSDI 1.411GB
+                                                                                          2014) have found wide applicability across various time
+                                                                                          series tasks. In time series generation, VAEs synthesize
+       0.13       GRU NVP 0.145GB           Trans MAF 0.147GB
+                                                                                          time series by encoding the data into a lower-dimensional
+                                                                                          latent space and then decoding it to recreate similar se-
+                               TimeGrad 0.128GB
+                                                    GRU MAF 0.128GB                       quences, which helps preserve the statistical properties of
+                  K2VAE 0.094GB
+       0.04
+              1            4           16            64          256           1024       the original data, making VAEs valuable for data augmen-
+                               Inference Time (sec/sample)                                tation (Li et al., 2023a; Desai et al., 2021). In time series
+                                                                                          imputation, VAEs recover missing values by learning the
+Figure 4. Model efficiency comparison. All the statistical data                           underlying latent structure of the data (Boquet et al., 2019;
+is obtained on the Electricity-L (T = L = 96). Sample-wise
+                                                                                          Li et al., 2021). By capturing temporal dependencies and
+inference time and max gpu memory is obtained with batch size
+                                                                                          relationships, they help restore incomplete time series with
+equals 1. Lower values of CRPS indicate better performance.
+                                                                                          high accuracy. In time series anomaly detection, VAEs are
+                                                                                          used to learn the expected patterns within time series data
+is that K 2 VAE utilizes the VAE architecture and obeys                                   and flag deviations that indicate anomalous behavior (Huang
+the one-step-generation paradigm, while diffusion-based                                   et al., 2022a; Wang et al., 2024f). In time series forecast-
+or flow-based models have longer probabilistic transition                                 ing, TimeVAE (Desai et al., 2021) and D3 VAE (Li et al.,
+paths, which produces more intermediate results and con-                                  2022) are tailored for short-term probabilistic foercasting
+sumes longer duration. More evidence of model efficiency                                  tasks. Koopa (Liu et al., 2023), as a strong baseline based
+is provided in Table 11 in Appendix C.5.                                                  on Koopman Theory, is tailored for long-term deterministic
+                                                                                          forecasting by adopting multi-scale MLP structures, which
+                                                                                          also falls short in probabilistic forecasting. Compared to
+5. Related Works                                                                          these methods, K 2 VAE is tailored for LPTSF, which con-
+5.1. Probabilistic Time Series Forecasting                                                siders the inherent nonlinearity of time series through a
+                                                                                          KoopmanNet and tackles the error accumulation through a
+Probabilistic forecasting aims to provide the predictive dis-                             KalmanNet, thus enhancing the ability to predict long-term
+tribution of the target variable. With the rapid development                              future distributions. This facilitates better decision-making
+of deep learning, new methods are continually emerging.                                   in dynamic and uncertain environments.
+DeepAR (Salinas et al., 2020) uses recurrent neural net-
+works (RNNs) to model the transitions of hidden states and
+generates a Gaussian distribution for predictions. Following                              6. Conclusion
+the autoregressive paradigm, DeepState (Rangapuram et al.,                                In this work, we propose a VAE-based probabilistic forecast-
+2018) and DSSMF (Li et al., 2019) combine state space                                     ing model called K 2 VAE to solve PTSF. By leveraging the
+models with deep learning to improve forecasting accuracy.                                KoopmanNet, K 2 VAE transforms nonlinear time series into
+MANF (Feng et al., 2024) and ProTran (Tang & Matteson,                                    a linear dynamical system, which allows for a more effec-
+2021) introduced attention-based methods that enhance the                                 tive representation of state transitions and the inherent pro-
+model’s ability to capture long-range dependencies, fur-                                  cess uncertainties. Furthermore, the KalmanNet provides
+ther improving forecasting accuracy. Diffusion models,                                    a solution to model the uncertainty in the linear dynami-
+such as those proposed by TimeGrad (Rasul et al., 2021a),                                 cal system, mitigating the error accumuation in long-term
+TSDiff (Kollovieh et al., 2023), and CSDI (Tashiro et al.,                                forecasting tasks. Through comprehensive experiments,
+2021), approach the forecasting task as a denoising pro-                                  we demonstrate that K 2 VAE not only outperforms exist-
+cess, excelling in handling high-dimensional data. Another                                ing state-of-the-art methods in both short- and long-term
+approach involves using more complex distribution forms,                                  probabilistic forecasting tasks, but also achieves fascinating
+such as normalizing flows (Rasul et al., 2021b), to further                               model efficiency.
+enhance forecasting performance. Compared with RNN-
+based or State Space models, K 2 VAE also autoregressively                                In the future, we hope to continuously study the one-step
+models the time series in a linear dynamical system, but                                  generation paradigm in time series probabilistic modeling to
+mitigates the error accumulation through KalmanNet. Com-                                  further improve the model performance and efficiency. An-
+pared with generative diffusion-based or flow-based models,                               other primary direction is to pionner the exploration of foun-
+K 2 VAE adopts the VAE structure and follows single-step-                                 dation probabilistic time series forecasting models, which
+generation principle, achieves faster inference speed, lower                              can work effectively in zero-shot scenarios.
+
+                                                                                      9
+              A Koopman-Kalman Enhanced Variational AutoEncoder for Probabilistic Time Series Forecasting
+
+Impact Statement                                                     Cirstea, R.-G., Yang, B., Guo, C., Kieu, T., and Pan, S.
+                                                                       Towards spatio-temporal aware traffic time series fore-
+This paper presents work whose goal is to advance the field            casting. In ICDE, pp. 2900–2913, 2022b.
+of Machine Learning. There are many potential societal
+consequences of our work, none which we feel must be                 Cui, K., Liu, S., Feng, W., Deng, X., Gao, L., Cheng, M.,
+specifically highlighted here.                                         Lu, H., and Yang, L. T. Correlation-aware cross-modal at-
+                                                                       tention network for fashion compatibility modeling in ugc
+Acknowledgements                                                       systems. ACM Transactions on Multimedia Computing,
+                                                                       Communications and Applications, 2024a.
+This work was partially supported by National Natural Sci-
+ence Foundation of China (62472174, 62372179). Bin Yang              Cui, K., Tang, W., Zhu, R., Wang, M., Larsen, G. D., Pauca,
+is the corresponding author of the work.                               V. P., Alqahtani, S., Yang, F., Segurado, D., Fine, P.,
+                                                                       et al. Real-time localization and bimodal point pattern
+                                                                       analysis of palms using uav imagery. arXiv preprint
+References                                                             arXiv:2410.11124, 2024b.
+Boquet, G., Vicario, J. L., Morell, A., and Serrano, J. Miss-
+                                                                     Cui, K., Zhu, R., Wang, M., Tang, W., Larsen, G. D., Pauca,
+  ing data in traffic estimation: A variational autoencoder
+                                                                       V. P., Alqahtani, S., Yang, F., Segurado, D., Lutz, D.,
+  imputation method. In ICASSP, pp. 2882–2886, 2019.
+                                                                       et al. Detection and geographic localization of natural
+Box, G. E. and Pierce, D. A. Distribution of residual auto-            objects in the wild: A case study on palms. arXiv preprint
+  correlations in autoregressive-integrated moving average             arXiv:2502.13023, 2025.
+  time series models. Journal of the American statistical
+  Association, 65(332):1509–1526, 1970.                              Dai, T., Wu, B., Liu, P., Li, N., Bao, J., Jiang, Y., and Xia,
+                                                                       S.-T. Periodicity decoupling framework for long-term
+Breiman, L. Random forests. Machine learning, 45:5–32,                 series forecasting. In ICLR, 2024.
+  2001.
+                                                                     Desai, A., Freeman, C., Wang, Z., and Beaver, I. Timevae:
+Campos, D., Kieu, T., Guo, C., Huang, F., Zheng, K., Yang,             A variational auto-encoder for multivariate time series
+  B., and Jensen, C. S. Unsupervised time series outlier               generation. arXiv preprint arXiv:2111.08095, 2021.
+  detection with diversity-driven convolutional ensembles.
+  Proc. VLDB Endow., 15(3):611–623, 2022.                            Fang, Z., Pan, L., Chen, L., Du, Y., and Gao, Y. MDTP:
+                                                                       A multi-source deep traffic prediction framework over
+Campos, D., Zhang, M., Yang, B., Kieu, T., Guo, C., and                spatio-temporal trajectory data. Proc. VLDB Endow., 14
+  Jensen, C. S. Lightts: Lightweight time series classifi-             (8):1289–1297, 2021.
+  cation with adaptive ensemble distillation. Proc. ACM
+  Manag. Data, 1(2):171:1–171:27, 2023.                              Feng, S., Miao, C., Xu, K., Wu, J., Wu, P., Zhang, Y., and
+                                                                       Zhao, P. Multi-scale attention flow for probabilistic time
+Chen, T. and Guestrin, C. Xgboost: A scalable tree boosting
+                                                                       series forecasting. IEEE Trans. Knowl. Data Eng., 36(5):
+  system. In SIGKDD, pp. 785–794, 2016.
+                                                                       2056–2068, 2024.
+Chen, Y., Huang, X., Zhang, Q., Li, W., Zhu, M., Yan, Q., Li,
+  S., Chen, H., Hu, H., Yang, J., et al. Gim: A million-scale        Gao, H., Shen, W., Qiu, X., Xu, R., Yang, B., and Hu, J. Ssd-
+  benchmark for generative image manipulation detection                ts: Exploring the potential of linear state space models for
+  and localization. arXiv preprint arXiv:2406.16531, 2024.             diffusion models in time series imputation. In SIGKDD,
+                                                                       2025.
+Chen, Y., Huang, S., Cheng, Y., Chen, P., Rao, Z., Shu, Y.,
+  Yang, B., Pan, L., and Guo, C. AimTS: Augmented series             Godahewa, R., Bergmeir, C., Webb, G. I., Hyndman, R. J.,
+  and image contrastive learning for time series classifica-           and Montero-Manso, P. Monash time series forecasting
+  tion. In ICDE, 2025.                                                 archive. arXiv preprint arXiv:2105.06643, 2021.
+
+Chen, Z., Ding, L., Chu, Z., Qi, Y., Huang, J., and Wang, H.         Guo, C., Yang, B., Andersen, O., Jensen, C. S., and Torp, K.
+  Monotonic neural ordinary differential equation: Time-               Ecomark 2.0: empowering eco-routing with vehicular en-
+  series forecasting for cumulative data. In CIKM, pp. 4523–           vironmental models and actual vehicle fuel consumption
+  4529, 2023.                                                          data. GeoInformatica, 19:567–599, 2015.
+
+Cirstea, R., Guo, C., Yang, B., Kieu, T., Dong, X., and Pan,         Higgins, I., Matthey, L., Pal, A., Burgess, C. P., Glorot, X.,
+  S. Triformer: Triangular, variable-specific attentions for           Botvinick, M. M., Mohamed, S., and Lerchner, A. beta-
+  long sequence multivariate time series forecasting. In               vae: Learning basic visual concepts with a constrained
+  IJCAI, pp. 1994–2001, 2022a.                                         variational framework. ICLR (Poster), 3, 2017.
+
+                                                                10
+              A Koopman-Kalman Enhanced Variational AutoEncoder for Probabilistic Time Series Forecasting
+
+Hu, S., Zhao, K., Qiu, X., Shu, Y., Hu, J., Yang, B., and            Lan, Y. and Mezić, I. Linearization in the large of nonlinear
+  Guo, C. Multirc: Joint learning for time series anomaly              systems and koopman operator spectrum. Physica D:
+  prediction and detection with multi-scale reconstructive             Nonlinear Phenomena, 242(1):42–53, 2013.
+  contrast. arXiv preprint arXiv:2410.15997, 2024.
+                                                                     Li, H., Yu, S., and Principe, J. Causal recurrent variational
+Hu, Y., Liu, P., Zhu, P., Cheng, D., and Dai, T. Adap-                 autoencoder for medical time series generation. In AAAI,
+  tive multi-scale decomposition framework for time series             volume 37, pp. 8562–8570, 2023a.
+  forecasting. In AAAI, 2025a.
+                                                                     Li, J., Ren, W., and Han, M. Variational auto-encoders
+Hu, Y., Zhang, G., Liu, P., Lan, D., Li, N., Cheng, D., Dai,
+                                                                       based on the shift correction for imputation of specific
+ T., Xia, S.-T., and Pan, S. Timefilter: Patch-specific
+                                                                       missing in multivariate time series. Measurement, 186:
+  spatial-temporal graph filtration for time series forecast-
+                                                                       110055, 2021.
+  ing. ICML, 2025b.
+Huang, Q., Shen, L., Zhang, R., Ding, S., Wang, B., Zhou,            Li, L., Yan, J., Yang, X., and Jin, Y. Learning interpretable
+  Z., and Wang, Y. Crossgnn: Confronting noisy multi-                  deep state space model for probabilistic time series fore-
+ variate time series via cross interaction refinement. In              casting. In IJCAI, pp. 2901–2908, 2019.
+ NeurIPS, pp. 46885–46902, 2023.
+                                                                     Li, Y., Lu, X., Wang, Y., and Dou, D. Generative time series
+Huang, T., Chen, P., and Li, R. A semi-supervised vae                   forecasting with diffusion, denoise, and disentanglement.
+  based active anomaly detection framework in multivariate             Advances in Neural Information Processing Systems, 35:
+  time series for online systems. In WWW, pp. 1797–1806,                23009–23022, 2022.
+  2022a.
+                                                                     Li, Y., Wang, H., Li, Z., Wang, S., Dev, S., and Zuo, G.
+Huang, X., Yang, Y., Wang, Y., Wang, C., Zhang, Z., Xu,                Daanet: Dual attention aggregating network for salient
+ J., Chen, L., and Vazirgiannis, M. Dgraph: A large-scale              object detection. In 2023 IEEE International Conference
+  financial dataset for graph anomaly detection. In NeurIPS,           on Robotics and Biomimetics (ROBIO), pp. 1–7, 2023b.
+  pp. 22765–22777, 2022b.
+                                                                     Li, Y., Wang, H., Xu, J., Ma, Z., Wu, P., Wang, S., and
+Hyndman, R., Koehler, A. B., Ord, J. K., and Snyder, R. D.
+                                                                       Dev, S. CP2M: Clustered-Patch-Mixed Mosaic Augmen-
+ Forecasting with exponential smoothing: the state space
+                                                                       tation for Aerial Image Segmentation. arXiv preprint
+  approach. 2008.
+                                                                       arXiv:2501.15389, 2025a.
+Jing, P., Cui, K., Guan, W., Nie, L., and Su, Y. Category-
+   aware multimodal attention network for fashion compati-           Li, Y., Wang, H., Xu, J., Wu, P., Xiao, Y., Wang, S., and Dev,
+   bility modeling. IEEE Transactions on Multimedia, 25:                S. DDUNet: Dual Dynamic U-Net for Highly-Efficient
+   9120–9131, 2023.                                                     Cloud Segmentation. arXiv preprint arXiv:2501.15385,
+                                                                        2025b.
+Jing, P., Cui, K., Zhang, J., Li, Y., and Su, Y. Multimodal
+   high-order relationship inference network for fashion             Li, Z., Qiu, X., Chen, P., Wang, Y., Cheng, H., Shu, Y.,
+   compatibility modeling in internet of multimedia things.            Hu, J., Guo, C., Zhou, A., Jensen, C. S., and Yang, B.
+   IEEE Internet of Things Journal, 11(1):353–365, 2024.               TSMF-Bench: Comprehensive and unified benchmark-
+                                                                       ing of foundation models for time series forecasting. In
+Ke, G., Meng, Q., Finley, T., Wang, T., Chen, W., Ma,                  SIGKDD, 2025c.
+  W., Ye, Q., and Liu, T.-Y. Lightgbm: A highly efficient
+  gradient boosting decision tree. Advances in Neural In-            Lin, S., Lin, W., Wu, W., Zhao, F., Mo, R., and Zhang, H.
+  formation Processing Systems, 30, 2017.                              Segrnn: Segment recurrent neural network for long-term
+                                                                       time series forecasting. arXiv preprint arXiv:2308.11200,
+Kingma, D. P. and Welling, M. Auto-encoding variational
+                                                                       2023.
+  bayes. In ICLR, 2014.
+Kollovieh, M., Ansari, A. F., Bohlke-Schneider, M.,                  Lin, S., Lin, W., Wu, K., Wang, S., Xu, M., and Wang,
+  Zschiegner, J., Wang, H., and Wang, Y. Predict, refine,              J. Z. Cocv: A compression algorithm for time-series data
+  synthesize: Self-guiding diffusion models for probabilis-            with continuous constant values in iot-based monitoring
+  tic time series forecasting. In NeurIPS, 2023.                       systems. Internet of Things, 25:101049, 2024a.
+
+Koopman, B. O. Hamiltonian systems and transformation                Lin, S., Lin, W., Wu, W., Chen, H., and Yang, J. SparseTSF:
+  in hilbert space. Proceedings of the National Academy of             Modeling long-term time series forecasting with 1k pa-
+  Sciences, 17(5):315–318, 1931.                                       rameters. In ICML, pp. 30211–30226, 2024b.
+
+                                                                11
+              A Koopman-Kalman Enhanced Variational AutoEncoder for Probabilistic Time Series Forecasting
+
+Lin, S., Lin, W., Xinyi, H., Wu, W., Mo, R., and Zhong,                  Pan, Z., Sharma, A., Hu, J. Y.-C., Liu, Z., Li, A., Liu,
+  H. Cyclenet: Enhancing time series forecasting through                   H., Huang, M., and Geng, T. Ising-traffic: Using ising
+  modeling periodic patterns. In NeurIPS, 2024c.                           machine learning to predict traffic congestion under un-
+                                                                           certainty. In AAAI, volume 37, pp. 9354–9363, 2023a.
+Lin, S., Lin, W., Zhao, F., and Chen, H. Benchmarking
+  and revisiting time series forecasting methods in cloud                Pan, Z., Wang, Y., Zhang, Y., Yang, S. B., Cheng, Y., Chen,
+  workload prediction. Cluster Computing, 28(1):71, 2025.                  P., Guo, C., Wen, Q., Tian, X., Dou, Y., et al. Magicscaler:
+                                                                           Uncertainty-aware, predictive autoscaling. In Proc. VLDB
+Liu, C., Xu, Q., Miao, H., Yang, S., Zhang, L., Long, C.,                  Endow., 2023b.
+  Li, Z., and Zhao, R. Timecma: Towards llm-empowered
+  multivariate time series forecasting via cross-modality                Pan, Z., Wang, Y., Zhang, Y., Yang, S. B., Cheng, Y., Chen,
+  alignment. In AAAI, volume 39, pp. 18780–18788, 2025a.                   P., Guo, C., Wen, Q., Tian, X., Dou, Y., et al. Magicscaler:
+                                                                           Uncertainty-aware, predictive autoscaling. Proc. VLDB
+Liu, P., Guo, H., Dai, T., Li, N., Bao, J., Ren, X., Jiang,                Endow., 16(12):3808–3821, 2023c.
+  Y., and Xia, S.-T. Calf: Aligning llms for time series
+                                                                         Paszke, A., Gross, S., Massa, F., Lerer, A., Bradbury, J.,
+  forecasting via cross-modal fine-tuning. AAAI, 39(18):
+                                                                           Chanan, G., Killeen, T., Lin, Z., Gimelshein, N., Antiga,
+  18915–18923, 2025b.
+                                                                           L., Desmaison, A., Köpf, A., Yang, E. Z., DeVito, Z.,
+Liu, P., Wu, B., Hu, Y., Li, N., Dai, T., Bao, J., and Xia, S.-T.          Raison, M., Tejani, A., Chilamkurthy, S., Steiner, B.,
+  Timebridge: Non-stationarity matters for long-term time                  Fang, L., Bai, J., and Chintala, S. Pytorch: An imperative
+  series forecasting. In ICML, 2025c.                                      style, high-performance deep learning library. In NeurIPS,
+                                                                           pp. 8024–8035, 2019.
+Liu, Q. and Paparrizos, J. The elephant in the room: Towards
+  a reliable time-series anomaly detection benchmark. In                 Pu, Y., Gan, Z., Henao, R., Yuan, X., Li, C., Stevens, A.,
+  NeurIPS, 2024.                                                           and Carin, L. Variational autoencoder for deep learn-
+                                                                           ing of images, labels and captions. Advances in neural
+Liu, Y., Li, C., Wang, J., and Long, M. Koopa: Learning non-               information processing systems, 29, 2016.
+  stationary time series dynamics with koopman predictors.
+                                                                         Qiu, X., Hu, J., Zhou, L., Wu, X., Du, J., Zhang, B., Guo,
+  Advances in neural information processing systems, 36:
+                                                                           C., Zhou, A., Jensen, C. S., Sheng, Z., and Yang, B. TFB:
+  12271–12290, 2023.
+                                                                           towards comprehensive and fair benchmarking of time
+Liu, Y., Hu, T., Zhang, H., Wu, H., Wang, S., Ma, L.,                      series forecasting methods. Proc. VLDB Endow., 17(9):
+  and Long, M. itransformer: Inverted transformers are                     2363–2377, 2024.
+  effective for time series forecasting. In ICLR, 2024.                  Qiu, X., Cheng, H., Wu, X., Hu, J., and Guo, C. A com-
+                                                                           prehensive survey of deep learning for multivariate time
+Matheson, J. E. and Winkler, R. L. Scoring rules for contin-
+                                                                           series forecasting: A channel strategy perspective. arXiv
+ uous probability distributions. Management science, 22
+                                                                           preprint arXiv:2502.10721, 2025a.
+ (10):1087–1096, 1976.
+                                                                         Qiu, X., Li, X., Pang, R., Pan, Z., Wu, X., Yang, L., Hu,
+Miao, H., Liu, Z., Zhao, Y., Guo, C., Yang, B., Zheng,
+                                                                           J., Shu, Y., Lu, X., Yang, C., Guo, C., Zhou, A., Jensen,
+ K., and Jensen, C. S. Less is more: Efficient time se-
+                                                                           C. S., and Yang, B. Easytime: Time series forecasting
+ ries dataset condensation via two-fold modal matching.
+                                                                           made easy. In ICDE, 2025b.
+ PVLDB, 18(2):226–238, 2024a.
+                                                                         Qiu, X., Li, Z., Qiu, W., Hu, S., Zhou, L., Wu, X., Li,
+Miao, H., Zhao, Y., Guo, C., Yang, B., Zheng, K., Huang, F.,               Z., Guo, C., Zhou, A., Sheng, Z., Hu, J., Jensen, C. S.,
+ Xie, J., and Jensen, C. S. A unified replay-based contin-                 and Yang, B. TAB: Unified benchmarking of time series
+ uous learning framework for spatio-temporal prediction                    anomaly detection methods. In Proc. VLDB Endow.,
+ on streaming data. In ICDE, pp. 1050–1062, 2024b.                         2025c.
+Miao, H., Xu, R., Zhao, Y., Wang, S., Wang, J., Yu, P. S.,               Qiu, X., Wu, X., Lin, Y., Guo, C., Hu, J., and Yang, B.
+ and Jensen, C. S. A parameter-efficient federated frame-                  DUET: Dual clustering enhanced multivariate time series
+ work for streaming time series anomaly detection via                      forecasting. In SIGKDD, pp. 1185–1196, 2025d.
+ lightweight adaptation. TMC, 2025.
+                                                                         Rangapuram, S. S., Seeger, M. W., Gasthaus, J., Stella, L.,
+Nie, Y., Nguyen, N. H., Sinthong, P., and Kalagnanam, J.                   Wang, Y., and Januschowski, T. Deep state space models
+  A time series is worth 64 words: Long-term forecasting                   for time series forecasting. In NeurIPS, pp. 7796–7805,
+  with transformers. In ICLR, 2023.                                        2018.
+
+                                                                    12
+              A Koopman-Kalman Enhanced Variational AutoEncoder for Probabilistic Time Series Forecasting
+
+Rasul, K., Seward, C., Schuster, I., and Vollgraf, R. Au-              Wang, H., Chen, Z., Liu, Z., Pan, L., Xu, H., Liao, Y., Li, H.,
+  toregressive denoising diffusion models for multivariate              and Liu, X. Spot-i: Similarity preserved optimal transport
+  probabilistic time series forecasting. In ICML, volume                for industrial iot data imputation. IEEE Transactions on
+  139, pp. 8857–8868, 2021a.                                            Industrial Informatics, 2024c.
+
+Rasul, K., Sheikh, A., Schuster, I., Bergmann, U. M., and              Wang, H., Wang, Z., Niu, Y., Liu, Z., Li, H., Liao, Y., Huang,
+  Vollgraf, R. Multivariate probabilistic time series forecast-         Y., and Liu, X. An accurate and interpretable framework
+  ing via conditioned normalizing flows. In ICLR, 2021b.                for trustworthy process monitoring. IEEE Trans. Artif.
+                                                                        Intell., 5(5):2241–2252, 2024d.
+Salinas, D., Flunkert, V., Gasthaus, J., and Januschowski,
+  T. Deepar: Probabilistic forecasting with autoregressive             Wang, H., Chen, Z., Zhang, H., Li, Z., Pan, L., Li, H., and
+  recurrent networks. International journal of forecasting,             Gong, M. Debiased recommendation via wasserstein
+  36(3):1181–1191, 2020.                                                causal balancing. ACM Transactions on Information Sys-
+                                                                        tems, 2025a.
+Schmid, P. J. Dynamic mode decomposition of numerical
+                                                                       Wang, J., Zhang, Z., He, Y., Song, Y., Shi, T., Li, Y., Xu, H.,
+  and experimental data. Journal of fluid mechanics, 656:
+                                                                        Wu, K., Qian, G., Chen, Q., et al. Enhancing code llms
+  5–28, 2010.
+                                                                        with reinforcement learning in code generation. arXiv
+Sezer, O. B., Gudelek, M. U., and Özbayoglu, A. M. Fi-                 preprint arXiv:2412.20367, 2024e.
+  nancial time series forecasting with deep learning : A               Wang, Y., Qiu, Y., Shu, Y., Rao, Z., Pan, L., Yang, B., and
+  systematic literature review: 2005-2019. Appl. Soft Com-              Chenjuan, G. Lightgts: A lightweight general time series
+  put., 90:106181, 2020.                                                forecasting model. In ICML, 2025b.
+Simon, D. Kalman filtering. Embedded systems program-                  Wang, Y., Qiu, Y., Zhao, k., Shu, Y., Rao, Z., Pan, L.,
+  ming, 14(6):72–79, 2001.                                              Yang, B., and Chenjuan, G. Towards a general time
+                                                                        series forecasting model with unified representation and
+Sun, Y., Xie, Z., Wang, H., Huang, X., and Hu, Q. Solar                 adaptive transfer. In ICML, 2025c.
+  wind speed prediction via graph attention network. Space
+  Weather, 20(7), 2022.                                                Wang, Z., Pei, C., Ma, M., Wang, X., Li, Z., Pei, D., Rajmo-
+                                                                        han, S., Zhang, D., Lin, Q., Zhang, H., et al. Revisiting
+Tang, B. and Matteson, D. S. Probabilistic transformer for              vae for unsupervised time series anomaly detection: A
+  time series analysis. In NeurIPS, pp. 23592–23608, 2021.              frequency perspective. In WWW, pp. 3096–3105, 2024f.
+
+Tashiro, Y., Song, J., Song, Y., and Ermon, S. CSDI: condi-            Welch, G. An introduction to the kalman filter. 1995.
+  tional score-based diffusion models for probabilistic time
+  series imputation. In NeurIPS, pp. 24804–24816, 2021.                Wu, H., Hu, T., Liu, Y., Zhou, H., Wang, J., and Long, M.
+                                                                        Timesnet: Temporal 2d-variation modeling for general
+Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones,             time series analysis. In ICLR, 2023a.
+  L., Gomez, A. N., Kaiser, L., and Polosukhin, I. Attention
+                                                                       Wu, W., Qiu, X., Song, S., Huang, X., Ma, F., and Xiao, J.
+  is all you need. In NeurIPS, pp. 5998–6008, 2017.
+                                                                        Prompt categories cluster for weakly supervised semantic
+Wang, C., Zhuang, Z., Qi, Q., Wang, J., Wang, X., Sun, H.,              segmentation. arXiv preprint arXiv:2412.13823, 2024a.
+ and Liao, J. Drift doesn’t matter: Dynamic decomposition              Wu, W., Dai, T., Chen, Z., Huang, X., Ma, F., and Xiao,
+ with diffusion reconstruction for unstable multivariate                J. Generative prompt controlled diffusion for weakly
+ time series anomaly detection. In NeurIPS, pp. 10758–                  supervised semantic segmentation. Neurocomputing, pp.
+ 10774, 2023.                                                           130103, 2025a.
+Wang, H., Chen, Z., Liu, Z., Li, H., Yang, D., Liu, X., and            Wu, W., Song, S., Qiu, X., Huang, X., Ma, F., and Xiao,
+ Li, H. Entire space counterfactual learning for reliable               J. Image fusion for cross-domain sequential recommen-
+ content recommendations. IEEE Trans. Autom. Sci. Eng.,                 dation. In Companion Proceedings of the ACM Web
+ pp. 1–12, 2024a.                                                       Conference 2025, 2025b.
+
+Wang, H., Chen, Z., Liu, Z., Li, H., Yang, D., Liu, X.,                Wu, X., Zhang, D., Zhang, M., Guo, C., Yang, B., and
+ and Li, H. Entire space counterfactual learning for reli-              Jensen, C. S. AutoCTS+: Joint neural architecture and
+ able content recommendations. IEEE Transactions on                     hyperparameter search for correlated time series forecast-
+ Information Forensics and Security, 2024b.                             ing. Proc. ACM Manag. Data, 1(1):97:1–97:26, 2023b.
+
+                                                                  13
+              A Koopman-Kalman Enhanced Variational AutoEncoder for Probabilistic Time Series Forecasting
+
+Wu, X., Wu, X., Yang, B., Zhou, L., Guo, C., Qiu, X., Hu,              Yu, X., Elazab, A., Ge, R., Jin, H., Jiang, X., Jia, G., Wu,
+ J., Sheng, Z., and Jensen, C. S. AutoCTS++: zero-shot                   Q., Shi, Q., and Wang, C. Ich-scnet: Intracerebral hemor-
+ joint neural architecture and hyperparameter search for                 rhage segmentation and prognosis classification network
+ correlated time series forecasting. The VLDB Journal, 33                using clip-guided sam mechanism. In 2024 IEEE Inter-
+ (5):1743–1770, 2024b.                                                   national Conference on Bioinformatics and Biomedicine
+                                                                         (BIBM), pp. 2795–2800, 2024b.
+Wu, X., Qiu, X., Li, Z., Wang, Y., Hu, J., Guo, C., Xiong,
+ H., and Yang, B. CATCH: Channel-aware multivariate                    Yu, X., Li, X., Ge, R., Wu, S., Elazab, A., Zhu, J., Zhang,
+ time series anomaly detection via frequency patching. In                L., Jia, G., Xu, T., Wan, X., et al. Ichpro: Intracerebral
+ ICLR, 2025c.                                                            hemorrhage prognosis classification via joint-attention
+                                                                         fusion-based 3d cross-modal network. In 2024 IEEE
+Wu, X., Wu, X., Zhang, D., Zhang, M., Guo, C., Yang,                     International Symposium on Biomedical Imaging (ISBI),
+ B., and Jensen, C. S. Fully automated correlated time                   pp. 1–5, 2024c.
+ series forecasting in minutes. In Proc. VLDB Endow.,
+                                                                       Yu, X., Elazab, A., Ge, R., Zhu, J., Zhang, L., Jia, G., Wu,
+ volume 18, pp. 144–157, 2025d.
+                                                                         Q., Wan, X., Li, L., and Wang, C. Ich-prnet: a cross-
+Xu, Z., Zeng, A., and Xu, Q. FITS: modeling time series                  modal intracerebral haemorrhage prognostic prediction
+ with 10k parameters. In ICLR, 2024.                                     method using joint-attention interaction mechanism. Neu-
+                                                                         ral Networks, 184:107096, 2025b.
+Yang, S. B., Guo, C., Hu, J., Tang, J., and Yang, B. Un-
+                                                                       Zeng, A., Chen, M., Zhang, L., and Xu, Q. Are transformers
+  supervised path representation learning with curriculum
+                                                                         effective for time series forecasting? In AAAI, volume 37,
+  negative sampling. In IJCAI, pp. 3286–3292, 2021.
+                                                                         pp. 11121–11128, 2023.
+Yang, S. B., Guo, C., and Yang, B. Context-aware path                  Zhang, J., Wen, X., Zhang, Z., Zheng, S., Li, J., and Bian,
+  ranking in road networks. IEEE Trans. Knowl. Data Eng.,                J. ProbTS: Benchmarking point and distributional fore-
+  34(7):3153–3168, 2022.                                                 casting across diverse prediction horizons. In NeurIPS,
+                                                                         2024a.
+Yao, Y., Li, D., Jie, H., Chen, L., Li, T., Chen, J., Wang, J.,
+  Li, F., and Gao, Y. Simplets: An efficient and universal             Zhang, Q. and Qi, Y. Can mllms guide weakly-supervised
+  model selection framework for time series forecasting.                 temporal action localization tasks?   arXiv preprint
+  Proc. VLDB Endow., 16(12):3741–3753, 2023.                             arXiv:2411.08466, 2024.
+
+Yao, Y., Jie, H., Chen, L., Li, T., Gao, Y., and Wen, S.               Zhang, Q., Liu, X., Li, W., Chen, H., Liu, J., Hu, J., Xiong,
+  Tsec: An efficient and effective framework for time series             Z., Yuan, C., and Wang, Y. Distilling semantic priors from
+  classification. In ICDE, pp. 1394–1406, 2024.                          sam to efficient image restoration models. In Proceedings
+                                                                         of the IEEE/CVF Conference on Computer Vision and
+Yi, Q., He, Y., Wang, J., Song, X., Qian, S., Zhang, M.,                 Pattern Recognition, pp. 25409–25419, 2024b.
+  Sun, L., and Shi, T. Score: Story coherence and re-
+  trieval enhancement for ai narratives. arXiv preprint                Zhang, Q., Qi, Y., Tang, X., Fang, J., Lin, X., Zhang, K.,
+  arXiv:2503.23512, 2025.                                                and Yuan, C. Imdprompter: Adapting sam to image
+                                                                         manipulation detection by cross-view automated prompt
+Yu, C., Wang, F., Shao, Z., Sun, T., Wu, L., and Xu, Y. Ds-              learning. arXiv preprint arXiv:2502.02454, 2025a.
+  former: A double sampling transformer for multivariate
+                                                                       Zhang, Q., Qi, Y., Tang, X., Yuan, R., Lin, X., Zhang,
+  time series long-term prediction. In CIKM, pp. 3062–
+                                                                         K., and Yuan, C. Rethinking pseudo-label guided learn-
+  3072, 2023.
+                                                                         ing for weakly supervised temporal action localization
+                                                                         from the perspective of noise correction. arXiv preprint
+Yu, C., Wang, F., Shao, Z., Qian, T., Zhang, Z., Wei, W.,
+                                                                         arXiv:2501.11124, 2025b.
+  and Xu, Y. Ginar: An end-to-end multivariate time se-
+  ries forecasting model suitable for variable missing. In             Zhao, K., Guo, C., Cheng, Y., Han, P., Zhang, M., and Yang,
+  SIGKDD, pp. 3989–4000, 2024a.                                          B. Multiple time series forecasting with dynamic graph
+                                                                         modeling. Proc. VLDB Endow., 17(4):753–765, 2023.
+Yu, C., Wang, F., Shao, Z., Qian, T., Zhang, Z., Wei, W., An,
+  Z., Wang, Q., and Xu, Y. Ginar+: A robust end-to-end                 Zhou, H., Zhang, S., Peng, J., Zhang, S., Li, J., Xiong, H.,
+  framework for multivariate time series forecasting with                and Zhang, W. Informer: Beyond efficient transformer
+  missing values. IEEE Transactions on Knowledge and                     for long sequence time-series forecasting. In AAAI, vol-
+  Data Engineering, pp. 1–14, 2025a.                                     ume 35, pp. 11106–11115, 2021.
+
+                                                                  14
+              A Koopman-Kalman Enhanced Variational AutoEncoder for Probabilistic Time Series Forecasting
+
+A. Theoretical Analyses
+A.1. The Stability of KalmanNet
+Since the proposed KalmanNet works in a data-driven manner, the floating-point operation error may cause the covariance
+matrix P losing positive definiteness, which often occurs in the step (21). To mitigate this, we utilize a numerically stable
+form for this step.
+Theorem A.1. The positive-definiteness of covariance matrix Pk during the update step Pk = (I − Kk Hk )P̂k can be
+retained through a numerically stable form:
+                                                        1
+                                                          (Pk + PTk ),
+                                                       Pk =                                                             (30)
+                                                        2
+                                   Pdual
+                                    k    = (I − Kk Hk )P̂k (I − Kk Hk )T + Kk Rk KkT                                    (31)
+
+Proof. The goal is to demonstrate the equivalence of the numerically stable form and original form: Pdual
+                                                                                                     k    = Pk .
+                         Pdual
+                          k    = (I − Kk Hk )P̂k (I − Kk Hk )T + Kk Rk KkT ,
+                               = (I − Kk Hk )P̂k − (I − Kk Hk )P̂k HkT KkT + Kk Rk KkT ,
+                               = (I − Kk Hk )P̂k − P̂k HkT KkT + Kk Hk P̂k HkT KkT + Kk Rk KkT ,
+                               = (I − Kk Hk )P̂k − P̂k HkT KkT + Kk (Hk P̂k HkT + Rk )KkT ,
+                           Kk = P̂k HkT (Hk P̂k HkT + R)−1 ,
+                         Pdual
+                          k    = (I − Kk Hk )P̂k − P̂k HkT KkT + P̂k HkT KkT ,
+                               = (I − Kk Hk )P̂k = Pk ,
+Pdual
+ k    is numerically equivalent to the original Pk .
+
+where (30) ensures the symmetry, (31) stabilizes the positive-definiteness by decomposing the formula into the sum of two
+positive definite terms, which better ensures positive definiteness during floating operation.
+
+A.2. The Convergence of K 2 VAE
+Since K 2 VAE models a linear dynamical system in the measurement space where the Koopman Operator serves as the state
+transition equation, we hope that the convergence state of the KalmanNet does not violate the assumptions of Koopman
+Theory. In K 2 VAE, we meticulously design the KalmanNet by making it gradually converge to the Koopman Operator in
+the forecasting horizon.
+Theorem A.2. When U → 0, the state transition equation of the KalmanNet gradually converges to the Koopman Operator.
+
+Proof. Under the assumptions of Koopman Theory, uk → 0 means the linear system constructed by Koopman Operator has
+little bias in the current measurement space, which leads to high performance in prediction. Meanwhile, the Predict and
+Update Steps of zt are converted to:
+                                         Predict: ẑk = Azk−1                                                           (32)
+                                                                  T          T        −1
+                                        Update: Kk = P̂k H (H P̂k H + R)                   ,                            (33)
+                                                       zk = ẑk + Kk (x̂H
+                                                                        k − H ẑk )                                     (34)
+In this basic case, the state transition equation obeys the basic assumptions of Koopman Theory and A can be treated as a
+“fine-tuned” Koopman Operator K which is enhanced by the Kalman gain and has stronger generalization ability.
+We then consider the special case that KalmanNet fully relys on the observation x̂H
+                                                                                  k from the linear system constructed by
+Koopman Operator K, thus H → I, A → 0, R → 0, the Predict and Update Steps are converted to:
+                                                       Predict: ẑk = 0                                                 (35)
+                                                       Update:    zk = x̂H
+                                                                         k                                              (36)
+The system constructed by KalmanNet can be treated as zt = Kzt−1 equivalent to the original Koopman Operator.
+
+                                                                 15
+              A Koopman-Kalman Enhanced Variational AutoEncoder for Probabilistic Time Series Forecasting
+
+B. Related Works
+B.1. Time Series Forecasting
+Time series forecasting (TSF) predicts future observations based on historical observations. TSF methods are mainly
+categorized into three distinct approaches: (1) statistical learning-based methods, (2) machine learning-based methods, and
+(3) deep learning-based methods. Early TSF methods primarily rely on statistical learning approaches such as ARIMA (Box
+& Pierce, 1970), ETS (Hyndman et al., 2008), and VAR (Godahewa et al., 2021). With advancements in machine learning,
+methods like XGBoost (Chen & Guestrin, 2016), Random Forests (Breiman, 2001), and LightGBM (Ke et al., 2017) gain
+popularity for handling nonlinear patterns. However, these methods still require manual feature engineering and model
+design. Recently, deep learning has made impressive progress in natural language processing (Chen et al., 2024; Zhang & Qi,
+2024; Wang et al., 2024e; Wu et al., 2024a; 2025a), computer vision (Zhang et al., 2025b; 2024b; Wu et al., 2025b; Cui et al.,
+2024b; Yu et al., 2024b; Li et al., 2025a;b; Yu et al., 2024c), multimodal (Zhang et al., 2025a; Cui et al., 2024a; Jing et al.,
+2023; 2024), and other aspects (Wang et al., 2025a; Yu et al., 2025b; Cui et al., 2025; Yi et al., 2025; Li et al., 2023b; Miao
+et al., 2024b; Wu et al., 2023b; Zhao et al., 2023; Chen et al., 2025). Studies have shown that learned features may perform
+better than human-designed features (Qiu et al., 2025b;a; Liu et al., 2025b; Yu et al., 2024a). Leveraging the representation
+learning of deep neural networks (DNNs), many deep learning-based methods emerge. TimesNet (Wu et al., 2023a) and
+SegRNN (Lin et al., 2023) model time series as vector sequences, using CNNs or RNNs to capture temporal dependencies.
+Additionally, Transformer architectures, including Informer (Zhou et al., 2021), Dsformer (Yu et al., 2023), TimeFilter (Hu
+et al., 2025b), TimeBridge (Liu et al., 2025c), PDF (Dai et al., 2024), Triformer (Cirstea et al., 2022a), PatchTST (Nie et al.,
+2023), ROSE (Wang et al., 2025c), LightGTS (Wang et al., 2025b), and MagicScaler (Pan et al., 2023b) capture complex
+relationships between time points more accurately, significantly improving forecasting performance. MLP-based methods,
+including DUET (Qiu et al., 2025d), AMD (Hu et al., 2025a), SparseTSF (Lin et al., 2024b), CycleNet (Lin et al., 2024c),
+NLinear (Zeng et al., 2023), and DLinear (Zeng et al., 2023), adopt simpler architectures with fewer parameters but still
+achieve highly competitive forecasting accuracy.
+
+C. Experimental Details
+C.1. Datasets
+In order to comprehensively evaluate the performance of K 2 VAE, we conduct experiments on 8 datasets of short-term
+forecasting and 9 datasets of long-term forecasting under the framework of ProbTS (Zhang et al., 2024a), a comprehensive
+benchmark used to evaluate probabilistic forecasting tasks. Specifically, we use the datasets ETTh1-S, ETTh2-S, ETTm1-S,
+ETTm2-S, Electricity-S, Solar-S, Traffic-S, and Exchange-S for short-term forecasting, of which the context length is
+equivalent to forecasting horizon with T = L = 30 for Exchange-S and T = L = 24 for the others. For long-term
+forecasting, we use the datasets ETTh1-L, ETTh2-L, ETTm1-L, ETTm2-L, Electricity-L, Traffic-L, Exchange-L, Weather-L,
+and ILI-L with prediction length L ∈ {24, 36, 48, 60} for ILI-L and L ∈ {96, 192, 336, 720} for the others. Note that we
+fix the context length of all the models with T = 36 for ILI-L and T = 96 for the others to ensure a fair comparison.
+Please note that although datasets with the same prefix may appear similar, they are not necessarily the same. For example,
+Electricity-L and Electricity-S are not the same dataset, despite both having the prefix “Electricity.” The datasets we use
+are all derived from the authoritative probabilistic forecasting benchmark, ProbTS. Furthermore, due to the differences in
+long-term and short-term tasks, the datasets used for long-term and short-term forecasting in ProbTS and K 2 VAE are also
+different. Table 7 lists statistics of the multivariate time series datasets.
+
+C.2. Baselines
+In the realm of probabilistic time series forecasting, numerous models have surfaced in recent years. Following the
+experimental setting in ProbTS, we compare K 2 VAE with 11 strong baselines including 4 point forecasting models: FITS,
+PatchTST, iTransformer, Koopa, and 7 generative models: TSDiff, D3 VAE, GRU NVP, GRU MAF, Trans MAF, TimeGrad,
+CSDI on both short-term and long-term probabilistic forecasting scenarios. The specific code repositories for each of these
+models–see Table 8.
+
+C.3. Evaluation Metrics
+We use two commonly-used metrics NMAE (Normalized Mean Absolute Error) and CPRS (Continuous Ranked Probability
+Score) in ProbTS (Zhang et al., 2024a) to evaluate the probabilistic forecasts.
+
+                                                              16
+               A Koopman-Kalman Enhanced Variational AutoEncoder for Probabilistic Time Series Forecasting
+
+
+                                                    Table 7. Dataset Summary.
+  Horizon           Dataset       #var.   range        freq.     timesteps      Description
+                                            +
+                 ETTh1/h2-L        7       R           H             17,420     Electricity transformer temperature per hour
+                 ETTm1/m2-L        7       R+        15min           69,680     Electricity transformer temperature every 15 min
+                 Electricity-L    321      R+          H             26,304     Electricity consumption (Kwh)
+  Long-term        Traffic-L      862     (0,1)        H             17,544     Road occupancy rates
+                  Exchange-L       8       R+       Busi. Day         7,588     Daily exchange rates of 8 countries
+                    ILI-L          7      (0,1)        W                966     Ratio of patients seen with influenza-like illness
+                   Weather-L       21      R+        10min           52,696     Local climatological data
+                 ETTh1/h2-S        7       R+          H             17,420     Electricity transformer temperature per hour
+                 ETTm1/m2-S        7       R+        15min           69,680     Electricity transformer temperature every 15 min
+                  Exchange-S       8       R+       Busi. Day         6,071     Daily exchange rates of 8 countries
+  Short-term
+                    Solar-S       137      R+          H              7,009     Solar power production records
+                 Electricity-S    370      R+          H              5,833     Electricity consumption
+                   Traffic-S      963     (0,1)        H              4,001     Road occupancy rates
+
+
+                                            Table 8. Code repositories for baselines.
+                   Baselines                                    Code repositories
+                     Koopa                               https://github.com/thuml/koopa
+
+                  iTransformer                        https://github.com/thuml/iTransformer
+
+                     FITS                              https://github.com/VEWOXIC/FITS
+
+                   PatchTST                          https://github.com/yuqinie98/PatchTST
+
+                    TSDiff          https://github.com/amazon-science/unconditional-time-series-diffusion
+
+                    D3 VAE        https://github.com/PaddlePaddle/PaddleSpatial/tree/main/research/D3VAE
+
+                   GRU NVP                        https://github.com/zalandoresearch/pytorch-ts
+
+                  GRU MAF                         https://github.com/zalandoresearch/pytorch-ts
+
+                  Trans MAF                       https://github.com/zalandoresearch/pytorch-ts
+
+                   TimeGrad                          https://github.com/yuqinie98/PatchTST
+
+                     CSDI                             https://github.com/ermongroup/CSDI
+
+                 K 2 VAE (ours)                   https://github.com/decisionintelligence/K2VAE
+
+
+Normalized Mean Absolute Error (NMAE) The Normalized Mean Absolute Error (NMAE) is a normalized version of
+the MAE, which is dimensionless and facilitates the comparability of the error magnitude across different datasets or scales.
+The mathematical representation of NMAE is given by:
+                                                      PK PT           k     k
+                                                               t=1 |xt − x̂t |
+                                           NMAE = k=1   PK PT                  .                                        (37)
+                                                                         k
+                                                           k=1    t=1 |xt |
+
+
+Continuous Ranked Probability Score (CRPS) The Continuous Ranked Probability Score (CRPS) (Matheson & Winkler,
+1976) quantifies the agreement between a cumulative distribution function (CDF) F and an observation x, represented as:
+                                                  Z
+                                          CRPS = (F (z) − I{x ≤ z})2 dz,                                           (38)
+                                                         R
+
+
+                                                                17
+              A Koopman-Kalman Enhanced Variational AutoEncoder for Probabilistic Time Series Forecasting
+
+where I{x ≤ z} denotes the indicator function, equating to one if x ≤ z and zero otherwise.
+Being a proper scoring function, CRPS reaches its minimum when the P    predictive distribution F coincides with the data
+                                                                          n
+distribution. When using the empirical CDF of F , denoted as F̂ (z) = n1 i=1 I{Xi ≤ z}, where n represents the number
+of samples Xi ∼ F , CRPS can be precisely calculated from the simulated samples of the conditional distribution pθ (xt |ht ).
+In our practice, 100 samples are employed to estimate the empirical CDF.
+
+C.4. Implementation Details
+For each method, we adhere to the hyper-parameter as specified in their original papers. Additionally, we perform hyper-
+parameter searches across multiple sets, with a limit of 8 sets. The optimal result is then selected from these evaluations,
+contributing to a comprehensive and unbiased assessment of each method’s performance.
+The “Drop Last” issue is reported by several researchers (Qiu et al., 2024; 2025c; Li et al., 2025c). That is, in some previous
+works evaluating the model on test set with drop-last=True setting may cause additional errors related to test batch size. In
+our experiment, to ensure fair comparison in the future, we set the drop last to False for all baselines to avoid this issue.
+All experiments are conducted using PyTorch (Paszke et al., 2019) in Python 3.10 and execute on an NVIDIA Tesla-A800
+GPU. The training process is guided by the LELBO and LRec , employing the ADAM optimizer. Initially, the batch size is set
+to 32, with the option to reduce it by half (to a minimum of 8) in case of an Out-Of-Memory (OOM) situation. To ensure repro-
+ducibility and facilitate experimentation, datasets and code are available at: https://github.com/decisionintelligence/K2VAE.
+
+
+
+
+                                                              18
+                        A Koopman-Kalman Enhanced Variational AutoEncoder for Probabilistic Time Series Forecasting
+
+C.5. Full Results
+We provide all the main results of LPTSF in Table 9 and Table 10, covering all four horizons (L ∈ {96, 192, 336, 720})
+on 9 real world datasets. The results show that K 2 VAE achieves a comprehensive lead in long-term prediction tasks, not
+only outperforming generative models specialized for probabilistic prediction but also demonstrating significant advantages
+compared to long-term point-based prediction models.
+We provide the complete results of ablation studies in Table 12–13. We compare the different variants under various tasks
+across different horizons, empirical results demonstrate that K 2 VAE adopts the most appropriate design.
+We also provide the complete efficiency analyses under different forecasting scenarios, which demonstrates that our
+proposed K 2 VAE exhibits low memory overhead, fast inference speed, and high accuracy across various tasks. Compared
+to generative models such as those diffusion-based or flow-based models, K 2 VAE is both more precise and lightweight.
+
+
+Table 9. Results of CRPS (meanstd ) on long-term forecasting scenarios, each containing five independent runs with different seeds. The
+context length is set to 36 for the ILI-L dataset and 96 for the others. Lower CRPS values indicate better predictions. The means and
+standard errors are based on 5 independent runs of retraining and evaluation. Red: the best, Blue: the 2nd best.
+   Dataset       Horizon     Koopa     iTransformer       FITS         PatchTST      GRU MAF        Trans MAF        TSDiff   CSDI    TimeGrad    GRU NVP       K 2 VAE
+                   96      0.285±0.018 0.301±0.033 0.267±0.023 0.261±0.051 0.295±0.055 0.313±0.045 0.344±0.050 0.236±0.006 0.522±0.105 0.383±0.053             0.232±0.010
+                  192      0.289±0.024 0.314±0.023 0.261±0.022 0.275±0.030 0.389±0.033 0.424±0.029 0.345±0.035 0.291±0.025 0.603±0.092 0.396±0.030             0.259±0.013
+  ETTm1-L
+                  336      0.286±0.035 0.311±0.029 0.275±0.030 0.285±0.028 0.429±0.021 0.481±0.019 0.462±0.043 0.322±0.033 0.601±0.028 0.486±0.032             0.262±0.030
+                  720      0.295±0.027 0.455±0.021 0.305±0.024 0.304±0.029 0.536±0.033 0.688±0.043 0.478±0.027 0.448±0.038 0.621±0.037 0.546±0.036             0.294±0.026
+                   96      0.178±0.023 0.181±0.031 0.162±0.053 0.142±0.034 0.177±0.024 0.227±0.013 0.175±0.019 0.115±0.009 0.427±0.042 0.319±0.044 0.126±0.007
+                  192      0.185±0.014 0.190±0.010 0.185±0.053 0.172±0.023 0.411±0.026 0.253±0.037 0.255±0.029 0.147±0.008 0.424±0.061 0.326±0.025 0.148±0.009
+  ETTm2-L
+                  336      0.198±0.015 0.206±0.055 0.218±0.053 0.195±0.042 0.377±0.023 0.253±0.013 0.328±0.047 0.190±0.018 0.469±0.049 0.449±0.145 0.164±0.010
+                  720      0.233±0.025 0.311±0.024 0.449±0.034 0.229±0.036 0.272±0.029 0.355±0.043 0.344±0.046 0.239±0.035 0.470±0.054 0.561±0.273 0.221±0.023
+                   96      0.307±0.033 0.292±0.032 0.294±0.023 0.312±0.036 0.293±0.037 0.333±0.045 0.395±0.052 0.437±0.018 0.455±0.046 0.379±0.030             0.264±0.020
+                  192      0.301±0.014 0.298±0.020 0.304±0.028 0.313±0.034 0.348±0.075 0.351±0.063 0.467±0.044 0.496±0.051 0.516±0.038 0.425±0.019             0.290±0.016
+  ETTh1-L
+                  336      0.312±0.019 0.327±0.043 0.318±0.023 0.319±0.035 0.377±0.026 0.371±0.031 0.450±0.027 0.454±0.025 0.512±0.026 0.458±0.054             0.308±0.021
+                  720      0.318±0.009 0.350±0.019 0.348±0.025 0.323±0.020 0.393±0.043 0.363±0.053 0.516±0.027 0.528±0.012 0.523±0.027 0.502±0.039             0.314±0.011
+                   96      0.199±0.012 0.185±0.013 0.187±0.011 0.197±0.021 0.239±0.019 0.263±0.020 0.336±0.021 0.164±0.013 0.358±0.026 0.432±0.141 0.162±0.009
+                  192      0.198±0.022 0.199±0.019 0.195±0.022 0.204±0.055 0.313±0.034 0.273±0.024 0.265±0.043 0.226±0.018 0.457±0.081 0.625±0.170 0.186±0.018
+  ETTh2-L
+                  336      0.262±0.019 0.271±0.033 0.246±0.044 0.277±0.054 0.376±0.034 0.265±0.042 0.350±0.031 0.274±0.022 0.481±0.078 0.793±0.319 0.257±0.023
+                  720      0.293±0.026 0.542±0.015 0.314±0.022 0.304±0.018 0.990±0.023 0.327±0.033 0.406±0.056 0.302±0.040 0.445±0.016 0.539±0.090 0.280±0.014
+                   96      0.110±0.004 0.102±0.004 0.105±0.006 0.126±0.005 0.083±0.009 0.088±0.014 0.344±0.006 0.153±0.137 0.096±0.002 0.094±0.003             0.073±0.002
+                  192      0.109±0.011 0.104±0.014 0.112±0.104 0.123±0.032 0.093±0.024 0.097±0.009 0.345±0.006 0.200±0.094 0.100±0.004 0.097±0.002             0.080±0.004
+ Electricity-L
+                  336      0.121±0.011 0.104±0.010 0.111±0.014 0.131±0.024 0.095±0.001      -      0.462±0.054      -      0.102±0.007 0.099±0.001             0.054±0.001
+                  720      0.113±0.018 0.109±0.044 0.115±0.024 0.127±0.015 0.106±0.007      -      0.478±0.005      -      0.108±0.003 0.114±0.013             0.057±0.005
+                   96      0.297±0.019 0.256±0.004 0.258±0.004 0.194±0.002 0.215±0.003 0.208±0.004 0.294±0.003                 -     0.202±0.004 0.187±0.002   0.086±0.001
+                  192      0.308±0.009 0.250±0.002 0.275±0.003 0.198±0.004      -           -      0.306±0.004                 -     0.208±0.003 0.192±0.001   0.088±0.002
+  Traffic-L
+                  336      0.334±0.017 0.261±0.001 0.327±0.001 0.204±0.002      -           -      0.317±0.006                 -     0.213±0.003 0.201±0.004   0.195±0.003
+                  720      0.358±0.022 0.284±0.004 0.374±0.004 0.214±0.001      -           -      0.391±0.002                 -     0.220±0.002 0.211±0.004   0.200±0.001
+                   96      0.132±0.008 0.131±0.011 0.210±0.013 0.131±0.007 0.139±0.008 0.105±0.011 0.104±0.020 0.068±0.008 0.130±0.017 0.116±0.013 0.080±0.007
+                  192      0.133±0.017 0.132±0.018 0.205±0.019 0.131±0.014 0.143±0.020 0.142±0.022 0.134±0.012 0.068±0.006 0.127±0.019 0.122±0.021 0.079±0.009
+  Weather-L
+                  336      0.136±0.021 0.132±0.010 0.221±0.005 0.137±0.008 0.129±0.012 0.133±0.014 0.137±0.010 0.083±0.002 0.130±0.006 0.128±0.011 0.082±0.010
+                  720      0.140±0.007 0.133±0.004 0.267±0.003 0.142±0.005 0.122±0.006 0.113±0.004 0.152±0.003 0.087±0.003 0.113±0.011 0.110±0.004 0.084±0.003
+                   96      0.063±0.006 0.061±0.003 0.048±0.004 0.063±0.006 0.026±0.010 0.028±0.002 0.079±0.007 0.028±0.003 0.068±0.003 0.071±0.006 0.031±0.002
+                  192      0.065±0.020 0.062±0.010 0.049±0.011 0.067±0.008 0.034±0.009 0.046±0.017 0.093±0.011 0.045±0.003 0.087±0.013 0.068±0.004 0.032±0.010
+ Exchange-L
+                  336      0.072±0.008 0.067±0.008 0.052±0.013 0.071±0.017 0.058±0.023 0.045±0.010 0.081±0.007 0.060±0.004 0.074±0.009 0.072±0.002 0.048±0.004
+                  720      0.091±0.012 0.087±0.023 0.074±0.011 0.097±0.007 0.160±0.019 0.148±0.017 0.082±0.010 0.143±0.020 0.099±0.015 0.079±0.009 0.069±0.005
+                   24      0.245±0.018 0.212±0.013 0.233±0.015 0.312±0.014 0.097±0.010 0.092±0.019 0.228±0.024 0.250±0.013 0.275±0.047 0.257±0.003             0.087±0.003
+                   36      0.214±0.008 0.182±0.016 0.217±0.023 0.241±0.021 0.117±0.017 0.115±0.011 0.235±0.010 0.285±0.010 0.272±0.057 0.281±0.004             0.113±0.005
+    ILI-L
+                   48      0.271±0.021 0.213±0.012 0.185±0.026 0.242±0.018 0.128±0.019 0.133±0.022 0.265±0.039 0.285±0.036 0.295±0.033 0.288±0.008             0.124±0.010
+                   60      0.228±0.022 0.222±0.020 0.211±0.011 0.233±0.019 0.172±0.034 0.155±0.018 0.263±0.022 0.283±0.012 0.295±0.083 0.307±0.005             0.142±0.008
+ Due to the excessive time and memory consumption, some results are unavailable in our implementation and denoted as -.
+
+
+
+
+                                                                                            19
+                        A Koopman-Kalman Enhanced Variational AutoEncoder for Probabilistic Time Series Forecasting
+
+
+
+
+Table 10. Results of NMAE (meanstd ) on long-term forecasting scenarios, each containing five independent runs with different seeds. The
+context length is set to 36 for the ILI-L dataset and 96 for the others. Lower NMAE values indicate better predictions. The means and
+standard errors are based on 5 independent runs of retraining and evaluation. Red: the best, Blue: the 2nd best.
+   Dataset       Horizon     Koopa     iTransformer       FITS         PatchTST      GRU MAF        Trans MAF        TSDiff   CSDI    TimeGrad    GRU NVP      K 2 VAE
+                   96      0.362±0.022 0.369±0.029 0.349±0.032 0.329±0.100 0.402±0.087 0.456±0.042 0.441±0.021 0.308±0.005 0.645±0.129 0.488±0.058           0.284±0.011
+                  192      0.365±0.032 0.384±0.041 0.341±0.032 0.338±0.022 0.476±0.046 0.553±0.012 0.441±0.019 0.377±0.026 0.748±0.084 0.514±0.042           0.323±0.020
+  ETTm1-L
+                  336      0.364±0.026 0.380±0.020 0.356±0.022 0.344±0.013 0.522±0.019 0.590±0.047 0.571±0.033 0.419±0.042 0.759±0.015 0.630±0.029           0.330±0.014
+                  720      0.377±0.037 0.490±0.038 0.406±0.072 0.382±0.066 0.711±0.081 0.822±0.034 0.622±0.045 0.578±0.051 0.793±0.034 0.707±0.050           0.373±0.032
+                   96      0.225±0.039 0.221±0.039 0.210±0.040 0.216±0.035 0.212±0.082 0.279±0.031 0.224±0.033 0.146±0.012 0.525±0.047 0.413±0.059           0.144±0.011
+                  192      0.233±0.026 0.229±0.031 0.234±0.038 0.215±0.022 0.535±0.029 0.292±0.041 0.316±0.040 0.189±0.012 0.530±0.060 0.427±0.033           0.170±0.009
+  ETTm2-L
+                  336      0.267±0.023 0.245±0.049 0.276±0.019 0.234±0.024 0.407±0.043 0.309±0.032 0.397±0.051 0.248±0.024 0.566±0.047 0.580±0.169           0.187±0.021
+                  720      0.290±0.033 0.385±0.042 0.540±0.052 0.288±0.034 0.355±0.048 0.475±0.029 0.416±0.065 0.306±0.040 0.561±0.044 0.749±0.385           0.275±0.035
+                   96      0.407±0.052 0.386±0.092 0.393±0.142 0.407±0.022 0.371±0.034 0.423±0.047 0.510±0.029 0.557±0.022 0.585±0.058 0.481±0.037           0.336±0.041
+                  192      0.396±0.022 0.388±0.041 0.406±0.079 0.405±0.088 0.430±0.022 0.451±0.012 0.596±0.056 0.625±0.065 0.680±0.058 0.531±0.018           0.372±0.023
+  ETTh1-L
+                  336      0.406±0.028 0.415±0.022 0.410±0.063 0.412±0.024 0.462±0.049 0.481±0.041 0.581±0.035 0.574±0.026 0.666±0.047 0.580±0.064           0.394±0.022
+                  720      0.412±0.008 0.449±0.022 0.468±0.012 0.428±0.024 0.496±0.019 0.455±0.025 0.657±0.017 0.657±0.014 0.672±0.015 0.643±0.046           0.396±0.012
+                   96      0.249±0.015 0.234±0.011 0.243±0.009 0.247±0.028 0.292±0.012 0.345±0.042 0.421±0.033 0.214±0.018 0.448±0.031 0.548±0.158           0.189±0.010
+                  192      0.249±0.032 0.247±0.040 0.252±0.022 0.265±0.091 0.376±0.112 0.343±0.044 0.339±0.033 0.294±0.027 0.575±0.089 0.766±0.223           0.213±0.021
+  ETTh2-L
+                  336      0.274±0.027 0.297±0.029 0.291±0.032 0.314±0.045 0.454±0.057 0.333±0.078 0.427±0.041 0.353±0.028 0.606±0.095 0.942±0.408           0.263±0.039
+                  720      0.286±0.042 0.667±0.012 0.401±0.022 0.371±0.021 1.092±0.019 0.412±0.020 0.482±0.022 0.382±0.030 0.550±0.018 0.688±0.161           0.278±0.020
+                   96      0.146±0.015 0.134±0.002 0.137±0.002 0.168±0.012 0.108±0.009 0.114±0.010 0.441±0.013 0.203±0.189 0.119±0.003 0.118±0.003           0.093±0.002
+                  192      0.143±0.023 0.137±0.022 0.143±0.112 0.163±0.032 0.120±0.033 0.131±0.008 0.441±0.005 0.264±0.129 0.124±0.005 0.121±0.003           0.102±0.010
+ Electricity-L
+                  336      0.151±0.017 0.136±0.002 0.139±0.002 0.168±0.010 0.122±0.018      -      0.571±0.022      -      0.126±0.008 0.123±0.001           0.107±0.002
+                  720      0.149±0.025 0.140±0.009 0.149±0.012 0.164±0.024 0.136±0.098      -      0.622±0.142      -      0.134±0.004 0.144±0.017           0.117±0.019
+                   96      0.377±0.024 0.332±0.008 0.332±0.007 0.228±0.010 0.274±0.012 0.265±0.007 0.342±0.042                 -     0.234±0.006 0.231±0.003 0.230±0.010
+                  192      0.388±0.011 0.326±0.009 0.350±0.010 0.225±0.012      -           -      0.354±0.012                 -     0.239±0.004 0.236±0.002 0.234±0.003
+  Traffic-L
+                  336      0.416±0.028 0.335±0.010 0.405±0.011 0.242±0.022      -           -      0.392±0.006                 -     0.246±0.003 0.248±0.006 0.242±0.007
+                  720      0.432±0.032 0.361±0.030 0.453±0.022 0.253±0.012      -           -      0.478±0.006                 -     0.263±0.001 0.264±0.006 0.248±0.010
+                   96      0.146±0.019 0.144±0.017 0.279±0.027 0.145±0.016 0.176±0.011 0.139±0.010 0.113±0.022 0.087±0.012 0.164±0.023 0.145±0.017           0.086±0.011
+                  192      0.148±0.022 0.145±0.015 0.264±0.013 0.144±0.012 0.166±0.022 0.160±0.037 0.144±0.020 0.086±0.007 0.158±0.024 0.147±0.025           0.083±0.011
+  Weather-L
+                  336      0.152±0.032 0.146±0.011 0.283±0.021 0.149±0.023 0.168±0.014 0.170±0.027 0.138±0.033 0.098±0.002 0.162±0.006 0.160±0.012           0.093±0.010
+                  720      0.162±0.009 0.147±0.019 0.317±0.021 0.152±0.029 0.149±0.034 0.148±0.040 0.141±0.026 0.102±0.005 0.136±0.020 0.135±0.008           0.099±0.009
+                   96      0.079±0.005 0.077±0.001 0.069±0.007 0.079±0.002 0.033±0.003 0.036±0.009 0.090±0.010 0.036±0.005 0.079±0.002 0.091±0.009           0.032±0.002
+                  192      0.081±0.015 0.078±0.008 0.069±0.007 0.081±0.002 0.044±0.004 0.058±0.007 0.106±0.010 0.058±0.005 0.100±0.019 0.087±0.005           0.040±0.005
+ Exchange-L
+                  336      0.086±0.003 0.083±0.005 0.071±0.005 0.085±0.010 0.074±0.017 0.058±0.009 0.106±0.010 0.076±0.006 0.086±0.008 0.091±0.002           0.054±0.001
+                  720      0.116±0.022 0.113±0.015 0.097±0.011 0.126±0.001 0.182±0.010 0.191±0.006 0.142±0.009 0.173±0.020 0.113±0.016 0.103±0.009           0.084±0.017
+                   24      0.303±0.021 0.265±0.027 0.271±0.032 0.382±0.018 0.124±0.019 0.118±0.033 0.242±0.086 0.263±0.012 0.296±0.044 0.283±0.001           0.116±0.011
+                   36      0.262±0.013 0.222±0.047 0.258±0.058 0.286±0.037 0.144±0.011 0.143±0.089 0.246±0.117 0.298±0.011 0.298±0.048 0.307±0.007           0.142±0.008
+    ILI-L
+                   48      0.334±0.028 0.262±0.023 0.225±0.043 0.291±0.032 0.159±0.020 0.160±0.039 0.275±0.044 0.301±0.034 0.320±0.025 0.314±0.009           0.152±0.017
+                   60      0.288±0.031 0.278±0.017 0.245±0.017 0.287±0.023 0.216±0.014 0.183±0.019 0.272±0.020 0.299±0.013 0.325±0.068 0.333±0.005           0.167±0.007
+ Due to the excessive time and memory consumption, some results are unavailable in our implementation and denoted as -.
+
+
+
+
+                                                                                            20
+                      A Koopman-Kalman Enhanced Variational AutoEncoder for Probabilistic Time Series Forecasting
+
+C.6. Model Analysis
+
+
+Table 11. Comparison on model efficiency. Lower values of Inference Speed (sec/sample) or Memory (GB) indicate higher model
+efficiency. L: the forecasting horizon. The results are obtained with batch size equals 1. Red: the best, Blue: the 2nd best.
+                                                        Electricity-L   ETTm1-L     Exchange-S      Solar-S   Electricity-L      ETTm1-L        Electricity-L   ETTm1-L      Electricity-L   ETTm1-L
+                        Model            Metric
+                                                         (L = 720)      (L = 720)    (L = 30)      (L = 24)     (L = 96)          (L = 96)       (L = 192)      (L = 192)     (L = 336)      (L = 336)
+                                     Inference Speed       43.068         2.841       1.269          1.858       4.770             1.200           12.339         1.314         20.582         1.676
+                        TSDiff
+                                         Memory            0.896          0.332       0.033          0.040       0.255             0.084           0.330          0.122          0.479         0.184
+                                     Inference Speed       26.296         3.460        0.405        0.665          3.450           0.580            7.414         1.115         12.441         1.856
+                      GRU NVP
+                                         Memory            0.427          0.023        0.014        0.040          0.145           0.014            0.173         0.015          0.244         0.018
+                                     Inference Speed      435.105        18.635        0.817        9.120        49.442            1.631           177.86         4.853        290.000         9.088
+                      GRU MAF
+                                         Memory            0.372          0.028        0.013        0.040         0.129            0.023           0.175          0.024         0.246          0.025
+                                     Inference Speed      532.151        19.401        0.883        9.275        45.367            1.900          169.368         5.336        311.954        10.130
+                      Trans MAF
+                                         Memory            0.368          0.081        0.011        0.037         0.147            0.073           0.201          0.076         0.272          0.075
+                                     Inference Speed          -             -         24.896       19.641       113.103            94.888         142.104       155.013            -          284.951
+                       TimeGrad
+                                         Memory               -             -          0.016        0.041        0.128              0.016          0.149         0.022             -           0.034
+                                     Inference Speed          -          86.182       19.251       29.251       388.315            16.328         659.428        25.838            -          39.883
+                        CSDI
+                                         Memory               -           0.133        0.182        0.723        1.411              0.027          3.024          0.033            -           0.051
+                                    Inference Speed     39.834        0.998         0.309        0.483         3.310            0.257               8.836         0.374         17.961         0.475
+                       K2VAE
+                                        Memory           0.474        0.028         0.011        0.017         0.094            0.013               0.154         0.015          0.240         0.019
+                      Due to the excessive time and memory consumption, some results are unavailable in our implementation and denoted as -.
+
+
+
+
+Table 12. Comparison on different Koopman Operators. Lower CRPS or NMAE values indicate better performance. Red: the best. L: the
+forecasting horizon.
+  Koopman                        Electricity-L         ETTm1-L          Exchange-S          Solar-S           Electricity-L        ETTm1-L          Electricity-L         ETTm1-L            Electricity-L    ETTm1-L
+                Metrics
+  Operator                        (L = 720)            (L = 720)          (L = 30)         (L = 24)             (L = 96)            (L = 96)         (L = 192)            (L = 192)           (L = 336)       (L = 336)
+                CRPS                   -                   -            0.012±0.002      0.450±0.012          0.077±0.003         0.298±0.022       0.114±0.008               -                    -              -
+    Kloc
+                NMAE                   -                   -            0.014±0.002      0.566±0.015          0.101±0.004         0.387±0.014       0.134±0.011               -                    -              -
+                CRPS             0.065±0.007       0.311±0.024          0.011±0.001      0.374±0.004          0.079±0.004         0.248±0.016       0.082±0.004           0.263±0.012        0.057±0.002      0.268±0.026
+    Kglo
+                NMAE             0.130±0.024       0.395±0.027          0.013±0.001      0.488±0.008          0.109±0.005         0.304±0.021       0.106±0.012           0.329±0.017        0.114±0.003      0.341±0.020
+                CRPS       0.057±0.005 0.294±0.026 0.009±0.001 0.367±0.005 0.073±0.002 0.232±0.010                                                  0.080±0.004           0.259±0.013        0.054±0.001      0.262±0.030
+ Kloc + Kglo
+               NMAE 0.117±0.019 0.373±0.032 0.009±0.001 0.480±0.008 0.093±0.002 0.284±0.011                                                         0.102±0.010           0.323±0.020        0.107±0.002      0.330±0.014
+ Due to the numerical instability, some results are unavailable in our implementation and denoted as -.
+
+
+
+
+Table 13. Comparison on different connections of KalmanNet. Lower CRPS or NMAE values indicate better performance. Red: the best.
+L: the forecasting horizon.
+    Connections                        Electricity-L        ETTm1-L             Exchange-S          Solar-S        Electricity-L      ETTm1-L          Electricity-L         ETTm1-L          Electricity-L    ETTm1-L
+                          Metrics
+   in KalmanNet                         (L = 720)           (L = 720)             (L = 30)         (L = 24)          (L = 96)          (L = 96)         (L = 192)            (L = 192)         (L = 336)       (L = 336)
+                          CRPS         0.082±0.011         0.359±0.024          0.015±0.002      0.398±0.005       0.083±0.001       0.268±0.014       0.107±0.008          0.263±0.014       0.074±0.004     0.267±0.025
+  w/o AuxiliaryNet
+                          NMAE         0.188±0.028         0.442±0.029          0.022±0.001      0.531±0.010       0.099±0.003       0.348±0.011       0.142±0.012          0.336±0.016       0.147±0.003     0.346±0.018
+                          CRPS          0.063±0.007        0.315±0.016          0.011±0.001      0.388±0.006        0.092±0.004      0.243±0.012       0.087±0.002          0.277±0.013       0.058±0.001     0.266±0.019
+ w/o skip connection
+                          NMAE          0.131±0.015        0.402±0.030          0.013±0.004      0.511±0.008        0.116±0.003      0.292±0.010       0.114±0.007          0.376±0.022       0.119±0.001     0.349±0.022
+                          CRPS          0.069±0.005        0.322±0.017          0.013±0.006      0.423±0.005        0.079±0.002      0.242±0.011       0.084±0.003          0.269±0.017       0.064±0.001     0.271±0.026
+  w/o control input
+                          NMAE          0.142±0.018        0.418±0.022          0.017±0.003      0.560±0.009        0.104±0.001      0.295±0.012       0.108±0.007          0.341±0.019       0.128±0.002     0.356±0.015
+                          CRPS          0.057±0.005        0.294±0.026          0.009±0.001      0.367±0.005        0.073±0.002       0.232±0.010      0.080±0.004          0.259±0.013       0.054±0.001     0.262±0.030
+       Mixed
+                          NMAE          0.117±0.019        0.373±0.032          0.009±0.001      0.480±0.008        0.093±0.002       0.284±0.011      0.102±0.010          0.323±0.020       0.107±0.002     0.330±0.014
+
+
+
+
+Table 14. Ablations on KoopmanNet and KalmanNet. Lower CRPS or NMAE values indicate better performance. Red: the best. L: the
+forecasting horizon.
+                                     Electricity-L        ETTm1-L           Exchange-S            Solar-S        Electricity-L        ETTm1-L         Electricity-L          ETTm1-L          Electricity-L    ETTm1-L
+     Variants          Metrics
+                                      (L = 720)           (L = 720)           (L = 30)           (L = 24)          (L = 96)            (L = 96)        (L = 192)             (L = 192)         (L = 336)       (L = 336)
+                       CRPS          0.074±0.009         0.443±0.034        0.014±0.002        0.385±0.008       0.079±0.003         0.265±0.018      0.087±0.006           0.288±0.019       0.114±0.006     0.291±0.037
+ w/o KoopmanNet
+                       NMAE          0.162±0.015         0.601±0.058        0.016±0.001        0.528±0.014       0.112±0.006         0.328±0.022      0.112±0.012           0.382±0.027       0.175±0.009     0.372±0.027
+                       CRPS           0.089±0.011        0.398±0.038        0.011±0.001        0.375±0.005         0.098±0.004       0.278±0.023       0.091±0.003          0.375±0.025       0.266±0.012     0.301±0.035
+  w/o KalmanNet
+                       NMAE           0.192±0.023        0.539±0.044        0.012±0.001        0.499±0.009         0.133±0.008       0.338±0.012       0.122±0.011          0.443±0.033       0.359±0.017     0.394±0.018
+                       CRPS           0.057±0.005        0.294±0.026        0.009±0.001        0.367±0.005         0.073±0.002       0.232±0.010       0.080±0.004          0.259±0.013       0.054±0.001     0.262±0.030
+     K 2 VAE
+                       NMAE           0.117±0.019        0.373±0.032        0.009±0.001        0.480±0.008         0.093±0.002       0.284±0.011       0.102±0.010          0.323±0.020       0.107±0.002     0.330±0.014
+
+
+
+
+                                                                                                              21
+             A Koopman-Kalman Enhanced Variational AutoEncoder for Probabilistic Time Series Forecasting
+
+C.7. Showcases
+We provide some showcases of K 2 VAE in Figure 5, 6, and 7, which demonstrates the strong interval estimation capabilities
+of K 2 VAE. We observe that K 2 VAE achieves good performance in 95% confidence interval, which means the forecasting
+horizon of the time series is well modeled and estimated.
+                       2.5                                                                     1.5
+                       2.0                                                                                                                                                      2.0
+                                                                                               1.0
+                       1.5                                                                                                                                                      1.5
+
+                                                                                               0.5                                                                              1.0
+                       1.0
+
+                       0.5                                                                                                                                                      0.5
+                                                                                               0.0
+
+                       0.0                                                                                                                                                      0.0
+                                 groundtruth                                                   0.5       groundtruth                                                                       groundtruth
+                       0.5       prediction                                                              prediction                                                             0.5        prediction
+                                 95% CI                                                                  95% CI                                                                            95% CI
+                                                                                               1.0
+                             0    10     20     30     40         50         60         70           0     10     20        30         40         50         60         70            0     10        20        30         40         50         60     70
+
+
+                       1.5                                                                     1.5
+                                                                                                                                                                                2.5
+
+                       1.0                                                                     1.0                                                                              2.0
+                                                                                                                                                                                1.5
+                       0.5                                                                     0.5
+                                                                                                                                                                                1.0
+
+                       0.0                                                                     0.0                                                                              0.5
+                                                                                                                                                                                0.0
+                       0.5       groundtruth                                                   0.5       groundtruth                                                                       groundtruth
+                                 prediction                                                              prediction                                                             0.5        prediction
+                                 95% CI                                                                  95% CI                                                                            95% CI
+                       1.0                                                                     1.0
+                             0    10     20     30     40         50         60         70           0     10     20        30         40         50         60         70            0     10        20        30         40         50         60     70
+
+
+
+
+                                 Figure 5. Visualization of input-24-predict-24 results on the Solar-S dataset.
+
+
+                                                                                                                                                                               1.5
+                                                                                               2.0
+                       1.0
+                                                                                               1.5                                                                             1.0
+
+                       0.5                                                                     1.0
+                                                                                                                                                                               0.5
+                                                                                               0.5
+                       0.0
+                                                                                                                                                                               0.0
+                                                                                               0.0
+                       0.5       groundtruth                                                             groundtruth                                                           0.5        groundtruth
+                                 prediction                                                    0.5       prediction                                                                       prediction
+                                 95% CI                                                                  95% CI                                                                           95% CI
+                             0    25    50     75    100    125        150        175    200         0    25    50     75        100        125        150        175    200          0    25    50        75        100        125        150    175    200
+
+                       2.5
+                                                                                                5                                                                              0.8
+                       2.0
+                                                                                                                                                                               0.6
+                       1.5                                                                      4
+                                                                                                                                                                               0.4
+                       1.0
+                                                                                                3
+                                                                                                                                                                               0.2
+                       0.5
+                                                                                                2                                                                              0.0
+                       0.0
+                                                                                                                                                                               0.2
+                       0.5       groundtruth                                                    1        groundtruth                                                                      groundtruth
+                                 prediction                                                              prediction                                                            0.4        prediction
+                       1.0       95% CI                                                                  95% CI                                                                           95% CI
+                                                                                                0
+                             0    25    50     75    100    125        150        175    200         0    25    50     75        100        125        150        175    200          0    25    50        75        100        125        150    175    200
+
+
+
+
+                             Figure 6. Visualization of input-96-predict-96 results on the ETTm1-L dataset.
+
+
+                       1.0
+                                                                                                1
+                       0.5                                                                                                                                                      2
+
+                       0.0
+                                                                                                0
+                                                                                                                                                                                1
+                       0.5
+
+                       1.0                                                                      1
+                                                                                                                                                                                0
+                       1.5
+                                 groundtruth                                                    2        groundtruth                                                            1         groundtruth
+                       2.0       prediction                                                              prediction                                                                       prediction
+                                 95% CI                                                                  95% CI                                                                           95% CI
+                       2.5
+                             0    25    50     75    100    125        150        175    200         0    25    50     75        100        125        150        175    200          0    25    50        75        100        125        150    175    200
+
+                                                                                                                                                                               1.5
+                       1.5                                                                      3                                                                              1.0
+
+                       1.0                                                                                                                                                     0.5
+                                                                                                2
+                       0.5                                                                                                                                                     0.0
+                                                                                                1
+                       0.0                                                                                                                                                     0.5
+
+                                                                                                0                                                                              1.0
+                       0.5
+                                 groundtruth                                                             groundtruth                                                           1.5        groundtruth
+                       1.0       prediction                                                     1        prediction                                                                       prediction
+                                 95% CI                                                                  95% CI                                                                2.0        95% CI
+                       1.5
+                             0    25    50     75    100    125        150        175    200         0    25    50     75        100        125        150        175    200          0    25    50        75        100        125        150    175    200
+
+
+
+
+                         Figure 7. Visualization of input-96-predict-96 results on the Electricity-L dataset.
+
+
+
+                                                                                                                            22
+

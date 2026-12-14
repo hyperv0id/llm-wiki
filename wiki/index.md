@@ -228,7 +228,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[source-jitrl]] — JitRL: Just-In-Time Reinforcement Learning，免梯度测试时策略优化：非参数经验记忆检索估计优势、闭式加性规则改 logits，WebArena/Jericho 免训练方法 SOTA（NUS, ICML 2026）
 - [[source-jmlr-25-1243]] — FusionBench: unified library + benchmark for deep model fusion (JMLR 26, 2025; PDF raw/jmlr-25-1243.pdf)
 - [[source-jstc]] — JSTC: Travel Time Prediction with Joint Spatial-Temporal Correlation Mechanism
-- [[source-k2vae]] — K²VAE: Koopman-Kalman Enhanced VAE for Probabilistic Time Series Forecasting (ICML 2025 Spotlight)
+- [[source-k2vae]] — K²VAE：多变量时间块测量空间线性化（局部伪逆 + 全局算子）+ 残差 Transformer 驱动神经卡尔曼滤波一步高斯变分预测，ProbTS 短/长程领先扩散与高斯头点预测基线（Wu*, Qiu* et al., ECNU, ICML 2025 Spotlight, arXiv:2505.23017v3；纯文本 raw/k2vae.txt）
 - [[source-katharopoulos-2020-linear-attention]] — Transformers are RNNs：线性注意力原始论文——非负核特征映射 + 结合律把 $O(N^2)$ 降到 $O(N)$，$\phi(x)=\operatorname{elu}(x)+1$，因果掩码写成双状态 RNN（注意力记忆 $s$ + 归一化记忆 $z$）常数成本自回归解码，MNIST/CIFAR-10 吞吐 317×/4,462×、WSJ PER 8.08（Katharopoulos et al., Idiap/EPFL, ICML 2020, arXiv:2006.16236；PDF raw/transformers-are-rnns-2006-16236.pdf）
 - [[source-kellerjordan-muon-blog]] — TODO
 - [[source-kexue-muon-analysis]] — Muon优化器赏析：从向量到矩阵的本质跨越 (苏剑林, 2024)
@@ -606,7 +606,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[jit]] — JiT (Just image Transformers), x-prediction pixel-space diffusion on plain ViT (Li & He, MIT, 2025)
 - [[jitrl]] — JitRL，免训练 LLM agent 持续学习框架：非参数记忆 + 检索价值估计 + KL 约束闭式 logit 更新 (ICML 2026, NUS)
 - [[jiutian-platform]] — Jiutian Platform, China Mobile's AI platform for network simulation and optimization, hosts UoMo
-- [[k2vae]] — K²VAE, VAE-based one-step generative model linearizing TS via KoopmanNet + refining uncertainty via KalmanNet for long-term probabilistic forecasting (ICML 2025)
+- [[k2vae]] — K²VAE，多变量测量空间 Koopman 线性化 + 残差驱动 KalmanNet 滤波协方差变分后验 + 单步重参数化解码（ProbTS 短程 CRPS 较 CSDI 降约 7.3%、长程 9 集均居首，ICML 2025 Spotlight）
 - [[kite]] — KITE，外生条件概率时序预测框架：历史条件流形源 + 知识引导条件化 + CFG
 - [[lagllm]] — LagLLM，论文自称首个显式建模 lead–lag 依赖的 LLM 时空预测框架：HLLG 图构建 + STS token 排序 + GPT-2 微调 (ICML 2026)
 - [[latent-diffusion-models]] — Latent Diffusion Models (LDM), diffusion in latent space (CVPR 2022)
@@ -656,7 +656,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[pir]] — PIR（Post-forecasting Identification and Revision），模型无关预测后识别-修订框架，误差估计识别失败实例 + 局部/全局上下文修订（Liu et al., NeurIPS 2025, USTC）
 - [[pn-train]] — PN-Train, neuron-level training method with perturbation-based pattern neuron detection + fine-tuning for UTSMs (ICLR 2025)
 - [[prdim]] — PRDIM, diffusion imputation with pattern recognizer + EM for Missing Not At Random (MNAR), multi-modal (arXiv 2026)
-- [[probts]] — ProbTS, unified point+distributional time-series forecasting benchmark tool (NeurIPS 2024)
+- [[probts]] — ProbTS，短/长程与点/分布统一时序预测基准工具，含与 FEV-Bench、K²VAE 的瓶颈接力（NeurIPS 2024）
 - [[pypots]] — PyPOTS，部分观测时序端到端建模工具箱（综述统计含 37 个插补模型）与 TSI-Bench 基准生态（172 数据集、28 算法、34,804 实验）(KDD 2023 workshop / MTSI 综述 §6)
 - [[pyraformer]] — Pyraformer, multi-resolution pyramidal attention Transformer, O(L) complexity + O(1) max path (ICLR 2022 Oral)
 - [[qdf]] — QDF, quadratic direct forecast with bilevel-learned weighting matrix Σ for multi-step TS training (ICLR 2026)
@@ -876,7 +876,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[joint-temporal-channel-correlation]] — 联合时间–通道相关建模，反对外生预测中的两步串行相关学习 (GCGNet)
 - [[kalman-filter]] — Kalman 滤波，线性动力系统状态估计的递归 Predict/Update 算法 + 不确定性建模
 - [[kl-regularized-policy-optimization]] — KL 约束策略优化：max E[A] − (1/β)KL 的闭式解 π* ∝ π_ref·exp(βA)，WebRL 与 JitRL 的共同目标形式
-- [[koopman-linearization-for-forecasting]] — Koopman 线性化预测范式，把非线性 TS 提升到测量空间用线性算子 (DMD/eDMD/神经网络) 建模 (K²VAE/MMCKM)
+- [[koopman-linearization-for-forecasting]] — Koopman 线性化预测范式，把非线性 TS 提升到测量空间用线性算子 (DMD/eDMD/酉约束/神经算子) 建模并按控制注入方式对照 (K²VAE/MMCKM/SLiDE/Sonnet)
 - [[kv-cache-compression]] — KV cache 压缩：固定预算下的 KV 重要性估计问题与 post-RoPE 方法谱系（启发式/注意力/范数）
 - [[label-autocorrelation]] — 多步标签序列在给定历史条件下的时间步依赖，破坏 DF 的条件独立假设 (FreDF)
 - [[language-as-reference-framework]] — LaRF, 以语言为参考框架的多模态统一原理 (Shao et al., 2024)
