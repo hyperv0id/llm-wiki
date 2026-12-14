@@ -293,7 +293,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[source-nsdiff]] — NsDiff: Non-stationary Diffusion for Probabilistic Time Series Forecasting (ICML 2025 Spotlight)
 - [[source-nub-1m-benchmark]] — NUB-1M 一手仓库：小说理解、Season 2 二十题、单次排行榜与当季答案公开策略
 - [[source-nuwats]] — NuwaTS: a Foundation Model Mending Every Incomplete Time Series, PLM-based one-for-all imputation (arXiv 2024)
-- [[source-omnicast]] — OmniCast: 掩码潜扩散模型统一跨时间尺度天气预测，VAE + 掩码生成 Transformer + per-token 扩散头，S2S SOTA，10–20× 快于 GenCast，NeurIPS 2025
+- [[source-omnicast]] — OmniCast：逐帧连续 VAE 压缩 + MAE 式双向掩码生成 Transformer + 逐 token 扩散头与近十帧辅助 MSE，S2S 第 10/15 天后追平并超越 ECMWF-ENS、中期较 GenCast 快约 16–20 倍（Nguyen et al., NeurIPS 2025, arXiv:2510.18707v1）
 - [[source-omnifield]] — OmniField: continuity-aware multimodal conditioned neural field for robust spatiotemporal learning, MCT + ICMR + fleximodal fusion, ICLR 2026 (BNL/UCLA/Columbia)
 - [[source-opencity]] — OpenCity: Open Spatio-Temporal Foundation Models for Traffic Prediction (arXiv 2024)
 - [[source-over-squashing]] — On the Bottleneck of Graph Neural Networks and its Practical Implications（Alon & Yahav, Technion, ICLR 2021，会议标识 PDF 内核实），提出 over-squashing 概念解释 GNN 长程传播受限，给出隐藏维度组合下界（计数论证口径），FA 层干预实验（作者报告 QM9 六种 GNN 误差平均相对降 42%）（arXiv:2006.05205v4）
@@ -643,7 +643,7 @@ All wiki pages, organized by type. 维护约定：按 frontmatter `type` 分五�
 - [[neural-ordinary-differential-equation]] — Neural ODE, continuous-depth neural networks (NeurIPS 2018)
 - [[nsdiff]] — NsDiff, non-stationary diffusion with LSNM+UANS for probabilistic TS forecasting (ICML 2025 Spotlight)
 - [[nuwats]] — NuwaTS, PLM-based one-for-all foundation model for incomplete time series imputation, cross-variable/cross-domain generalization (arXiv 2024)
-- [[omnicast]] — OmniCast，掩码潜扩散天气预测模型，VAE + 掩码生成 Transformer + 扩散头，S2S SOTA，NeurIPS 2025 (UCLA/Argonne)
+- [[omnicast]] — OmniCast：基于逐帧连续 VAE、MAE 式双向掩码生成与逐 token 扩散头的跨时间尺度概率天气预测模型，配近十帧指数衰减辅助 MSE（NeurIPS 2025, UCLA/UCI/Argonne/AI2）
 - [[omnifield]] — OmniField, encoder-processor-decoder CNF unifying reconstruction/interpolation/forecasting/cross-modal prediction, ICLR 2026
 - [[paperbench]] — PAPerBench, benchmark for privacy and personalization under long context (2026)
 - [[past]] — PAST, primary-auxiliary spatio-temporal network for traffic imputation, GIM+CGM dual-module architecture (PVLDB, SJTU, 2025)

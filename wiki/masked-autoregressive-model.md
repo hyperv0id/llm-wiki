@@ -8,8 +8,8 @@ tags:
   - image-generation
   - neurips-2024
 created: 2026-10-23
-last_updated: 2026-10-23
-source_count: 2
+last_updated: 2026-12-14
+source_count: 3
 confidence: medium
 status: active
 ---
@@ -55,7 +55,7 @@ ImageNet 256×256、800 epochs、256 自回归步：MAR-B/L/H w/ CFG FID 2.31/1.
 
 ## 与其他"改自回归单位"路线的关系
 
-MAR 把自回归单位从"下一个 token"扩为"下一组 token"（随机顺序）；VAR 则同期把自回归单位改为"下一张更细尺度的 token map"（离散 VQ token、由粗到细；ImageNet 256×256 上 2B 模型 FID 1.73、推理约 20× 快于 VQGAN）[^src-2404-02905-var]；[[scale-wise-autoregressive-decoding]] 是 next-scale 思路在轨迹预测的连续坐标移植。三条路线共享"自回归建模组间依赖 + 组内并行生成"的结构，系统对照见 [[next-scale-prediction]]；MAR 与 VAR 同期、不同团队（MIT vs PKU/ByteDance），两文互不引用。
+MAR 把自回归单位从"下一个 token"扩为"下一组 token"（随机顺序）；VAR 则同期把自回归单位改为"下一张更细尺度的 token map"（离散 VQ token、由粗到细；ImageNet 256×256 上 2B 模型 FID 1.73、推理约 20× 快于 VQGAN）[^src-2404-02905-var]；[[scale-wise-autoregressive-decoding]] 是 next-scale 思路在轨迹预测的连续坐标移植。三条路线共享"自回归建模组间依赖 + 组内并行生成"的结构，系统对照见 [[next-scale-prediction]]；MAR 与 VAR 同期、不同团队（MIT vs PKU/ByteDance），两文互不引用。在气象多变量连续潜空间中，[[omnicast|OmniCast]] 沿用 MAR 的双向掩码主干与逐 token 扩散头结构做 S2S 与中期联合预测，并额外在近十帧加入指数衰减确定性 MSE 辅助损失[^src-omnicast]。
 
 ## 相关页面
 
@@ -66,6 +66,8 @@ MAR 把自回归单位从"下一个 token"扩为"下一组 token"（随机顺序
 - [[latent-diffusion-models]] — tokenizer 来源（KL-16/VQ-16）
 - [[scale-wise-autoregressive-decoding]] — 另一种扩大自回归单位的思路
 - [[next-scale-prediction]] — VAR：尺度分组的姊妹路线（同期不同团队）
+- [[omnicast]] — 将 MAR 与 Diffusion Loss 迁移至连续多帧气象潜空间，实现 S2S 跨时空联合预测
 
 [^src-2406-11838-mar]: [[source-2406-11838-mar]]
 [^src-2404-02905-var]: [[source-2404-02905-var]]
+[^src-omnicast]: [[source-omnicast]]

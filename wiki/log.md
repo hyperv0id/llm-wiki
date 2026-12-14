@@ -5041,3 +5041,10 @@ Tier 1 机制级升级入库（ICML 2025 Spotlight，arXiv:2505.23017v3，补存
 创建的页面：无（存量页面升级，补存 raw/k2vae.txt）
 更新的页面：[[source-k2vae]]（按轻量骨架重写）, [[k2vae]]（升级为中文 Tier 1 四阶段数据流与三行判词，保留 VolaRM/SLiDE 对照）, [[probts]]（补瓶颈接力 Δ 并去重，source_count 2→3）, [[koopman-linearization-for-forecasting]]（对齐 v3 记号与 SLiDE 槽位口径并清备注）, [[generative-time-series-forecasting]]（移除单篇段改按正交轴入矩阵并修表头）, [[index]]
 ingest 报告：[[ingest-reports/2026-12-14-k2vae|WHY 报告]]
+
+
+## [2026-12-14] ingest | OmniCast: A Masked Latent Diffusion Model for Weather Forecasting Across Time Scales
+Tier 1 机制级升级入库（NeurIPS 2025，arXiv:2510.18707v1，补存 raw/omnicast.txt 并按现行规范重写旧页）。针对自回归天气模型在 S2S 尺度的滚动误差累积与离散 VQ-VAE 在高通道气象场上的压缩失真，采用逐帧 16 倍连续空间 VAE 配 MAE 式双向掩码生成 Transformer 与逐 token 6 块 AdaLN 残差 MLP 扩散头，并在训练期前 10 帧施加指数衰减均方误差辅助监督、推理期按余弦进度时空随机分批解码；S2S 第 10/15 天后追平并超越 ECMWF-ENS 且中期提速约 16–20 倍，四项消融验证前十帧辅助监督与时空随机解掩码增益，缺口为短期前 10 天略逊强基线、S2S 未跑 GenCast/NeuralGCM、中期回退 2 步自回归且缺 VAE 重建与扩散步数消融；同步勘正既有概念页「2–3× 重建误差」与加速尺度口径。
+创建的页面：无（存量页面升级，补存 raw/omnicast.txt）
+更新的页面：[[source-omnicast]]（英文旧页重写为中文轻量骨架）, [[omnicast]]（升级为 Tier 1 四阶段数据流、MAR 对照与三行判词）, [[masked-autoregressive-model]]（补迁移关联，source_count 2→3）, [[weather-foundation-model]]（补跨尺度概率路线，source_count 4→5）, [[masked-generative-modeling]]（勘正压缩对比口径）, [[subseasonal-to-seasonal-forecasting]]（勘正 GenCast 加速尺度）, [[index]]
+ingest 报告：[[ingest-reports/2026-12-14-omnicast|WHY 报告]]

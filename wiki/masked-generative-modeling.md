@@ -8,7 +8,7 @@ tags:
   - image-generation
   - video-generation
 created: 2026-07-21
-last_updated: 2026-12-13
+last_updated: 2026-12-14
 source_count: 3
 confidence: medium
 status: active
@@ -40,7 +40,7 @@ status: active
 | 重建质量 | 受码本大小限制 | 更高（无量化损失）[^src-omnicast] |
 | 适用场景 | 图像/视频（3 通道） | 多变量科学数据（100+ 通道） |
 
-在天气数据上，连续 VAE 的压缩比为 ~100:1，而 VQ-VAE 需 ~3938:1（100 变量 × 32 bit / 13 bit），后者重建误差高 2–3×[^src-omnicast]。这使连续掩码生成成为气象预测的关键技术选择。
+在 100 变量、$4\times 4$ 空间下采样的示例算式中，连续 VAE（$D=16$）对应 $100:1$ 的压缩比，而 VQ-VAE（词表 $2^{13}$）高达约 $3938:1$，论文指出这种极端量化压缩会在多变量天气场上带来显著重建误差[^src-omnicast]。这使连续掩码生成成为气象预测的关键技术选择。
 
 图像 tokenizer 上有同向证据：同一损失（Diffusion Loss）下，LDM 的 VQ-16 重建 rFID 为 5.87，无量化的 KL-16 为 1.43，对应生成 FID 7.82 vs 3.50（w/o CFG，ImageNet 256×256）[^src-2406-11838-mar]。在离散文本域，[[source-llada|LLaDA]]（[[masked-diffusion-language-model]]）将掩码生成推广至随机掩码比例 $t\in(0,1]$ 与 $1/t$ 加权似然上界，把非自回归掩码生成推至 8B 通用语言模型[^src-llada]。
 
