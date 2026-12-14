@@ -5027,3 +5027,10 @@ Tier 1 机制级入库（NeurIPS 2023）。针对 KL 正则化 RLHF 需先训练
 创建的页面：[[source-dpo]], [[direct-preference-optimization]]
 更新的页面：[[kl-regularized-policy-optimization]]（source_count 3→4）, [[on-policy-vs-off-policy]]（source_count 2→3）, [[dapo]]（source_count 1→2）, [[index]]
 ingest 报告：[[ingest-reports/2026-12-13-dpo|WHY 报告]]
+
+
+## [2026-12-14] ingest | DoFlow: Flow-based Generative Models for Interventional and Counterfactual Forecasting on Time Series
+Tier 1 机制级升级入库（ICLR 2026，arXiv:2511.02137v2，补存 raw/doflow.txt 并按现行规范重写旧页）。在已知因果 DAG 上以逐节点 LSTM/GRU 拼接自身与父节点隐藏态、配逐节点独立 CNF 速度场并以直线插值 CFM 免仿真训练，统一观测推演、拓扑序干预预测、单调 SCM 下逐点可识别的反事实恢复及 Liouville 轨迹似然异常检测；合成干预误差明显低于改造强基线（RMSE 约 0.36–0.62 对 0.72–1.57）且独有加性与非加性反事实恢复，缺口为正文无任何消融实验、部分加性观测与纯观测基线持平或略逊且真实集定量结果在附录。
+创建的页面：无（存量页面升级，补存 raw/doflow.txt）
+更新的页面：[[source-doflow]]（按轻量骨架重写）, [[doflow]]（英文旧页升级为中文 Tier 1 分阶段数据流与三行判词，保留 TADiff 对照）, [[index]]
+ingest 报告：[[ingest-reports/2026-12-14-doflow|WHY 报告]]
